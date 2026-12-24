@@ -1,0 +1,67 @@
+name: Android build
+
+on:
+  push:
+    branches: [main]
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  build:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: 17
+
+      - uses: android-actions/setup-android@v3
+
+      - name: Install Android platform
+        run: sdkmanager "platforms;android-35" "build-tools;35.0.0"
+
+      - uses: gradle/actions/setup-gradle@v4
+        with:
+          gradle-version: "8.9"
+
+      - name: Build release APK
+        env:
+          KEYSTORE_BASE64: ${{ secrets.KEYSTORE_BASE64 }}
+          SECRET_STORE_PASSWORD: ${{ secrets.KEYSTORE_PASSWORD }}
+          SECRET_KEY_ALIAS: ${{ secrets.KEY_ALIAS }}
+          SECRET_KEY_PASSWORD: ${{ secrets.KEY_PASSWORD }}
+        run: |
+          set -e
+          KS="$RUNNER_TEMP/release.jks"
+          if [ -n "$KEYSTORE_BASE64" ] && [ -n "$SECRET_STORE_PASSWORD" ]; then
+            echo "$KEYSTORE_BASE64" | base64 -d > "$KS"
+            export KEYSTORE_PASSWORD="$SECRET_STORE_PASSWORD"
+            export KEY_ALIAS="${SECRET_KEY_ALIAS:-pocket}"
+            export KEY_PASSWORD="${SECRET_KEY_PASSWORD:-$SECRET_STORE_PASSWORD}"
+          else
+            echo "No keystore secrets set. Using a temporary CI key. Add KEYSTORE_BASE64 + KEYSTORE_PASSWORD secrets for a stable key."
+            keytool -genkeypair -keystore "$KS" -storepass ci-temp-pass -keypass ci-temp-pass \
+              -alias pocket -keyalg RSA -keysize 2048 -validity 10000 \
+              -dname "CN=Pocket CI, O=Corbin, C=US"
+            export KEYSTORE_PASSWORD="ci-temp-pass"
+            export KEY_ALIAS="pocket"
+            export KEY_PASSWORD="ci-temp-pass"
+          fi
+          export KEYSTORE_FILE="$KS"
+          gradle assembleRelease --no-daemon
+
+      - name: Collect APK
+        run: |
+          mkdir -p out
+          cp app/build/outputs/apk/release/app-release.apk out/pocket-agent.apk
+          ls -lh out
+
+      - name: Upload APK artifact
+        uses: actions/upload-artifact@v4
+        with:
+          name: pocket-agent-apk
+          path: out/pocket-agent.apk
