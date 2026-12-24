@@ -1,8 +1,8 @@
 <?xml version="1.0" encoding="utf-8"?>
 <ScrollView xmlns:android="http://schemas.android.com/apk/res/android"
+    android:id="@+id/settingsRoot"
     android:layout_width="match_parent"
     android:layout_height="match_parent"
-    android:background="@color/cream_bg"
     android:fillViewport="true">
 
     <LinearLayout
@@ -16,61 +16,70 @@
             android:layout_height="wrap_content"
             android:fontFamily="sans-serif-medium"
             android:text="Pocket settings"
-            android:textColor="@color/navy"
             android:textSize="22sp"
             android:textStyle="bold" />
 
         <TextView
+            android:id="@+id/builtinStatus"
             android:layout_width="match_parent"
             android:layout_height="wrap_content"
-            android:layout_marginTop="6dp"
-            android:layout_marginBottom="14dp"
-            android:lineSpacingExtra="2dp"
-            android:text="Your API keys stay on this phone only. They are not sent anywhere except to the model provider you pick."
-            android:textColor="@color/navy_soft"
+            android:layout_marginTop="10dp"
+            android:textSize="13sp" />
+
+        <TextView
+            android:id="@+id/settingsHelp"
+            android:layout_width="match_parent"
+            android:layout_height="wrap_content"
+            android:layout_marginTop="4dp"
+            android:text="Normal mode uses the built-in key. Nothing to set up. The custom endpoint below is only for Abliterated mode."
+            android:textSize="13sp" />
+
+        <TextView
+            android:layout_width="wrap_content"
+            android:layout_height="wrap_content"
+            android:layout_marginTop="22dp"
+            android:fontFamily="sans-serif-medium"
+            android:text="Custom endpoint (Abliterated mode)"
+            android:textSize="15sp"
+            android:textStyle="bold" />
+
+        <TextView
+            android:id="@+id/settingsHelp2"
+            android:layout_width="match_parent"
+            android:layout_height="wrap_content"
+            android:layout_marginTop="4dp"
+            android:text="Any OpenAI-compatible chat server. All three fields are needed, or Abliterated mode stays off. Kept on this phone only."
             android:textSize="13sp" />
 
         <TextView
             style="@style/SettingsLabel"
             android:layout_width="wrap_content"
             android:layout_height="wrap_content"
-            android:text="Provider" />
-
-        <RadioGroup
-            android:id="@+id/providerGroup"
-            android:layout_width="match_parent"
-            android:layout_height="wrap_content"
-            android:orientation="horizontal">
-
-            <RadioButton
-                android:id="@+id/radioGemini"
-                android:layout_width="wrap_content"
-                android:layout_height="wrap_content"
-                android:text="Google Gemini (free tier)"
-                android:textColor="@color/navy" />
-
-            <RadioButton
-                android:id="@+id/radioNvidia"
-                android:layout_width="wrap_content"
-                android:layout_height="wrap_content"
-                android:layout_marginStart="12dp"
-                android:text="NVIDIA"
-                android:textColor="@color/navy" />
-        </RadioGroup>
-
-        <TextView
-            style="@style/SettingsLabel"
-            android:layout_width="wrap_content"
-            android:layout_height="wrap_content"
             android:layout_marginTop="14dp"
-            android:text="Gemini API key" />
+            android:text="Base URL" />
 
         <EditText
-            android:id="@+id/geminiKey"
+            android:id="@+id/customBaseUrl"
             style="@style/SettingsInput"
             android:layout_width="match_parent"
             android:layout_height="wrap_content"
-            android:hint="Paste Gemini key"
+            android:hint="https://your-host/v1"
+            android:inputType="textUri"
+            android:importantForAutofill="no" />
+
+        <TextView
+            style="@style/SettingsLabel"
+            android:layout_width="wrap_content"
+            android:layout_height="wrap_content"
+            android:layout_marginTop="10dp"
+            android:text="API key" />
+
+        <EditText
+            android:id="@+id/customKey"
+            style="@style/SettingsInput"
+            android:layout_width="match_parent"
+            android:layout_height="wrap_content"
+            android:hint="Paste custom key"
             android:inputType="textPassword"
             android:importantForAutofill="no" />
 
@@ -79,63 +88,15 @@
             android:layout_width="wrap_content"
             android:layout_height="wrap_content"
             android:layout_marginTop="10dp"
-            android:text="Gemini model" />
+            android:text="Model id" />
 
         <EditText
-            android:id="@+id/geminiModel"
+            android:id="@+id/customModel"
             style="@style/SettingsInput"
             android:layout_width="match_parent"
             android:layout_height="wrap_content"
-            android:hint="gemini-2.5-flash"
+            android:hint="model id on that server"
             android:inputType="textNoSuggestions"
-            android:importantForAutofill="no" />
-
-        <TextView
-            style="@style/SettingsLabel"
-            android:layout_width="wrap_content"
-            android:layout_height="wrap_content"
-            android:layout_marginTop="18dp"
-            android:text="NVIDIA API key" />
-
-        <EditText
-            android:id="@+id/nvidiaKey"
-            style="@style/SettingsInput"
-            android:layout_width="match_parent"
-            android:layout_height="wrap_content"
-            android:hint="Paste NVIDIA key (nvapi-...)"
-            android:inputType="textPassword"
-            android:importantForAutofill="no" />
-
-        <TextView
-            style="@style/SettingsLabel"
-            android:layout_width="wrap_content"
-            android:layout_height="wrap_content"
-            android:layout_marginTop="10dp"
-            android:text="NVIDIA model" />
-
-        <EditText
-            android:id="@+id/nvidiaModel"
-            style="@style/SettingsInput"
-            android:layout_width="match_parent"
-            android:layout_height="wrap_content"
-            android:hint="meta/llama-3.3-70b-instruct"
-            android:inputType="textNoSuggestions"
-            android:importantForAutofill="no" />
-
-        <TextView
-            style="@style/SettingsLabel"
-            android:layout_width="wrap_content"
-            android:layout_height="wrap_content"
-            android:layout_marginTop="18dp"
-            android:text="Max agent steps per task" />
-
-        <EditText
-            android:id="@+id/maxSteps"
-            style="@style/SettingsInput"
-            android:layout_width="match_parent"
-            android:layout_height="wrap_content"
-            android:hint="8"
-            android:inputType="number"
             android:importantForAutofill="no" />
 
         <Button
@@ -143,13 +104,23 @@
             android:layout_width="match_parent"
             android:layout_height="wrap_content"
             android:layout_marginTop="22dp"
-            android:background="@drawable/button_navy"
             android:minHeight="48dp"
             android:paddingTop="12dp"
             android:paddingBottom="12dp"
-            android:text="Save"
+            android:text="Save custom endpoint"
             android:textAllCaps="false"
-            android:textColor="@color/cream_card"
             android:textSize="16sp" />
+
+        <Button
+            android:id="@+id/clearCustomButton"
+            android:layout_width="match_parent"
+            android:layout_height="wrap_content"
+            android:layout_marginTop="10dp"
+            android:minHeight="44dp"
+            android:paddingTop="10dp"
+            android:paddingBottom="10dp"
+            android:text="Clear custom endpoint"
+            android:textAllCaps="false"
+            android:textSize="14sp" />
     </LinearLayout>
 </ScrollView>
