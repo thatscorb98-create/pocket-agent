@@ -5,6 +5,12 @@
     <uses-permission android:name="android.permission.POST_NOTIFICATIONS" />
     <uses-permission android:name="android.permission.RECORD_AUDIO" />
     <uses-permission android:name="android.permission.RECEIVE_BOOT_COMPLETED" />
+    <uses-permission android:name="android.permission.READ_CALENDAR" />
+    <uses-permission android:name="android.permission.WRITE_CALENDAR" />
+    <uses-permission android:name="android.permission.READ_CONTACTS" />
+    <uses-permission android:name="android.permission.SEND_SMS" />
+    <uses-permission android:name="android.permission.READ_SMS" />
+    <uses-feature android:name="android.hardware.telephony" android:required="false" />
 
     <application
         android:allowBackup="false"
@@ -53,6 +59,9 @@
                 <action android:name="android.intent.action.MAIN" />
                 <category android:name="android.intent.category.LAUNCHER" />
             </intent-filter>
+            <meta-data
+                android:name="android.app.shortcuts"
+                android:resource="@xml/shortcuts" />
         </activity-alias>
 
         <activity-alias
@@ -67,7 +76,48 @@
                 <action android:name="android.intent.action.MAIN" />
                 <category android:name="android.intent.category.LAUNCHER" />
             </intent-filter>
+            <meta-data
+                android:name="android.app.shortcuts"
+                android:resource="@xml/shortcuts" />
         </activity-alias>
+
+        <activity
+            android:name=".ToolsActivity"
+            android:exported="true"
+            android:label="Tools"
+            android:launchMode="singleTop"
+            android:windowSoftInputMode="adjustResize" />
+
+        <activity
+            android:name=".MailActivity"
+            android:exported="false"
+            android:label="Mail"
+            android:windowSoftInputMode="adjustResize" />
+
+        <activity
+            android:name=".CalendarActivity"
+            android:exported="false"
+            android:label="Calendar"
+            android:windowSoftInputMode="adjustResize" />
+
+        <activity
+            android:name=".ContactsActivity"
+            android:exported="false"
+            android:label="Contacts and SMS"
+            android:windowSoftInputMode="adjustResize" />
+
+        <activity
+            android:name=".TasksActivity"
+            android:exported="true"
+            android:label="Tasks"
+            android:launchMode="singleTop"
+            android:windowSoftInputMode="adjustResize" />
+
+        <activity
+            android:name=".ShortcutsActivity"
+            android:exported="false"
+            android:label="Shortcuts"
+            android:windowSoftInputMode="adjustResize" />
 
         <activity
             android:name=".FileViewerActivity"

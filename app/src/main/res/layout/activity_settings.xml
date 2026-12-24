@@ -339,7 +339,7 @@
             android:layout_height="wrap_content"
             android:layout_marginTop="20dp"
             android:lineSpacingExtra="3dp"
-            android:text="Rook 1.1.1 \u00B7 package com.corbin.pocketagent"
+            android:text="Rook 1.2.0 \u00B7 package com.corbin.pocketagent"
             android:textSize="13sp" />
     </LinearLayout>
 </ScrollView>

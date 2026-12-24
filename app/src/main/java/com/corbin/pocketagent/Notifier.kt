@@ -63,6 +63,38 @@ object Notifier {
         }
     }
 
+    /** Posts a finished automation task notification. Tapping it opens the Tasks screen. */
+    fun postTaskResult(context: Context, taskId: Long, runId: Long, title: String, brief: String): Boolean {
+        if (!canNotify(context)) return false
+        val manager = context.getSystemService(Context.NOTIFICATION_SERVICE) as? NotificationManager ?: return false
+        val channel = NotificationChannel(CHANNEL_ID, CHANNEL_NAME, NotificationManager.IMPORTANCE_DEFAULT)
+        channel.description = "Notifications from Rook"
+        manager.createNotificationChannel(channel)
+        val intent = Intent(context, TasksActivity::class.java).apply {
+            flags = Intent.FLAG_ACTIVITY_NEW_TASK or Intent.FLAG_ACTIVITY_CLEAR_TOP
+            putExtra("task_id", taskId)
+        }
+        val notifyId = (5000 + runId).toInt()
+        val pi = PendingIntent.getActivity(
+            context, notifyId, intent,
+            PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_IMMUTABLE
+        )
+        val notification = NotificationCompat.Builder(context, CHANNEL_ID)
+            .setSmallIcon(R.drawable.ic_stat_fixer)
+            .setContentTitle("Rook task: " + JobText.shortLine(title))
+            .setContentText(brief.ifBlank { "Finished." })
+            .setStyle(NotificationCompat.BigTextStyle().bigText(brief.ifBlank { "Finished." }))
+            .setContentIntent(pi)
+            .setAutoCancel(true)
+            .build()
+        return try {
+            manager.notify(notifyId, notification)
+            true
+        } catch (e: SecurityException) {
+            false
+        }
+    }
+
     fun post(context: Context, title: String, text: String): String {
         val cleanTitle = title.trim().ifBlank { "Rook" }.take(100)
         val cleanText = text.trim().take(500)

@@ -76,8 +76,8 @@
                 android:layout_height="40dp"
                 android:layout_marginStart="2dp"
                 android:background="@android:color/transparent"
-                android:contentDescription="Scheduled"
-                android:src="@drawable/ic_calendar" />
+                android:contentDescription="Tools"
+                android:src="@drawable/ic_apps" />
 
             <ImageButton
                 android:id="@+id/filesButton"

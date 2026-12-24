@@ -252,7 +252,12 @@ class ToolRunner(
     private val jobs: JobOps = JobBridge,
     private val background: Boolean = false,
     private val onFileMade: ((File) -> Unit)? = null,
-    private val imageBytes: suspend (String) -> ByteArray = { prompt -> ImageGen.fetch(prompt) }
+    private val imageBytes: suspend (String) -> ByteArray = { prompt -> ImageGen.fetch(prompt) },
+    private val gmailOps: GmailOps = RealGmailOps,
+    private val calendarOps: CalendarOps = RealCalendarOps,
+    private val contactOps: ContactOps = RealContactOps,
+    private val automationOps: AutomationToolOps = RealAutomationOps,
+    private val visionOps: VisionOps = RealVisionOps
 ) {
     suspend fun run(call: ToolCall): ToolResult {
         val a = call.args
@@ -440,8 +445,262 @@ class ToolRunner(
                         ToolResult(r, r.startsWith("Scheduled ") || r.startsWith("Not scheduled") == false && !r.startsWith("Error") && !r.startsWith("You already"))
                     }
                 }
+                "read_sheet" -> {
+                    val name = a.optString("name", a.optString("file", "")).trim()
+                    if (name.isEmpty()) ToolResult("Error: read_sheet needs a file name, for example book.xlsx.", false)
+                    else {
+                        val clean = files.sanitize(name)
+                        val file = if (clean != null) files.find(clean) else null
+                        if (file == null) ToolResult("Error: no file named $name in Rook's files folder. Use list_files to see what exists.", false)
+                        else {
+                            try {
+                                val sheets = withContext(Dispatchers.IO) { SheetReader.readFile(file) }
+                                val maxRows = intArg(a, "max_rows") ?: SheetReader.PREVIEW_ROWS
+                                val text = sheets.joinToString("\n\n") { sh ->
+                                    "Sheet: ${sh.name} (${SheetReader.dimensions(sh.rows)})\n" + SheetReader.toMarkdown(sh.rows, maxRows.coerceIn(1, 100))
+                                }.take(14000)
+                                ToolResult("File: ${file.name}\n$text", true)
+                            } catch (e: Exception) {
+                                ToolResult("Error: ${e.message ?: "could not read that sheet"}", false)
+                            }
+                        }
+                    }
+                }
+                "summarize_sheet" -> {
+                    val name = a.optString("name", a.optString("file", "")).trim()
+                    if (name.isEmpty()) ToolResult("Error: summarize_sheet needs a file name, for example book.xlsx.", false)
+                    else if (memory.isIncognito()) ToolResult("Error: Sheet summary uses the Normal mode model. Switch to Normal mode, or use read_sheet to read the table here.", false)
+                    else {
+                        val clean = files.sanitize(name)
+                        val file = if (clean != null) files.find(clean) else null
+                        if (file == null) ToolResult("Error: no file named $name in Rook's files folder. Use list_files to see what exists.", false)
+                        else {
+                            val r = visionOps.summarizeSheet(file)
+                            ToolResult(r, !r.startsWith("Error"))
+                        }
+                    }
+                }
+                "read_image" -> {
+                    val name = a.optString("name", a.optString("file", "")).trim()
+                    if (name.isEmpty()) ToolResult("Error: read_image needs a picture file name from Rook's files folder or the chat attachment.", false)
+                    else if (memory.isIncognito()) ToolResult("Error: Photo reading uses the Normal mode vision model (Gemini). Switch to Normal mode to read photos.", false)
+                    else {
+                        val clean = files.sanitize(name)
+                        val file = if (clean != null) files.find(clean) else null
+                        if (file == null) ToolResult("Error: no picture named $name in Rook's files folder. Use list_files to see what exists.", false)
+                        else {
+                            val q = a.optString("question", "").trim().ifEmpty {
+                                "Describe what is really in this picture for Corbin. Say what objects, people, text or scene you see."
+                            }
+                            val r = visionOps.readImage(file, q)
+                            ToolResult(r, !r.startsWith("Error"))
+                        }
+                    }
+                }
+                "extract_text" -> {
+                    val name = a.optString("name", a.optString("file", "")).trim()
+                    if (name.isEmpty()) ToolResult("Error: extract_text needs a picture or screenshot file name from Rook's files folder.", false)
+                    else if (memory.isIncognito()) ToolResult("Error: Text extraction from images uses the Normal mode vision model (Gemini). Switch to Normal mode to use it.", false)
+                    else {
+                        val clean = files.sanitize(name)
+                        val file = if (clean != null) files.find(clean) else null
+                        if (file == null) ToolResult("Error: no picture named $name in Rook's files folder. Use list_files to see what exists.", false)
+                        else {
+                            val r = visionOps.extractText(file)
+                            ToolResult(r, !r.startsWith("Error"))
+                        }
+                    }
+                }
+                "gmail_search" -> {
+                    val r = gmailOps.search(a.optString("query", "").trim(), (intArg(a, "max") ?: 8).coerceIn(1, 20))
+                    ToolResult(r, !r.startsWith("Error"))
+                }
+                "gmail_read" -> {
+                    val id = a.optString("id", "").trim()
+                    if (id.isEmpty()) ToolResult("Error: gmail_read needs a message id from gmail_search.", false)
+                    else {
+                        val r = gmailOps.read(id)
+                        ToolResult(r, !r.startsWith("Error"))
+                    }
+                }
+                "gmail_send" -> {
+                    val to = a.optString("to", "").trim()
+                    val subject = a.optString("subject", "").trim()
+                    val body = a.optString("body", a.optString("text", "")).trim()
+                    val bad = GmailRules.validateDraft(to, subject, body)
+                    if (bad != null) ToolResult("Error: $bad", false)
+                    else {
+                        val preview = GmailRules.draftPreview(to, subject, body)
+                        val answer = asker("Send this email? Reply YES to send, or NO to cancel.\n\n$preview")
+                        if (!isConfirmed(answer)) {
+                            ToolResult("Not sent: Corbin did not confirm the email draft." + (if (!answer.isNullOrBlank()) " He answered: $answer" else ""), false)
+                        } else {
+                            val r = gmailOps.send(to, subject, body)
+                            ToolResult(r, !r.startsWith("Error"))
+                        }
+                    }
+                }
+                "gmail_draft" -> {
+                    val to = a.optString("to", "").trim()
+                    val subject = a.optString("subject", "").trim()
+                    val body = a.optString("body", a.optString("text", "")).trim()
+                    val bad = GmailRules.validateDraft(to, subject, body)
+                    if (bad != null) ToolResult("Error: $bad", false)
+                    else {
+                        val r = gmailOps.draft(to, subject, body)
+                        ToolResult(r, !r.startsWith("Error"))
+                    }
+                }
+                "calendar_list" -> {
+                    val r = calendarOps.phoneList(intArg(a, "days") ?: 7)
+                    ToolResult(r, !r.startsWith("Error"))
+                }
+                "calendar_create" -> {
+                    val title = a.optString("title", "").trim()
+                    val startRaw = a.optString("start", "")
+                    val endRaw = a.optString("end", "")
+                    val startMs = CalendarRules.parseDateTime(startRaw)
+                    val endMs = CalendarRules.parseDateTime(endRaw)
+                    val err = CalendarRules.validate(title, startMs, endMs, startRaw, endRaw)
+                    if (err != null) ToolResult("Error: $err", false)
+                    else {
+                        val r = calendarOps.phoneCreate(title, startMs!!, endMs!!, a.optString("location", ""), a.optString("description", ""))
+                        ToolResult(r, !r.startsWith("Error"))
+                    }
+                }
+                "calendar_update" -> {
+                    val id = a.optLong("id", -1L)
+                    val title = a.optString("title", "").trim()
+                    val startRaw = a.optString("start", "")
+                    val endRaw = a.optString("end", "")
+                    val startMs = CalendarRules.parseDateTime(startRaw)
+                    val endMs = CalendarRules.parseDateTime(endRaw)
+                    val err = CalendarRules.validate(title, startMs, endMs, startRaw, endRaw)
+                    if (id <= 0) ToolResult("Error: calendar_update needs the phone event id (a number) from calendar_list.", false)
+                    else if (err != null) ToolResult("Error: $err", false)
+                    else {
+                        val r = calendarOps.phoneUpdate(id, title, startMs!!, endMs!!, a.optString("location", ""), a.optString("description", ""))
+                        ToolResult(r, !r.startsWith("Error"))
+                    }
+                }
+                "calendar_delete" -> {
+                    val id = a.optLong("id", -1L)
+                    if (id <= 0) ToolResult("Error: calendar_delete needs the phone event id (a number) from calendar_list.", false)
+                    else {
+                        val r = calendarOps.phoneDelete(id)
+                        ToolResult(r, !r.startsWith("Error"))
+                    }
+                }
+                "gcal_list" -> {
+                    val r = calendarOps.googleList(intArg(a, "days") ?: 7)
+                    ToolResult(r, !r.startsWith("Error"))
+                }
+                "gcal_create" -> {
+                    val title = a.optString("title", "").trim()
+                    val startRaw = a.optString("start", "")
+                    val endRaw = a.optString("end", "")
+                    val startMs = CalendarRules.parseDateTime(startRaw)
+                    val endMs = CalendarRules.parseDateTime(endRaw)
+                    val err = CalendarRules.validate(title, startMs, endMs, startRaw, endRaw)
+                    if (err != null) ToolResult("Error: $err", false)
+                    else {
+                        val r = calendarOps.googleCreate(title, startMs!!, endMs!!, a.optString("location", ""), a.optString("description", ""))
+                        ToolResult(r, !r.startsWith("Error"))
+                    }
+                }
+                "gcal_update" -> {
+                    val id = a.optString("id", "").trim()
+                    val title = a.optString("title", "").trim()
+                    val startRaw = a.optString("start", "")
+                    val endRaw = a.optString("end", "")
+                    val startMs = CalendarRules.parseDateTime(startRaw)
+                    val endMs = CalendarRules.parseDateTime(endRaw)
+                    val err = CalendarRules.validate(title, startMs, endMs, startRaw, endRaw)
+                    if (id.isEmpty()) ToolResult("Error: gcal_update needs the Google event id from gcal_list.", false)
+                    else if (err != null) ToolResult("Error: $err", false)
+                    else {
+                        val r = calendarOps.googleUpdate(id, title, startMs!!, endMs!!, a.optString("location", ""), a.optString("description", ""))
+                        ToolResult(r, !r.startsWith("Error"))
+                    }
+                }
+                "gcal_delete" -> {
+                    val id = a.optString("id", "").trim()
+                    if (id.isEmpty()) ToolResult("Error: gcal_delete needs the Google event id from gcal_list.", false)
+                    else {
+                        val r = calendarOps.googleDelete(id)
+                        ToolResult(r, !r.startsWith("Error"))
+                    }
+                }
+                "search_contacts" -> {
+                    val r = contactOps.search(a.optString("query", "").trim())
+                    ToolResult(r, !r.startsWith("Error"))
+                }
+                "send_sms" -> {
+                    val to = a.optString("to", a.optString("number", "")).trim()
+                    val message = a.optString("message", a.optString("text", "")).trim()
+                    val bad = ContactsRules.validateMessage(to, message)
+                    if (bad != null) ToolResult("Error: $bad", false)
+                    else {
+                        val answer = asker("Send this SMS? Reply YES to send, or NO to cancel.\n\n" + ContactsRules.confirmationText("", to, message))
+                        if (!isConfirmed(answer)) {
+                            ToolResult("Not sent: Corbin did not confirm the SMS." + (if (!answer.isNullOrBlank()) " He answered: $answer" else ""), false)
+                        } else {
+                            val r = contactOps.sendSms(to, message)
+                            ToolResult(r, !r.startsWith("Error"))
+                        }
+                    }
+                }
+                "open_sms_draft" -> {
+                    val to = a.optString("to", a.optString("number", "")).trim()
+                    val message = a.optString("message", a.optString("text", "")).trim()
+                    val bad = ContactsRules.validateMessage(to, message)
+                    if (bad != null) ToolResult("Error: $bad", false)
+                    else ToolResult(contactOps.openSmsDraft(to, message), true)
+                }
+                "share_message" -> {
+                    val text = a.optString("text", "").trim()
+                    if (text.isEmpty()) ToolResult("Error: share_message needs text.", false)
+                    else ToolResult(contactOps.shareText(text), true)
+                }
+                "create_task" -> {
+                    val title = a.optString("title", "").trim()
+                    val kind = a.optString("kind", AutomationKind.PAGE).trim().lowercase().ifEmpty { AutomationKind.PAGE }
+                    val source = a.optString("source", a.optString("url", "")).trim()
+                    val instruction = a.optString("instruction", a.optString("what", "")).trim()
+                    val everyRaw = a.opt("every_minutes") ?: a.opt("minutes")
+                    val every = when (everyRaw) {
+                        is Number -> everyRaw.toLong()
+                        is String -> everyRaw.trim().toLongOrNull() ?: 0L
+                        else -> 0L
+                    }
+                    val invalid = AutomationRules.validate(title, kind, source, instruction, every)
+                    if (invalid != null) ToolResult("Error: $invalid", false)
+                    else if (memory.isIncognito()) ToolResult("Not created: Abliterated mode never creates tasks and never writes one.", false)
+                    else {
+                        val r = automationOps.create(title, kind, source, instruction, every)
+                        ToolResult(r, r.startsWith("Created"))
+                    }
+                }
+                "list_tasks" -> {
+                    val r = automationOps.list()
+                    ToolResult(r, !r.startsWith("Error"))
+                }
+                "pause_task", "resume_task", "run_task_now", "delete_task", "task_history" -> {
+                    val id = a.optLong("id", (a.optString("id", "").toLongOrNull() ?: -1L))
+                    if (id <= 0) ToolResult("Error: ${call.name} needs a task id (a number) from list_tasks.", false)
+                    else {
+                        val r = when (call.name) {
+                            "pause_task" -> automationOps.pause(id)
+                            "resume_task" -> automationOps.resume(id)
+                            "run_task_now" -> automationOps.runNow(id)
+                            "delete_task" -> automationOps.delete(id)
+                            else -> automationOps.history(id)
+                        }
+                        ToolResult(r, !r.startsWith("Error"))
+                    }
+                }
                 else -> ToolResult(
-                    "Error: unknown tool '${call.name}'. Available tools: open_url, read_page, click, type_into, upload_file, scroll, wait_for, go_back, describe_screen, spawn_agent, send_message, read_inbox, remember, recall, make_file, make_image, write_file, list_files, share_file, attach_files, notify, ask, schedule_job, read_screen, tap_text, tap_xy, swipe, back, home, recents, open_app.",
+                    "Error: unknown tool '${call.name}'. Available tools: open_url, read_page, click, type_into, upload_file, scroll, wait_for, go_back, describe_screen, spawn_agent, send_message, read_inbox, remember, recall, make_file, make_image, write_file, list_files, share_file, attach_files, notify, ask, schedule_job, read_screen, tap_text, tap_xy, swipe, back, home, recents, open_app, read_sheet, summarize_sheet, read_image, extract_text, gmail_search, gmail_read, gmail_send, gmail_draft, calendar_list, calendar_create, calendar_update, calendar_delete, gcal_list, gcal_create, gcal_update, gcal_delete, search_contacts, send_sms, open_sms_draft, share_message, create_task, list_tasks, pause_task, resume_task, run_task_now, delete_task, task_history.",
                     false
                 )
             }
@@ -450,6 +709,14 @@ class ToolRunner(
         } catch (e: Exception) {
             ToolResult("Error: ${e.message ?: "tool failed"}", false)
         }
+    }
+
+    /** True when Corbin's answer to a confirmation card is a clear yes. */
+    private fun isConfirmed(answer: String?): Boolean {
+        val a = answer?.trim()?.lowercase().orEmpty()
+        if (a.isEmpty()) return false
+        val first = a.split(Regex("[\\s.,!]+")).firstOrNull().orEmpty()
+        return first in setOf("yes", "y", "ok", "okay", "send", "confirm", "confirmed", "sure")
     }
 
     private fun webResult(text: String): ToolResult {
@@ -505,7 +772,11 @@ class ToolRunner(
         val BACKGROUND_BLOCKED = setOf(
             "read_screen", "tap_text", "tap_xy", "swipe", "back", "home", "recents", "open_app",
             "schedule_job", "ask", "attach_files", "share_file", "notify", "make_file", "make_image",
-            "spawn_agent", "send_message", "read_inbox"
+            "spawn_agent", "send_message", "read_inbox",
+            "gmail_send", "gmail_draft", "send_sms", "open_sms_draft", "share_message",
+            "calendar_create", "calendar_update", "calendar_delete",
+            "gcal_create", "gcal_update", "gcal_delete",
+            "create_task", "pause_task", "resume_task", "run_task_now", "delete_task"
         )
     }
 }

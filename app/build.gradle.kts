@@ -11,8 +11,8 @@ android {
         applicationId = "com.corbin.pocketagent"
         minSdk = 26
         targetSdk = 35
-        versionCode = 12
-        versionName = "1.1.1"
+        versionCode = 13
+        versionName = "1.2.0"
 
         // Built-in model keys come from the build environment only (GitHub Actions secrets).
         // They are never in the repo and never printed in logs.
@@ -26,6 +26,11 @@ android {
         // Local emulator test hook only. CI never sets FIXER_MOCK_BASE_URL, so release builds have "".
         val mockBase = esc(System.getenv("FIXER_MOCK_BASE_URL") ?: "")
         buildConfigField("String", "MOCK_BASE_URL", "\"$mockBase\"")
+        // Optional Google OAuth desktop-app client (can also be pasted once in Settings > Google sign-in).
+        val googleClientId = esc(System.getenv("GOOGLE_OAUTH_CLIENT_ID") ?: "")
+        val googleClientSecret = esc(System.getenv("GOOGLE_OAUTH_CLIENT_SECRET") ?: "")
+        buildConfigField("String", "GOOGLE_OAUTH_CLIENT_ID", "\"$googleClientId\"")
+        buildConfigField("String", "GOOGLE_OAUTH_CLIENT_SECRET", "\"$googleClientSecret\"")
     }
 
     // Release signing key comes from the environment only. Never from the repo.
@@ -76,6 +81,7 @@ dependencies {
     implementation("org.jetbrains.kotlinx:kotlinx-coroutines-android:1.8.1")
     implementation("com.squareup.okhttp3:okhttp:4.12.0")
     implementation("androidx.work:work-runtime-ktx:2.9.1")
+    implementation("androidx.security:security-crypto:1.1.0-alpha06")
 
     testImplementation("junit:junit:4.13.2")
     testImplementation("org.json:json:20240303")

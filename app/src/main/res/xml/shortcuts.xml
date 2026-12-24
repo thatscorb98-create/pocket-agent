@@ -1,0 +1,25 @@
+<?xml version="1.0" encoding="utf-8"?>
+<shortcuts xmlns:android="http://schemas.android.com/apk/res/android">
+    <shortcut
+        android:shortcutId="tasks"
+        android:enabled="true"
+        android:shortcutShortLabel="@string/shortcut_tasks_short"
+        android:shortcutLongLabel="@string/shortcut_tasks_long"
+        android:shortcutDisabledMessage="@string/shortcut_disabled">
+        <intent
+            android:action="com.corbin.pocketagent.OPEN_TASKS"
+            android:targetPackage="com.corbin.pocketagent"
+            android:targetClass="com.corbin.pocketagent.TasksActivity" />
+    </shortcut>
+    <shortcut
+        android:shortcutId="tools"
+        android:enabled="true"
+        android:shortcutShortLabel="@string/shortcut_tools_short"
+        android:shortcutLongLabel="@string/shortcut_tools_long"
+        android:shortcutDisabledMessage="@string/shortcut_disabled">
+        <intent
+            android:action="com.corbin.pocketagent.OPEN_TOOLS"
+            android:targetPackage="com.corbin.pocketagent"
+            android:targetClass="com.corbin.pocketagent.ToolsActivity" />
+    </shortcut>
+</shortcuts>

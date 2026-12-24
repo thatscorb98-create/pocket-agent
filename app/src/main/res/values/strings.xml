@@ -3,4 +3,9 @@
     <string name="app_name">Rook</string>
     <string name="accessibility_service_description">Lets Rook read the screen and tap, swipe and open apps for you when you ask for a phone task. It stops on password, banking and payment screens. You can turn it off here at any time.</string>
     <string name="accessibility_service_summary">Rook screen control (phone hands)</string>
+    <string name="shortcut_tasks_short">Tasks</string>
+    <string name="shortcut_tasks_long">Open Rook Tasks</string>
+    <string name="shortcut_tools_short">Tools</string>
+    <string name="shortcut_tools_long">Open Rook Tools</string>
+    <string name="shortcut_disabled">This shortcut is off in this mode.</string>
 </resources>

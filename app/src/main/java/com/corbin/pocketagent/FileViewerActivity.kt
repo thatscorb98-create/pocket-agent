@@ -98,6 +98,8 @@ class FileViewerActivity : AppCompatActivity() {
             when (ext) {
                 "md", "markdown" -> renderMarkdown(file)
                 "csv" -> renderCsv(file)
+                "xlsx" -> renderXlsx(file)
+                "pptx" -> renderPptx(file)
                 "txt", "log", "json", "tsv" -> renderText(file)
                 "png", "jpg", "jpeg", "webp", "gif", "bmp" -> renderImage(file)
                 "pdf" -> renderPdf(file)
@@ -340,6 +342,87 @@ class FileViewerActivity : AppCompatActivity() {
         vscroll.isFillViewport = true
         vscroll.addView(hscroll, ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT)
         content.addView(vscroll, FrameLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.MATCH_PARENT))
+    }
+
+    // ---------- XLSX ----------
+    private fun renderXlsx(file: File) {
+        val sheets = SheetReader.readFile(file)
+        if (sheets.isEmpty() || sheets.all { it.rows.isEmpty() }) {
+            showMessage("This spreadsheet has no readable cells.")
+            return
+        }
+        val box = LinearLayout(this).apply {
+            orientation = LinearLayout.VERTICAL
+            setPadding(0, dp(4), 0, dp(20))
+        }
+        for (sh in sheets) {
+            val name = simpleText(sh.name + "  (" + SheetReader.dimensions(sh.rows) + ")", 14f, palette.textPrimary)
+            name.setTypeface(Typeface.DEFAULT, Typeface.BOLD)
+            name.setPadding(dp(14), dp(12), dp(14), dp(6))
+            box.addView(name)
+            box.addView(sheetTable(sh.rows))
+        }
+        addScroll(box)
+    }
+
+    private fun renderPptx(file: File) {
+        val slides = SheetReader.readPptx(file.readBytes())
+        if (slides.isEmpty()) {
+            showMessage("This PowerPoint file has no readable text.")
+            return
+        }
+        val box = LinearLayout(this).apply {
+            orientation = LinearLayout.VERTICAL
+            setPadding(dp(18), dp(14), dp(18), dp(28))
+        }
+        for ((i, slide) in slides.withIndex()) {
+            val head = simpleText("Slide ${i + 1}", 14f, palette.textSecondary)
+            head.setPadding(0, dp(8), 0, dp(4))
+            box.addView(head)
+            val body = simpleText(slide, 15f, palette.textPrimary)
+            body.setPadding(0, 0, 0, dp(10))
+            box.addView(body)
+        }
+        addScroll(box)
+    }
+
+    private fun sheetTable(rows: List<List<String>>): HorizontalScrollView {
+        val d = resources.displayMetrics.density
+        val table = TableLayout(this)
+        table.setPadding(dp(12), dp(4), dp(12), dp(12))
+        val widest = rows.maxOfOrNull { it.size } ?: 0
+        for ((rIndex, row) in rows.withIndex()) {
+            val tr = TableRow(this)
+            val isHeader = rIndex == 0 && rows.size > 1
+            for (c in 0 until widest) {
+                val value = row.getOrNull(c).orEmpty()
+                val cell = TextView(this)
+                cell.text = value
+                cell.setTextSize(TypedValue.COMPLEX_UNIT_SP, 13f)
+                cell.setLineSpacing(0f, 1.12f)
+                cell.maxWidth = dp(230)
+                cell.minWidth = dp(96)
+                cell.setPadding(dp(10), dp(9), dp(10), dp(9))
+                if (isHeader) {
+                    cell.setTypeface(Typeface.DEFAULT, Typeface.BOLD)
+                    cell.setTextColor(palette.accentText)
+                    cell.background = Ui.gradient(d, palette.accentTop, palette.accentBottom, palette.divider, 0.8f, 0f)
+                } else {
+                    cell.setTextColor(palette.textOnCard)
+                    val fill = if (rIndex % 2 == 0) palette.cardTop else palette.cardBottom
+                    cell.background = Ui.gradient(d, fill, fill, palette.divider, 0.8f, 0f)
+                }
+                val lp = TableRow.LayoutParams()
+                lp.width = ViewGroup.LayoutParams.WRAP_CONTENT
+                lp.height = ViewGroup.LayoutParams.MATCH_PARENT
+                tr.addView(cell, lp)
+            }
+            table.addView(tr)
+        }
+        val hscroll = HorizontalScrollView(this)
+        hscroll.isFillViewport = true
+        hscroll.addView(table)
+        return hscroll
     }
 
     // ---------- Plain text ----------

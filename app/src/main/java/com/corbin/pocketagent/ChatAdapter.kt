@@ -26,6 +26,9 @@ class ChatAdapter : RecyclerView.Adapter<RecyclerView.ViewHolder>() {
     var onOpenFile: ((String) -> Unit)? = null
     var onShareFile: ((String) -> Unit)? = null
 
+    /** Called when Corbin taps Extract table or Summarize sheet on a spreadsheet card. action is "extract" or "summarize". */
+    var onSheetAction: ((String, String) -> Unit)? = null
+
     /** Called when Corbin taps an empty-state suggestion. */
     var onSuggestion: ((String) -> Unit)? = null
 
@@ -213,6 +216,19 @@ class ChatAdapter : RecyclerView.Adapter<RecyclerView.ViewHolder>() {
                 card.setOnClickListener { openIt() }
                 open.setOnClickListener { openIt() }
                 share.setOnClickListener { onShareFile?.invoke(item.name) }
+                val sheetRow = holder.itemView.findViewById<LinearLayout>(R.id.fileOfferSheetRow)
+                val extract = holder.itemView.findViewById<Button>(R.id.fileOfferExtract)
+                val summarize = holder.itemView.findViewById<Button>(R.id.fileOfferSummarize)
+                val isSheet = SheetReader.isSheetName(item.name) || item.name.substringAfterLast('.', "").lowercase() == "xlsx"
+                if (isSheet) {
+                    sheetRow.visibility = View.VISIBLE
+                    Ui.quietButton(extract, palette, density, 12f)
+                    Ui.quietButton(summarize, palette, density, 12f)
+                    extract.setOnClickListener { onSheetAction?.invoke("extract", item.name) }
+                    summarize.setOnClickListener { onSheetAction?.invoke("summarize", item.name) }
+                } else {
+                    sheetRow.visibility = View.GONE
+                }
             }
             is UiItem.Welcome -> {
                 val card = holder.itemView.findViewById<LinearLayout>(R.id.welcomeCard)

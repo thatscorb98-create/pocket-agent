@@ -256,6 +256,12 @@ class MainActivity : AppCompatActivity() {
         }
         adapter.onOpenPhoneSettings = { openPhoneSettings() }
         adapter.onOpenFile = { name -> openFileViewer(name) }
+        adapter.onSheetAction = { kind, name ->
+            if (!busy) {
+                val prompt = if (kind == "extract") "Extract the table from $name" else "Summarize this sheet: $name"
+                sendInternal(inputText = prompt, attachments = emptyList(), defaultPrompt = prompt, shownOverride = prompt)
+            }
+        }
         adapter.onShareFile = { name ->
             val f = fileStore.find(name)
             if (f == null) Toast.makeText(this, "No file named $name.", Toast.LENGTH_SHORT).show()
@@ -312,7 +318,7 @@ class MainActivity : AppCompatActivity() {
         AttachBridge.pick = { pickAttachments()?.attachments?.firstOrNull() }
 
         settingsButton.setOnClickListener { openSettings() }
-        scheduledButton.setOnClickListener { openScheduled() }
+        scheduledButton.setOnClickListener { openTools() }
         filesButton.setOnClickListener { openFiles() }
         PhoneBridge.enabledCheck = { PhoneAccessibilityService.isEnabled(this) }
         PhoneBridge.service = PhoneAccessibilityService.instance
@@ -486,6 +492,7 @@ class MainActivity : AppCompatActivity() {
         ShareBridge.launch = null
         adapter.onOpenFile = null
         adapter.onShareFile = null
+        adapter.onSheetAction = null
         adapter.onSuggestion = null
         adapter.imageLoader = null
         AskBridge.show = null
@@ -806,6 +813,8 @@ class MainActivity : AppCompatActivity() {
                 if (c.moveToFirst()) name = c.getString(0)?.takeIf { it.isNotBlank() } ?: name
             }
             val mime = contentResolver.getType(uri) ?: mimeHint ?: FileStore.mimeFor(name)
+            val ext = name.substringAfterLast('.', "").lowercase()
+            if (ext == "xlsx" || ext == "pptx") return readSheetFile(uri, name, ext)
             when (AttachmentRules.kind(mime, name)) {
                 AttachmentKind.IMAGE -> readImage(uri, name)
                 AttachmentKind.PDF -> readPdf(uri, name)
@@ -818,6 +827,29 @@ class MainActivity : AppCompatActivity() {
             AttachmentPack(error = AttachmentRules.tooLargeMessage())
         } catch (e: Exception) {
             AttachmentPack(error = "I could not read that file: ${e.message ?: "unknown error"}")
+        }
+    }
+
+    /** Reads an XLSX or PPTX file into readable text (tables for XLSX, slide text for PPTX). */
+    private fun readSheetFile(uri: Uri, name: String, ext: String): AttachmentPack {
+        val input = contentResolver.openInputStream(uri) ?: return AttachmentPack(error = "I could not open $name.")
+        val bytes = input.use { it.readBytes() }
+        if (bytes.isEmpty()) return AttachmentPack(error = "That file is empty.")
+        if (bytes.size > 12 * 1024 * 1024) return AttachmentPack(error = "$name is too large to read (over 12 MB).")
+        return try {
+            if (ext == "pptx") {
+                val slides = SheetReader.readPptx(bytes)
+                if (slides.isEmpty()) return AttachmentPack(error = "That PowerPoint file has no readable text.")
+                val text = slides.mapIndexed { i, s -> "Slide ${i + 1}: $s" }.joinToString("\n\n").take(12000)
+                AttachmentPack(listOf(Attachment(name, "text/plain", text = text)), AttachmentKind.TEXT, "Read this PowerPoint and summarize it.")
+            } else {
+                val sheets = SheetReader.readXlsx(bytes)
+                if (sheets.isEmpty()) return AttachmentPack(error = "That spreadsheet has no readable cells.")
+                val text = sheets.joinToString("\n\n") { sh -> "Sheet: ${sh.name} (${SheetReader.dimensions(sh.rows)})\n" + SheetReader.toMarkdown(sh.rows, 60) }.take(12000)
+                AttachmentPack(listOf(Attachment(name, "text/plain", text = text)), AttachmentKind.TEXT, "Read this spreadsheet and tell me what it shows.")
+            }
+        } catch (e: Exception) {
+            AttachmentPack(error = "I could not read $name: ${e.message ?: "unknown error"}")
         }
     }
 
@@ -912,6 +944,12 @@ class MainActivity : AppCompatActivity() {
     private fun handleIntent(intent: Intent?) {
         if (intent == null) return
         when (intent.action) {
+            "com.corbin.pocketagent.OPEN_TASKS" -> {
+                startActivity(Intent(this, TasksActivity::class.java).putExtra("mode", store.mode.name))
+            }
+            "com.corbin.pocketagent.OPEN_TOOLS" -> {
+                startActivity(Intent(this, ToolsActivity::class.java).putExtra("mode", store.mode.name))
+            }
             Intent.ACTION_SEND -> handleShareIntent(intent)
             Notifier.ACTION_OPEN_RESULT -> {
                 val id = intent.getLongExtra(Notifier.EXTRA_RESULT_ID, -1L)
@@ -997,6 +1035,11 @@ class MainActivity : AppCompatActivity() {
         } else {
             scrollToBottom()
         }
+    }
+
+    private fun openTools() {
+        internalNavigation = true
+        startActivity(Intent(this, ToolsActivity::class.java).putExtra("mode", store.mode.name))
     }
 
     private fun openScheduled() {

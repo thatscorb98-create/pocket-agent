@@ -47,7 +47,7 @@ class SettingsActivity : AppCompatActivity() {
         builtinStatus.text = BuiltInKeys.statusLine() +
             if (BuiltInKeys.hasAny()) "" else "\nNormal mode will say so on the chat screen."
         findViewById<TextView>(R.id.aboutText).text =
-            "Rook 1.1.1 \u00B7 package com.corbin.pocketagent\nSame package id, so updates install in place and keep your chats. Built in the cloud by GitHub Actions."
+            "Rook 1.2.0 \u00B7 package com.corbin.pocketagent\nSame package id, so updates install in place and keep your chats. Built in the cloud by GitHub Actions."
 
         val baseUrl = findViewById<EditText>(R.id.customBaseUrl)
         val key = findViewById<EditText>(R.id.customKey)

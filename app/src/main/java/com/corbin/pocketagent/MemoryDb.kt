@@ -7,7 +7,7 @@ import android.database.sqlite.SQLiteDatabase
 import android.database.sqlite.SQLiteOpenHelper
 
 /** SQLite storage in the app's own folder. No account, no sign-in, no cloud. */
-class MemoryDb(context: Context) : SQLiteOpenHelper(context.applicationContext, NAME, null, VERSION), MemoryBackend, JobStore {
+class MemoryDb(context: Context) : SQLiteOpenHelper(context.applicationContext, NAME, null, VERSION), MemoryBackend, JobStore, AutomationStore {
 
     override fun onCreate(db: SQLiteDatabase) {
         db.execSQL("CREATE TABLE facts (id INTEGER PRIMARY KEY AUTOINCREMENT, text TEXT NOT NULL, learned_at INTEGER NOT NULL, source TEXT NOT NULL)")
@@ -15,10 +15,123 @@ class MemoryDb(context: Context) : SQLiteOpenHelper(context.applicationContext, 
         db.execSQL("CREATE TABLE messages (id INTEGER PRIMARY KEY AUTOINCREMENT, role TEXT NOT NULL, content TEXT NOT NULL, created_at INTEGER NOT NULL)")
         db.execSQL("CREATE TABLE notes (id INTEGER PRIMARY KEY AUTOINCREMENT, text TEXT NOT NULL, created_at INTEGER NOT NULL)")
         createJobs(db)
+        createAutomations(db)
     }
 
     override fun onUpgrade(db: SQLiteDatabase, oldVersion: Int, newVersion: Int) {
         if (oldVersion < 2) createJobs(db)
+        if (oldVersion < 3) createAutomations(db)
+    }
+
+    private fun createAutomations(db: SQLiteDatabase) {
+        db.execSQL("CREATE TABLE IF NOT EXISTS automation_tasks (id INTEGER PRIMARY KEY AUTOINCREMENT, title TEXT NOT NULL, kind TEXT NOT NULL, source TEXT NOT NULL, instruction TEXT NOT NULL, interval_minutes INTEGER NOT NULL, state TEXT NOT NULL DEFAULT 'active', created_at INTEGER NOT NULL, last_run_at INTEGER NOT NULL DEFAULT 0, last_status TEXT NOT NULL DEFAULT '', last_result TEXT NOT NULL DEFAULT '', next_run_at INTEGER NOT NULL DEFAULT 0)")
+        db.execSQL("CREATE TABLE IF NOT EXISTS automation_runs (id INTEGER PRIMARY KEY AUTOINCREMENT, task_id INTEGER NOT NULL, started_at INTEGER NOT NULL, finished_at INTEGER NOT NULL DEFAULT 0, status TEXT NOT NULL DEFAULT 'queued', snapshot TEXT NOT NULL DEFAULT '', result TEXT NOT NULL DEFAULT '', steps TEXT NOT NULL DEFAULT '')")
+    }
+
+    // ---------- AutomationStore ----------
+
+    override fun addAutomation(title: String, kind: String, source: String, instruction: String, intervalMinutes: Long, nextRunAt: Long, at: Long): Long {
+        val v = ContentValues().apply {
+            put("title", title); put("kind", kind); put("source", source); put("instruction", instruction)
+            put("interval_minutes", intervalMinutes); put("state", AutomationState.ACTIVE); put("created_at", at)
+            put("last_run_at", 0L); put("last_status", ""); put("last_result", ""); put("next_run_at", nextRunAt)
+        }
+        return writableDatabase.insert("automation_tasks", null, v)
+    }
+
+    private fun readAutomation(c: Cursor): AutomationTask = AutomationTask(
+        c.getLong(0), c.getString(1), c.getString(2), c.getString(3), c.getString(4), c.getLong(5),
+        c.getString(6), c.getLong(7), c.getLong(8), c.getString(9), c.getString(10), c.getLong(11)
+    )
+
+    override fun automations(): List<AutomationTask> {
+        val out = mutableListOf<AutomationTask>()
+        readableDatabase.query(
+            "automation_tasks",
+            arrayOf("id", "title", "kind", "source", "instruction", "interval_minutes", "state", "created_at", "last_run_at", "last_status", "last_result", "next_run_at"),
+            null, null, null, null, "created_at DESC, id DESC"
+        ).use { c -> while (c.moveToNext()) out.add(readAutomation(c)) }
+        return out
+    }
+
+    override fun automation(id: Long): AutomationTask? {
+        readableDatabase.query(
+            "automation_tasks",
+            arrayOf("id", "title", "kind", "source", "instruction", "interval_minutes", "state", "created_at", "last_run_at", "last_status", "last_result", "next_run_at"),
+            "id = ?", arrayOf(id.toString()), null, null, null
+        ).use { c -> return if (c.moveToFirst()) readAutomation(c) else null }
+    }
+
+    override fun updateAutomationState(id: Long, state: String) {
+        val v = ContentValues().apply { put("state", state) }
+        writableDatabase.update("automation_tasks", v, "id = ?", arrayOf(id.toString()))
+    }
+
+    override fun updateAutomationNextRun(id: Long, nextRunAt: Long) {
+        val v = ContentValues().apply { put("next_run_at", nextRunAt) }
+        writableDatabase.update("automation_tasks", v, "id = ?", arrayOf(id.toString()))
+    }
+
+    override fun updateAutomationAfterRun(id: Long, runAt: Long, status: String, result: String, nextRunAt: Long) {
+        val v = ContentValues().apply {
+            put("last_run_at", runAt); put("last_status", status); put("last_result", result.take(4000)); put("next_run_at", nextRunAt)
+        }
+        writableDatabase.update("automation_tasks", v, "id = ?", arrayOf(id.toString()))
+    }
+
+    override fun deleteAutomation(id: Long) {
+        writableDatabase.delete("automation_tasks", "id = ?", arrayOf(id.toString()))
+        writableDatabase.delete("automation_runs", "task_id = ?", arrayOf(id.toString()))
+    }
+
+    override fun addAutomationRun(taskId: Long, startedAt: Long): Long {
+        val v = ContentValues().apply {
+            put("task_id", taskId); put("started_at", startedAt); put("finished_at", 0L)
+            put("status", AutomationRunStatus.QUEUED); put("snapshot", ""); put("result", ""); put("steps", "")
+        }
+        return writableDatabase.insert("automation_runs", null, v)
+    }
+
+    override fun updateAutomationRun(id: Long, status: String, snapshot: String?, result: String?, steps: String?, finishedAt: Long) {
+        val cur = automationRun(id) ?: return
+        val v = ContentValues().apply {
+            put("status", status)
+            put("snapshot", snapshot ?: cur.snapshot)
+            put("result", result ?: cur.result)
+            put("steps", steps ?: cur.steps)
+            put("finished_at", if (finishedAt > 0) finishedAt else cur.finishedAt)
+        }
+        writableDatabase.update("automation_runs", v, "id = ?", arrayOf(id.toString()))
+    }
+
+    private fun readAutomationRun(c: Cursor): AutomationRun = AutomationRun(
+        c.getLong(0), c.getLong(1), c.getLong(2), c.getLong(3), c.getString(4), c.getString(5), c.getString(6), c.getString(7)
+    )
+
+    override fun automationRun(id: Long): AutomationRun? {
+        readableDatabase.query(
+            "automation_runs",
+            arrayOf("id", "task_id", "started_at", "finished_at", "status", "snapshot", "result", "steps"),
+            "id = ?", arrayOf(id.toString()), null, null, null
+        ).use { c -> return if (c.moveToFirst()) readAutomationRun(c) else null }
+    }
+
+    override fun automationRuns(taskId: Long, limit: Int): List<AutomationRun> {
+        val out = mutableListOf<AutomationRun>()
+        readableDatabase.query(
+            "automation_runs",
+            arrayOf("id", "task_id", "started_at", "finished_at", "status", "snapshot", "result", "steps"),
+            "task_id = ?", arrayOf(taskId.toString()), null, null, "started_at DESC, id DESC", limit.toString()
+        ).use { c -> while (c.moveToNext()) out.add(readAutomationRun(c)) }
+        return out
+    }
+
+    override fun previousAutomationSnapshot(taskId: Long, excludeRunId: Long): String {
+        readableDatabase.query(
+            "automation_runs", arrayOf("snapshot"),
+            "task_id = ? AND id != ? AND snapshot != ''", arrayOf(taskId.toString(), excludeRunId.toString()),
+            null, null, "started_at DESC, id DESC", "1"
+        ).use { c -> return if (c.moveToFirst()) c.getString(0) else "" }
     }
 
     private fun createJobs(db: SQLiteDatabase) {
@@ -185,6 +298,6 @@ class MemoryDb(context: Context) : SQLiteOpenHelper(context.applicationContext, 
 
     companion object {
         private const val NAME = "fixer_memory.db"
-        private const val VERSION = 2
+        private const val VERSION = 3
     }
 }
