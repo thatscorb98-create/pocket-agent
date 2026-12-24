@@ -4,7 +4,7 @@ Newest first. Each entry says what changed, what passed, and what is open.
 
 ## 2026-12-24 - Milestone 9: v0.9.0, real file making + every v0.8.0 gap closed live
 
-Status: BUILT, TESTED; OFFICIAL RELEASE PENDING_CI
+Status: RELEASED v0.9.0 (CI green, tag v0.9.0, APK verified and live-checked on emulator)
 
 Done:
 
@@ -24,18 +24,23 @@ Done:
 4. Tests: `gradle testDebugUnitTest assembleRelease` with real keys -> 106 tests, 0 failed: AgentParserTest 7, EndpointsTest 6, FilesTest 10, JobsShareTest 22, MemoryTest 10, PalettesTest 2, SessionStoreTest 5, TeamTest 7, ToolsTest 12, VoicePhoneTest 17, WebToolsTest 8. New checks: PDF wrapping/page breaking/margins, DOCX zip/XML/styles/numbering, CSV escaping/round trip, 2 MB cap, safe names/no overwrite, txt/md/csv/docx normal+incognito, tool routing/offer, background refusal.
 5. Local release APK built with real built-in keys: 3,606,194 bytes (debug-signed locally), versionCode 9, versionName 0.9.0, `usesCleartextTraffic=false`, share target, `BootReceiver`, `FilesActivity`, FileProvider present.
 
-What passed (cloud):
-- PENDING_CI
+What passed (cloud and official release):
+- GitHub Actions run 51570445792 green on main commit 58447bbd2f515d14b62e6000b65d9a1f59643daf: unit tests + release build + release attach all success.
+- Release v0.9.0 tag/asset: `pocket-agent.apk` 3,606,266 bytes, SHA-256 `a3cb643a95dc2afde20a4c4a20657db7caae8a1a57e459458a86aa4a5545de4b`, cert SHA-256 `dfc2e79da5669ca59dfb7993b27d0d624703703841359d7e1995145856012eb9` (matches v0.5.0-v0.8.0), versionCode 9 / 0.9.0, `usesCleartextTraffic=false`, share target/BootReceiver/FilesActivity/FileProvider/POST_NOTIFICATIONS present.
+- Official APK secret scan: 0 `10.0.2.2`, 0 `FIXER_MOCK`, 0 `DebugRecognition`, 0 `sharehelper`, 0 `ProofViewer`, 0 `mock_server`, 0 `AIza` in dex/xml; both built-in keys present once each (values never printed); main repo tree has no keys, no test_harness, no screenshots, no sync.yml, no helper.
+- Official v0.9.0 release APK installed fresh on 780x1688 (390x844) API 35 emulator, live with real keys: hello reply `Hi Corbin!` with `FixerVoice: tts ready lang=ok` and `speak len=10 result=0`; web hands `The page title for example.com is "Example Domain".`; remember `I've remembered your release word!`, force-stop/restart, recall `Your release word is member-90.`; share-in `shared-notes.txt` -> `The shared text file says: "The secret word in this shared text file is maple."`; real-model `make_file` built `release-check.pdf` 18,858 bytes (1 page), Files showed `PDF · 18.4 KB · Dec 24, 11:08` with Open/Share/Delete and file on disk; Scheduled screen opened; sub-15-minute job request got `Scheduled jobs need at least 15 minutes, so I couldn't schedule that job for 20 seconds.` (`38`-`47`).
+- Local release build with real keys also ran 106 unit tests, 0 failed; local debug mock build used only for deterministic tool-call proofs and was uninstalled before the official install.
 
 Files added/changed for v0.9.0:
 - Added: `app/src/main/java/com/corbin/pocketagent/FileMakers.kt`, `FileIntents.kt`, `FilesActivity.kt`, `app/src/main/res/layout/activity_files.xml`, `item_file.xml`, `item_file_offer.xml`, `app/src/test/java/com/corbin/pocketagent/FilesTest.kt`.
 - Changed: `FileStore.kt`, `MainActivity.kt`, `Tools.kt`, `Agent.kt`, `Session.kt`, `ChatAdapter.kt`, `Jobs.kt`, `AndroidManifest.xml`, `activity_main.xml`, `app/build.gradle.kts`, `CHANGELOG.md`, `PROGRESS.md`, `README.md`.
 
 Not verified yet (needs a real phone or more testing):
-- Opening the generated `.docx` in real Microsoft Word, Google Docs and LibreOffice on a phone/desktop; the emulator has no Word/Docs/LibreOffice app. It was opened live by a local proof viewer, parsed by `python-docx` 1.1.2 and all six OOXML parts/XML/styles/numbering were checked, but those three apps were not exercised here.
+- Opening the generated `.docx` in real Microsoft Word, Google Docs and LibreOffice on a phone/desktop; the emulator has no Word/Docs/LibreOffice app. It was opened live by a local proof viewer, parsed by `python-docx` 1.2.0 and all six OOXML parts/XML/styles/numbering were checked, but those three apps were not exercised here.
 - Real phone sharing/opening from Photos, Files, Drive and other apps for made files, and whether a given phone has a viewer for docx/csv/md (the emulator used Drive PDF Viewer for PDF and the local proof viewer for docx/md; Fixer shows a plain line when no app can open).
-- Live release APK regression for v0.9.0 (PENDING_CI).
-- Phone hands, ask, notify and team flows were not re-run live on v0.9.0; existing 96 tests including VoicePhoneTest, TeamTest, ToolsTest remain green and those paths were not changed except for the added `make_file` tool and background block.
+- A new 15-minute background job was not re-run on the official v0.9.0 release; the official v0.8.0 build ran the periodic job with the app closed and the release v0.9.0 build has the same scheduler/worker code except the added `make_file` background block and User-Agent 0.9, which were proven on the debug build. On v0.9.0 the Scheduled screen opened and a sub-15-minute request was refused per prompt.
+- Notification-denied end-to-end and background `make_file` refusal were proven on the v0.9 debug build (scripted fast one-time jobs), not re-run on the official release because the release prompt enforces the 15-minute minimum for scheduled jobs.
+- Phone hands, ask, notify (permission on) and team flows were not re-run live on v0.9.0; existing 96 tests including VoicePhoneTest, TeamTest, ToolsTest remain green and those paths were not changed except for the added `make_file` tool and background block.
 
 ## 2026-12-24 - Milestone 8: v0.8.0, scheduled jobs that run with the app closed + share target reading images/PDFs/text
 
