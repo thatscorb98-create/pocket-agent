@@ -217,7 +217,12 @@ object AppOpener {
         context.packageManager.getPackageInfo(pkg, 0)
         true
     } catch (e: Exception) {
-        false
+        // Package visibility may hide an app; fall back to asking whether its launch intent resolves.
+        try {
+            context.packageManager.getLaunchIntentForPackage(pkg) != null
+        } catch (e2: Exception) {
+            false
+        }
     }
 
     /** Opens a VIEW intent. Returns a plain line. */
