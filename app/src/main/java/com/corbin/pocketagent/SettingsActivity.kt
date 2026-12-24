@@ -27,7 +27,9 @@ class SettingsActivity : AppCompatActivity() {
 
         val builtinStatus = findViewById<TextView>(R.id.builtinStatus)
         builtinStatus.text = BuiltInKeys.statusLine() +
-            if (BuiltInKeys.hasAny()) "" else ". Normal mode will say so on the chat screen."
+            if (BuiltInKeys.hasAny()) "" else "\nNormal mode will say so on the chat screen."
+        findViewById<TextView>(R.id.aboutText).text =
+            "Rook 1.1.0 \u00B7 package com.corbin.pocketagent\nSame package id as Fixer, so updates install in place. Built in the cloud by GitHub Actions."
 
         val baseUrl = findViewById<EditText>(R.id.customBaseUrl)
         val key = findViewById<EditText>(R.id.customKey)
@@ -45,9 +47,9 @@ class SettingsActivity : AppCompatActivity() {
             CustomEndpointStore.save(this, u, k, m)
             val ok = Endpoints.custom(u, k, m) != null
             val msg = if (ok) {
-                "Custom endpoint saved. Abliterated mode is ready."
+                "Custom endpoint saved. It now overrides the built-in Abliterated model."
             } else {
-                "Saved, but incomplete. Abliterated mode stays off until base URL, key and model are all set."
+                "Saved, but incomplete. The built-in Abliterated model stays in use until base URL, key and model are all set."
             }
             Toast.makeText(this, msg, Toast.LENGTH_LONG).show()
             finish()
@@ -55,15 +57,15 @@ class SettingsActivity : AppCompatActivity() {
 
         findViewById<Button>(R.id.clearCustomButton).setOnClickListener {
             CustomEndpointStore.clear(this)
-            Toast.makeText(this, "Custom endpoint cleared. Abliterated mode is off.", Toast.LENGTH_SHORT).show()
+            Toast.makeText(this, "Custom endpoint cleared. The built-in Abliterated model is used again.", Toast.LENGTH_SHORT).show()
             finish()
         }
 
         val screenStatus = findViewById<TextView>(R.id.screenControlStatus)
         screenStatus.text = if (PhoneAccessibilityService.isEnabled(this)) {
-            "Screen control: ON. Fixer can work the phone when you ask for a phone task."
+            "Screen control: ON. Rook can work the phone when you ask for a phone task."
         } else {
-            "Screen control: OFF. Fixer cannot read the screen or tap for you until you turn it on."
+            "Screen control: OFF. Rook cannot read the screen or tap for you until you turn it on."
         }
         findViewById<Button>(R.id.screenControlButton).setOnClickListener {
             try {

@@ -31,7 +31,7 @@ class ScheduledActivity : AppCompatActivity() {
         status = findViewById(R.id.scheduledStatus)
         list = findViewById(R.id.scheduledList)
         Ui.applyEdgeToEdge(this, root, content)
-        root.setBackgroundColor(palette.background)
+        root.background = Ui.screenBackground(palette)
         title.setTextColor(palette.textPrimary)
         help.setTextColor(palette.textSecondary)
         status.setTextColor(palette.textSecondary)
@@ -61,15 +61,15 @@ class ScheduledActivity : AppCompatActivity() {
             val jobText = row.findViewById<TextView>(R.id.scheduledJobText)
             val next = row.findViewById<TextView>(R.id.scheduledNextText)
             val cancel = row.findViewById<Button>(R.id.scheduledCancelButton)
-            card.background = Ui.rounded(density, palette.cardFill, palette.cardStroke, 1f, 18f)
+            card.background = Ui.cardBackground(density, palette.cardTop, palette.cardBottom, palette.cardStroke, 20f)
+            Ui.elevate(card, density, 3f, palette.glow)
             jobText.text = job.what
             jobText.setTextColor(palette.textOnCard)
             val repeat = if (job.periodic) "  Repeats every ${job.intervalMinutes} minutes." else ""
             next.text = "Runs next: ${JobText.formatNextLong(job.nextRunAt)}.${if (job.periodic) "\n" + repeat.trim() else ""}"
             next.setTextColor(palette.textSecondary)
             cancel.stateListAnimator = null
-            cancel.background = Ui.rounded(density, palette.inputFill, palette.inputStroke, 1.5f, 12f)
-            cancel.setTextColor(palette.textPrimary)
+            Ui.quietButton(cancel, palette, density, 12f)
             cancel.setOnClickListener {
                 try {
                     WorkManager.getInstance(this).cancelUniqueWork(job.uniqueName)

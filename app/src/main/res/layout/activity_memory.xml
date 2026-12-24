@@ -24,7 +24,7 @@
             android:layout_width="match_parent"
             android:layout_height="wrap_content"
             android:layout_marginTop="6dp"
-            android:text="Facts Fixer keeps on this phone. Newest first. Delete any fact you do not want kept."
+            android:text="Facts Rook keeps on this phone. Newest first. Delete any fact you do not want kept."
             android:textSize="13sp" />
 
         <TextView

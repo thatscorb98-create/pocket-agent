@@ -15,7 +15,7 @@
             android:layout_width="wrap_content"
             android:layout_height="wrap_content"
             android:fontFamily="sans-serif-medium"
-            android:text="Fixer settings"
+            android:text="Rook settings"
             android:textSize="22sp"
             android:textStyle="bold" />
 
@@ -31,7 +31,7 @@
             android:layout_width="match_parent"
             android:layout_height="wrap_content"
             android:layout_marginTop="4dp"
-            android:text="Normal mode uses the built-in key. Nothing to set up. The custom endpoint below is only for Abliterated mode."
+            android:text="Normal and Abliterated both use built-in keys. Nothing to set up. The custom endpoint below is optional and only overrides Abliterated mode."
             android:textSize="13sp" />
 
         <TextView
@@ -39,7 +39,7 @@
             android:layout_height="wrap_content"
             android:layout_marginTop="22dp"
             android:fontFamily="sans-serif-medium"
-            android:text="Custom endpoint (Abliterated mode)"
+            android:text="Optional custom endpoint"
             android:textSize="15sp"
             android:textStyle="bold" />
 
@@ -48,7 +48,7 @@
             android:layout_width="match_parent"
             android:layout_height="wrap_content"
             android:layout_marginTop="4dp"
-            android:text="Any OpenAI-compatible chat server. All three fields are needed, or Abliterated mode stays off. Kept on this phone only."
+            android:text="Any OpenAI-compatible chat server. Fill all three fields to override the built-in Abliterated model. Kept on this phone only."
             android:textSize="13sp" />
 
         <TextView
@@ -144,7 +144,7 @@
             android:layout_width="match_parent"
             android:layout_height="wrap_content"
             android:layout_marginTop="4dp"
-            android:text="Screen control stays OFF until you turn on Fixer Screen Control in Accessibility settings. Fixer never turns it on itself. When on, Fixer can read the screen and tap for you, with a red STOP button and a 60 second cap per job. It stops on password, banking and payment screens."
+            android:text="Screen control stays OFF until you turn on Rook Screen Control in Accessibility settings. Rook never turns it on itself. When on, Rook can read the screen and tap for you, with a red STOP button and a 60 second cap per job. It stops on password, banking and payment screens."
             android:textSize="13sp" />
 
         <Button
@@ -170,5 +170,14 @@
             android:text="What I remember"
             android:textAllCaps="false"
             android:textSize="16sp" />
+
+        <TextView
+            android:id="@+id/aboutText"
+            android:layout_width="match_parent"
+            android:layout_height="wrap_content"
+            android:layout_marginTop="24dp"
+            android:lineSpacingExtra="3dp"
+            android:text="Rook 1.1.0 · package com.corbin.pocketagent"
+            android:textSize="12sp" />
     </LinearLayout>
 </ScrollView>

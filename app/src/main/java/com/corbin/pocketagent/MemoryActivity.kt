@@ -40,7 +40,7 @@ class MemoryActivity : AppCompatActivity() {
                 return
             }
             if (facts.isEmpty()) {
-                empty.text = "Nothing remembered yet. Ask Fixer to remember something."
+                empty.text = "Nothing remembered yet. Ask Rook to remember something."
                 empty.visibility = View.VISIBLE
                 return
             }
@@ -49,7 +49,8 @@ class MemoryActivity : AppCompatActivity() {
                 val row = LinearLayout(this)
                 row.orientation = LinearLayout.HORIZONTAL
                 row.gravity = android.view.Gravity.CENTER_VERTICAL
-                row.background = Ui.rounded(d, p.cardFill, p.cardStroke, 1f, 14f)
+                row.background = Ui.cardBackground(d, p.cardTop, p.cardBottom, p.cardStroke, 16f)
+                Ui.elevate(row, d, 2f, p.glow)
                 row.setPadding((12 * d).toInt(), (10 * d).toInt(), (10 * d).toInt(), (10 * d).toInt())
                 val lp = LinearLayout.LayoutParams(LinearLayout.LayoutParams.MATCH_PARENT, LinearLayout.LayoutParams.WRAP_CONTENT)
                 lp.topMargin = (10 * d).toInt()

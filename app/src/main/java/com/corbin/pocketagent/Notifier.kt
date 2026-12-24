@@ -12,10 +12,10 @@ import androidx.core.content.ContextCompat
 import android.Manifest
 import android.content.pm.PackageManager
 
-/** Posts a normal Android notification on the "Fixer" channel. */
+/** Posts a normal Android notification on the "Rook" channel. */
 object Notifier {
     const val CHANNEL_ID = "fixer"
-    const val CHANNEL_NAME = "Fixer"
+    const val CHANNEL_NAME = "Rook"
 
     private var nextId = 1000
 
@@ -34,9 +34,9 @@ object Notifier {
         if (!canNotify(context)) return false
         val manager = context.getSystemService(Context.NOTIFICATION_SERVICE) as? NotificationManager ?: return false
         val channel = NotificationChannel(CHANNEL_ID, CHANNEL_NAME, NotificationManager.IMPORTANCE_DEFAULT)
-        channel.description = "Notifications from Fixer"
+        channel.description = "Notifications from Rook"
         manager.createNotificationChannel(channel)
-        val title = "Fixer: " + JobText.shortLine(what)
+        val title = "Rook: " + JobText.shortLine(what)
         val body = brief.ifBlank { "Finished." }
         val intent = Intent(context, MainActivity::class.java).apply {
             action = ACTION_OPEN_RESULT
@@ -64,13 +64,13 @@ object Notifier {
     }
 
     fun post(context: Context, title: String, text: String): String {
-        val cleanTitle = title.trim().ifBlank { "Fixer" }.take(100)
+        val cleanTitle = title.trim().ifBlank { "Rook" }.take(100)
         val cleanText = text.trim().take(500)
         val manager = context.getSystemService(Context.NOTIFICATION_SERVICE) as? NotificationManager
             ?: return "Could not reach the notification service."
         if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O) {
             val channel = NotificationChannel(CHANNEL_ID, CHANNEL_NAME, NotificationManager.IMPORTANCE_DEFAULT)
-            channel.description = "Notifications from Fixer"
+            channel.description = "Notifications from Rook"
             manager.createNotificationChannel(channel)
         }
         val notification = NotificationCompat.Builder(context, CHANNEL_ID)
@@ -82,7 +82,7 @@ object Notifier {
             .build()
         return try {
             manager.notify(nextId++, notification)
-            "Notification posted on the Fixer channel."
+            "Notification posted on the Rook channel."
         } catch (e: SecurityException) {
             "Notification permission was refused, so I could not post a notification."
         }

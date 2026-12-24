@@ -154,7 +154,7 @@ object ShareBridge {
     }
 }
 
-/** Posts an Android notification ("Fixer" channel). Implemented in MainActivity (asks permission first). */
+/** Posts an Android notification ("Rook" channel). Implemented in MainActivity (asks permission first). */
 object NotifyBridge {
     @Volatile
     var post: (suspend (String, String) -> String)? = null
@@ -251,7 +251,8 @@ class ToolRunner(
     private val phone: PhoneOps = PhoneBridge,
     private val jobs: JobOps = JobBridge,
     private val background: Boolean = false,
-    private val onFileMade: ((File) -> Unit)? = null
+    private val onFileMade: ((File) -> Unit)? = null,
+    private val imageBytes: suspend (String) -> ByteArray = { prompt -> ImageGen.fetch(prompt) }
 ) {
     suspend fun run(call: ToolCall): ToolResult {
         val a = call.args
@@ -364,6 +365,23 @@ class ToolRunner(
                         ToolResult(made.message, made.ok)
                     }
                 }
+                "make_image" -> {
+                    val prompt = a.optString("prompt", a.optString("text", a.optString("description", ""))).trim()
+                    val name = a.optString("name", a.optString("file", "")).trim()
+                    if (prompt.isEmpty()) {
+                        ToolResult("Error: make_image needs a prompt that describes the picture.", false)
+                    } else {
+                        val bytes = withContext(Dispatchers.IO) { imageBytes(prompt) }
+                        val made = withContext(Dispatchers.IO) { files.saveImageBytes(name, bytes) }
+                        if (made.ok && made.file != null) {
+                            try {
+                                onFileMade?.invoke(made.file)
+                            } catch (e: Exception) {
+                            }
+                        }
+                        ToolResult(made.message, made.ok)
+                    }
+                }
                 "write_file" -> {
                     val r = files.write(a.optString("name", ""), a.optString("text", ""))
                     ToolResult(r, !r.startsWith("Error"))
@@ -372,7 +390,7 @@ class ToolRunner(
                 "share_file" -> shareFile(a.optString("name", ""))
                 "attach_files" -> attachFiles()
                 "notify" -> {
-                    val r = notifier(a.optString("title", "Fixer"), a.optString("text", ""))
+                    val r = notifier(a.optString("title", "Rook"), a.optString("text", ""))
                     ToolResult(r, !r.startsWith("Notification permission") && !r.startsWith("Notifications are not"))
                 }
                 "ask" -> {
@@ -423,7 +441,7 @@ class ToolRunner(
                     }
                 }
                 else -> ToolResult(
-                    "Error: unknown tool '${call.name}'. Available tools: open_url, read_page, click, type_into, upload_file, scroll, wait_for, go_back, describe_screen, spawn_agent, send_message, read_inbox, remember, recall, make_file, write_file, list_files, share_file, attach_files, notify, ask, schedule_job, read_screen, tap_text, tap_xy, swipe, back, home, recents, open_app.",
+                    "Error: unknown tool '${call.name}'. Available tools: open_url, read_page, click, type_into, upload_file, scroll, wait_for, go_back, describe_screen, spawn_agent, send_message, read_inbox, remember, recall, make_file, make_image, write_file, list_files, share_file, attach_files, notify, ask, schedule_job, read_screen, tap_text, tap_xy, swipe, back, home, recents, open_app.",
                     false
                 )
             }
@@ -486,7 +504,7 @@ class ToolRunner(
     companion object {
         val BACKGROUND_BLOCKED = setOf(
             "read_screen", "tap_text", "tap_xy", "swipe", "back", "home", "recents", "open_app",
-            "schedule_job", "ask", "attach_files", "share_file", "notify", "make_file",
+            "schedule_job", "ask", "attach_files", "share_file", "notify", "make_file", "make_image",
             "spawn_agent", "send_message", "read_inbox"
         )
     }

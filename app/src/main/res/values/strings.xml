@@ -1,6 +1,6 @@
 <?xml version="1.0" encoding="utf-8"?>
 <resources>
-    <string name="app_name">Fixer</string>
-    <string name="accessibility_service_description">Lets Fixer read the screen and tap, swipe and open apps for you when you ask for a phone task. It stops on password, banking and payment screens. You can turn it off here at any time.</string>
-    <string name="accessibility_service_summary">Fixer screen control (phone hands)</string>
+    <string name="app_name">Rook</string>
+    <string name="accessibility_service_description">Lets Rook read the screen and tap, swipe and open apps for you when you ask for a phone task. It stops on password, banking and payment screens. You can turn it off here at any time.</string>
+    <string name="accessibility_service_summary">Rook screen control (phone hands)</string>
 </resources>

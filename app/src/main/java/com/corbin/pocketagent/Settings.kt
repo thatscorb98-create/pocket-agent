@@ -6,6 +6,7 @@ import android.content.Context
 object BuiltInKeys {
     val gemini: String get() = BuildConfig.GOOGLE_GEMINI_API_KEY
     val nvidia: String get() = BuildConfig.NVIDIA_API_KEY
+    val kitani: String get() = BuildConfig.KITANI_API_KEY
 
     /** All built-in endpoints in try order. */
     fun normalEndpoints(): List<Endpoint> {
@@ -18,18 +19,32 @@ object BuiltInKeys {
 
     fun normalEndpoint(): Endpoint? = normalEndpoints().firstOrNull()
 
+    /** Hard-wired free Abliterated endpoint. No phone setup is needed when the build has its key. */
+    fun abliteratedEndpoint(): Endpoint? = Endpoints.kitani(kitani)
+
     fun hasAny(): Boolean = normalEndpoint() != null
+
+    fun hasAbliterated(): Boolean = abliteratedEndpoint() != null
 
     /** Short status for the Settings screen. Never shows the key itself. */
     fun statusLine(): String {
         val all = normalEndpoints()
-        if (all.isEmpty()) return "Built-in model key: missing in this build"
-        val names = all.joinToString(" then ") { "${it.displayName} (${it.model})" }
-        return "Built-in model key: $names"
+        val normal = if (all.isEmpty()) {
+            "Normal: missing built-in key in this build"
+        } else {
+            "Normal: " + all.joinToString(" then ") { "${it.displayName} (${it.model})" }
+        }
+        val ab = abliteratedEndpoint()
+        val ablit = if (ab == null) {
+            "Abliterated: missing built-in key in this build"
+        } else {
+            "Abliterated: ${ab.displayName} (${ab.model}) built in"
+        }
+        return "$normal\n$ablit"
     }
 }
 
-/** Custom OpenAI-compatible endpoint for abliterated mode. Saved on the phone only. */
+/** Optional custom OpenAI-compatible endpoint for abliterated mode. Saved on the phone only. */
 object CustomEndpointStore {
     private const val PREFS = "pocket_custom"
     private const val K_URL = "base_url"

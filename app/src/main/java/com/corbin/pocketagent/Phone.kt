@@ -84,8 +84,8 @@ interface PhoneOps {
  * The 60-second cap starts on the first phone tool call of a job; the STOP button calls halt().
  */
 object PhoneBridge : PhoneOps {
-    const val OFF_MESSAGE = "Error: Screen control is off. Open Settings > Accessibility > Fixer Screen Control to turn it on."
-    const val SENSITIVE_MESSAGE = "Error: This screen looks like a password or payment screen. Fixer will not touch it."
+    const val OFF_MESSAGE = "Error: Screen control is off. Open Settings > Accessibility > Rook Screen Control to turn it on."
+    const val SENSITIVE_MESSAGE = "Error: This screen looks like a password or payment screen. Rook will not touch it."
     const val CAP_MESSAGE = "Error: phone job time cap reached (60 seconds)."
     const val STOPPED_MESSAGE = "Error: screen control was stopped."
 
@@ -121,7 +121,7 @@ object PhoneBridge : PhoneOps {
             svc = service
             tries++
         }
-        if (svc == null) return "Error: Screen control is on, but it is not connected yet. Open Fixer again."
+        if (svc == null) return "Error: Screen control is on, but it is not connected yet. Open Rook again."
         val wasActive = session.active
         if (wasActive) {
             try {

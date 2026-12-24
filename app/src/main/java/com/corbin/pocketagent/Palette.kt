@@ -2,8 +2,8 @@ package com.corbin.pocketagent
 
 /**
  * Colour set for one mode. Pure data so it can be unit tested without Android.
- * Normal mode: dark iMessage feel (black-blue background, soft blue sent bubbles, white cards).
- * Abliterated mode: charcoal background, dark red cards with thin red outlines, red glow.
+ * Normal mode: deep black-blue with a soft blue accent and white cards.
+ * Abliterated mode: dark charcoal and deep red, never pink.
  */
 data class Palette(
     val background: Int,
@@ -31,7 +31,20 @@ data class Palette(
     val errorText: Int,
     val glow: Int?,
     val pillText: String,
-    val showIncognitoBadge: Boolean
+    val showIncognitoBadge: Boolean,
+    // Gradient and depth colours. The flat values above stay the same for tests and old screens.
+    val backgroundTop: Int = background,
+    val backgroundMid: Int = background,
+    val backgroundBottom: Int = background,
+    val cardTop: Int = cardFill,
+    val cardBottom: Int = cardFill,
+    val userTop: Int = userFill,
+    val userBottom: Int = userFill,
+    val accentTop: Int = accentFill,
+    val accentBottom: Int = accentFill,
+    val inputBarFill: Int = inputFill,
+    val inputBarStroke: Int = inputStroke,
+    val onAccentSecondary: Int = 0xFFD6E4FF.toInt()
 )
 
 object Palettes {
@@ -61,7 +74,19 @@ object Palettes {
         errorText = 0xFFFF6B6B.toInt(),
         glow = 0xFF2F7BFF.toInt(),
         pillText = "\u25CF Online",
-        showIncognitoBadge = false
+        showIncognitoBadge = false,
+        backgroundTop = 0xFF040913.toInt(),
+        backgroundMid = 0xFF0B1A36.toInt(),
+        backgroundBottom = 0xFF050A15.toInt(),
+        cardTop = 0xFFFFFFFF.toInt(),
+        cardBottom = 0xFFF1F5FF.toInt(),
+        userTop = 0xFF4C8BF0.toInt(),
+        userBottom = 0xFF2C63C9.toInt(),
+        accentTop = 0xFF4C96FF.toInt(),
+        accentBottom = 0xFF1E60E2.toInt(),
+        inputBarFill = 0xFF0D182D.toInt(),
+        inputBarStroke = 0xFF2D466F.toInt(),
+        onAccentSecondary = 0xFFD6E4FF.toInt()
     )
 
     val ABLITERATED = Palette(
@@ -90,7 +115,19 @@ object Palettes {
         errorText = 0xFFFF8A80.toInt(),
         glow = 0xFFE03131.toInt(),
         pillText = "Abliterated",
-        showIncognitoBadge = true
+        showIncognitoBadge = true,
+        backgroundTop = 0xFF09090B.toInt(),
+        backgroundMid = 0xFF1B0B0E.toInt(),
+        backgroundBottom = 0xFF0B0708.toInt(),
+        cardTop = 0xFF32161B.toInt(),
+        cardBottom = 0xFF1F0D11.toInt(),
+        userTop = 0xFF56171E.toInt(),
+        userBottom = 0xFF3B1016.toInt(),
+        accentTop = 0xFFBE2730.toInt(),
+        accentBottom = 0xFF7A141B.toInt(),
+        inputBarFill = 0xFF1D1214.toInt(),
+        inputBarStroke = 0xFF82232A.toInt(),
+        onAccentSecondary = 0xFFEAC2C5.toInt()
     )
 
     fun forMode(mode: Mode): Palette = if (mode == Mode.ABLITERATED) ABLITERATED else NORMAL

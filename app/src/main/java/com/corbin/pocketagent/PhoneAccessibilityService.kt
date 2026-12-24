@@ -21,7 +21,7 @@ import kotlinx.coroutines.withTimeoutOrNull
 import kotlin.coroutines.resume
 
 /**
- * Fixer's phone hands. Off until Corbin turns on "Fixer Screen Control" in Settings > Accessibility.
+ * Fixer's phone hands. Off until Corbin turns on "Rook Screen Control" in Settings > Accessibility.
  * Reads the screen, taps, swipes, and checks the screen again after every action.
  * Stops on password, card, banking and payment screens.
  */
@@ -405,7 +405,7 @@ class PhoneAccessibilityService : AccessibilityService() {
         var instance: PhoneAccessibilityService? = null
             private set
 
-        /** True only when the user has turned on Fixer Screen Control in Android Settings. */
+        /** True only when the user has turned on Rook Screen Control in Android Settings. */
         fun isEnabled(context: Context): Boolean {
             val ctx = context.applicationContext
             val enabled = Settings.Secure.getInt(ctx.contentResolver, Settings.Secure.ACCESSIBILITY_ENABLED, 0) == 1

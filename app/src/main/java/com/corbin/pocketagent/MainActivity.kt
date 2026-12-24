@@ -1,6 +1,7 @@
 package com.corbin.pocketagent
 
 import android.Manifest
+import android.content.ComponentName
 import android.content.Intent
 import android.content.pm.PackageManager
 import android.graphics.Bitmap
@@ -78,6 +79,7 @@ class MainActivity : AppCompatActivity() {
     private lateinit var openTaskBar: LinearLayout
     private lateinit var openTaskText: TextView
     private lateinit var openTaskContinue: Button
+    private lateinit var inputBar: LinearLayout
 
     private val store = SessionStore()
     private val client = ModelClient()
@@ -112,8 +114,7 @@ class MainActivity : AppCompatActivity() {
     }
 
     private val greeting =
-        "Hi Corbin. I'm Fixer. Ask me something, or give me a job that needs the browser. " +
-            "For example: \"Open example.com and tell me what the page says.\""
+        "Hi Corbin. I'm Rook. Ask a question, make a document, draw a picture, or give me a job that needs the browser."
     private val incognitoNotice =
         "Incognito session. Nothing from this chat is saved. It is wiped when you leave this mode or close the app."
 
@@ -129,7 +130,7 @@ class MainActivity : AppCompatActivity() {
         if (granted) {
             setVoiceStatus("Microphone is on. Hold Mic and speak.", false)
         } else {
-            setVoiceStatus("Microphone permission is off. Fixer still works with typing.", true)
+            setVoiceStatus("Microphone permission is off. Rook still works with typing.", true)
         }
     }
 
@@ -154,7 +155,7 @@ class MainActivity : AppCompatActivity() {
             listening = false
             setListeningUi(false)
             val msg = when (error) {
-                SpeechRecognizer.ERROR_INSUFFICIENT_PERMISSIONS -> "Microphone permission is off. Fixer still works with typing."
+                SpeechRecognizer.ERROR_INSUFFICIENT_PERMISSIONS -> "Microphone permission is off. Rook still works with typing."
                 SpeechRecognizer.ERROR_NO_MATCH, SpeechRecognizer.ERROR_SPEECH_TIMEOUT -> "I did not catch that. Hold Mic and try again."
                 SpeechRecognizer.ERROR_RECOGNIZER_BUSY -> "Speech is busy right now. Try again in a moment."
                 else -> "Speech is not available right now. You can still type."
@@ -229,6 +230,7 @@ class MainActivity : AppCompatActivity() {
         openTaskBar = findViewById(R.id.openTaskBar)
         openTaskText = findViewById(R.id.openTaskText)
         openTaskContinue = findViewById(R.id.openTaskContinue)
+        inputBar = findViewById(R.id.inputBar)
 
         normalButton.stateListAnimator = null
         abliteratedButton.stateListAnimator = null
@@ -251,20 +253,14 @@ class MainActivity : AppCompatActivity() {
         adapter = ChatAdapter()
         chatList.layoutManager = LinearLayoutManager(this)
         chatList.adapter = adapter
-        adapter.onOpenPhoneSettings = { openPhoneSettings() }
-        adapter.onOpenFile = { name ->
-            val f = fileStore.find(name)
-            if (f == null) Toast.makeText(this, "No file named $name.", Toast.LENGTH_SHORT).show()
-            else {
-                // An incognito file must stay readable while the viewer or share sheet is open.
-                if (store.isIncognito()) internalNavigation = true
-                val r = FileIntents.open(this, f)
-                if (r.startsWith("No app") || r.startsWith("Could not")) {
-                    internalNavigation = false
-                    Toast.makeText(this, r, Toast.LENGTH_LONG).show()
-                }
-            }
+        adapter.imageLoader = { name -> fileStore.find(name) }
+        adapter.onSuggestion = { text ->
+            input.setText(text)
+            input.requestFocus()
+            scrollToBottom()
         }
+        adapter.onOpenPhoneSettings = { openPhoneSettings() }
+        adapter.onOpenFile = { name -> openFileViewer(name) }
         adapter.onShareFile = { name ->
             val f = fileStore.find(name)
             if (f == null) Toast.makeText(this, "No file named $name.", Toast.LENGTH_SHORT).show()
@@ -409,14 +405,14 @@ class MainActivity : AppCompatActivity() {
             } else false
         }
         input.setOnFocusChangeListener { _, hasFocus ->
-            Ui.glow(input, if (hasFocus) Palettes.forMode(store.mode).glow else null)
+            Ui.glow(inputBar, if (hasFocus) Palettes.forMode(store.mode).glow else null)
             if (hasFocus) scrollToBottom()
         }
 
         // Restore the saved Normal chat. In-memory only for incognito.
         val saved = memory.recentMessages(40)
         if (saved.isEmpty()) {
-            store.items().add(UiItem.Agent(greeting))
+            store.items().add(UiItem.Welcome(greeting))
         } else {
             for (m in saved) {
                 store.history().add(m)
@@ -484,6 +480,8 @@ class MainActivity : AppCompatActivity() {
         ShareBridge.launch = null
         adapter.onOpenFile = null
         adapter.onShareFile = null
+        adapter.onSuggestion = null
+        adapter.imageLoader = null
         AskBridge.show = null
         AttachBridge.pick = null
         PhoneBridge.enabledCheck = { false }
@@ -531,18 +529,65 @@ class MainActivity : AppCompatActivity() {
         }
     }
 
+    /** Opens the in-app viewer. The file never goes to another app. */
+    private fun openFileViewer(name: String) {
+        val f = fileStore.find(name)
+        if (f == null) {
+            Toast.makeText(this, "No file named $name.", Toast.LENGTH_SHORT).show()
+            return
+        }
+        if (store.isIncognito()) internalNavigation = true
+        try {
+            startActivity(
+                Intent(this, FileViewerActivity::class.java)
+                    .putExtra("name", f.name)
+                    .putExtra("mode", store.mode.name)
+            )
+        } catch (e: Exception) {
+            internalNavigation = false
+            Toast.makeText(this, "Could not open ${f.name}: ${e.message ?: "unknown error"}", Toast.LENGTH_LONG).show()
+        }
+    }
+
+    /** Built-in free Kitani model; an optional custom endpoint overrides it. */
+    private fun abliteratedEndpoint(): Endpoint? =
+        CustomEndpointStore.endpoint(this) ?: BuiltInKeys.abliteratedEndpoint()
+
+    /** Switches the launcher icon between the blue Normal rook and the red Abliterated rook. */
+    private fun setLauncherIcon(mode: Mode) {
+        try {
+            val pm = packageManager
+            val normal = ComponentName(this, "$packageName.LauncherNormal")
+            val red = ComponentName(this, "$packageName.LauncherAbliterated")
+            val wantNormal = mode == Mode.NORMAL
+            val normalNow = pm.getComponentEnabledSetting(normal)
+            val redNow = pm.getComponentEnabledSetting(red)
+            val desiredOn = PackageManager.COMPONENT_ENABLED_STATE_ENABLED
+            val desiredOff = PackageManager.COMPONENT_ENABLED_STATE_DISABLED
+            if (wantNormal) {
+                if (normalNow != desiredOn) pm.setComponentEnabledSetting(normal, desiredOn, PackageManager.DONT_KILL_APP)
+                if (redNow != desiredOff) pm.setComponentEnabledSetting(red, desiredOff, PackageManager.DONT_KILL_APP)
+            } else {
+                if (redNow != desiredOn) pm.setComponentEnabledSetting(red, desiredOn, PackageManager.DONT_KILL_APP)
+                if (normalNow != desiredOff) pm.setComponentEnabledSetting(normal, desiredOff, PackageManager.DONT_KILL_APP)
+            }
+        } catch (e: Exception) {
+            // Launcher switching is cosmetic. Chat never depends on it.
+        }
+    }
+
     private fun requestMode(newMode: Mode) {
         if (newMode == store.mode) return
         if (busy) {
             Toast.makeText(this, "Wait for the current task to finish first.", Toast.LENGTH_SHORT).show()
             return
         }
-        if (newMode == Mode.ABLITERATED && CustomEndpointStore.endpoint(this) == null) {
+        if (newMode == Mode.ABLITERATED && abliteratedEndpoint() == null) {
             // Abliterated mode stays off. Never fall back to the normal model.
             AlertDialog.Builder(this)
                 .setTitle("Abliterated mode is off")
                 .setMessage(
-                    "Abliterated mode needs a custom OpenAI-compatible endpoint first: base URL, API key, and model id. " +
+                    "Abliterated mode needs its built-in model key or a custom endpoint in Settings. " +
                         "It will not fall back to the normal model."
                 )
                 .setPositiveButton("Open Settings") { _, _ -> openSettings() }
@@ -584,6 +629,7 @@ class MainActivity : AppCompatActivity() {
         pendingPrompt = ""
         updateAttachStatus()
         store.onAppLeft()
+        setLauncherIcon(Mode.NORMAL)
         currentStepIndex = -1
         if (store.isIncognito()) {
             adapter.notifyDataSetChanged()
@@ -619,35 +665,28 @@ class MainActivity : AppCompatActivity() {
         val p = Palettes.forMode(store.mode)
         val d = resources.displayMetrics.density
 
-        root.setBackgroundColor(p.background)
-        window.statusBarColor = p.background
-        window.navigationBarColor = p.background
+        root.background = Ui.screenBackground(p)
+        window.statusBarColor = Color.TRANSPARENT
+        window.navigationBarColor = Color.TRANSPARENT
+        setLauncherIcon(store.mode)
 
         titleText.setTextColor(p.textPrimary)
 
         modePill.text = p.pillText
-        modePill.background = Ui.rounded(d, p.accentFill, null, 0f, 12f)
+        modePill.background = Ui.gradient(d, p.accentTop, p.accentBottom, null, 0f, 12f)
         modePill.setTextColor(p.accentText)
-        Ui.glow(modePill, p.glow)
+        Ui.elevate(modePill, d, 3f, p.glow)
 
         incognitoBadge.visibility = if (p.showIncognitoBadge) View.VISIBLE else View.GONE
-        incognitoBadge.background = Ui.rounded(d, p.background, p.cardStroke, 1.5f, 10f)
+        incognitoBadge.background = Ui.gradient(d, p.inputBarFill, p.inputFill, p.cardStroke, 1.5f, 10f)
         incognitoBadge.setTextColor(p.textPrimary)
 
-        settingsButton.background = Ui.rounded(d, p.inputFill, p.inputStroke, 1.5f, 12f)
-        settingsButton.setTextColor(p.textPrimary)
-        Ui.glow(settingsButton, p.glow)
+        Ui.quietButton(settingsButton, p, d, 12f)
+        Ui.quietButton(scheduledButton, p, d, 14f)
+        Ui.quietButton(filesButton, p, d, 14f)
 
         styleModeButton(normalButton, store.mode == Mode.NORMAL, p, d)
         styleModeButton(abliteratedButton, store.mode == Mode.ABLITERATED, p, d)
-        scheduledButton.background = Ui.rounded(d, p.inputFill, p.inputStroke, 1f, 14f)
-        scheduledButton.setTextColor(p.textPrimary)
-        scheduledButton.elevation = 0f
-        Ui.glow(scheduledButton, null)
-        filesButton.background = Ui.rounded(d, p.inputFill, p.inputStroke, 1f, 14f)
-        filesButton.setTextColor(p.textPrimary)
-        filesButton.elevation = 0f
-        Ui.glow(filesButton, null)
 
         divider.setBackgroundColor(p.divider)
 
@@ -673,16 +712,17 @@ class MainActivity : AppCompatActivity() {
             }
         }
 
-        attachButton.background = Ui.rounded(d, p.inputFill, p.inputStroke, 1.5f, 12f)
-        attachButton.setTextColor(p.textPrimary)
+        Ui.quietButton(attachButton, p, d, 14f)
         attachStatus.setTextColor(p.textSecondary)
         styleVoiceControls(p, d)
 
-        input.background = Ui.rounded(d, p.inputFill, p.inputStroke, 1.5f, 16f)
+        inputBar.background = Ui.gradient(d, p.inputBarFill, p.inputFill, p.inputBarStroke, 1.3f, 26f)
+        Ui.elevate(inputBar, d, 8f, p.glow)
+        input.setBackgroundColor(Color.TRANSPARENT)
         input.setTextColor(p.inputText)
         input.setHintTextColor(p.inputHint)
-        input.hint = if (store.isIncognito()) "Incognito: ask the custom model..." else "Ask Fixer to do something..."
-        Ui.glow(input, if (input.hasFocus()) p.glow else null)
+        input.hint = if (store.isIncognito()) "Incognito: ask Rook anything..." else "Ask Rook anything..."
+        Ui.glow(inputBar, if (input.hasFocus()) p.glow else null)
 
         refreshSendState()
 
@@ -693,32 +733,22 @@ class MainActivity : AppCompatActivity() {
 
     private fun styleModeButton(button: Button, active: Boolean, p: Palette, d: Float) {
         if (active) {
-            button.background = Ui.rounded(d, p.accentFill, null, 0f, 14f)
+            val shape = Ui.gradient(d, p.accentTop, p.accentBottom, null, 0f, 14f)
+            button.background = Ui.pressable(shape, 0x44FFFFFF)
             button.setTextColor(p.accentText)
-            button.elevation = if (p.glow != null) 6f * d else 0f
-            Ui.glow(button, p.glow)
+            Ui.elevate(button, d, 5f, p.glow)
         } else {
-            button.background = Ui.rounded(d, p.inputFill, p.inputStroke, 1f, 14f)
+            Ui.quietButton(button, p, d, 14f)
             button.setTextColor(p.textSecondary)
             button.elevation = 0f
-            Ui.glow(button, null)
         }
     }
 
     private fun styleVoiceControls(p: Palette, d: Float) {
-        speakerButton.background = Ui.rounded(d, p.inputFill, p.inputStroke, 1.5f, 12f)
-        speakerButton.setTextColor(p.textPrimary)
-        Ui.glow(speakerButton, p.glow)
+        Ui.quietButton(speakerButton, p, d, 12f)
+        Ui.quietButton(micButton, p, d, 14f)
         micButton.text = if (listening) "Listening" else "Mic"
-        if (listening) {
-            micButton.background = Ui.rounded(d, p.accentFill, null, 0f, 12f)
-            micButton.setTextColor(p.accentText)
-            Ui.glow(micButton, p.glow)
-        } else {
-            micButton.background = Ui.rounded(d, p.inputFill, p.inputStroke, 1.5f, 12f)
-            micButton.setTextColor(p.textPrimary)
-            Ui.glow(micButton, null)
-        }
+        if (listening) Ui.primaryButton(micButton, p, d, 14f)
         voiceStatus.setTextColor(if (voiceStatusError) p.errorText else p.textSecondary)
         stopButton.background = Ui.rounded(d, 0xFFD91E1E.toInt(), null, 0f, 18f)
         stopButton.setTextColor(0xFFFFFFFF.toInt())
@@ -729,9 +759,11 @@ class MainActivity : AppCompatActivity() {
         val p = Palettes.forMode(store.mode)
         val d = resources.displayMetrics.density
         sendButton.isEnabled = !busy
-        sendButton.background = Ui.rounded(d, if (busy) p.buttonDisabled else p.buttonFill, null, 0f, 16f)
+        val shape = if (busy) Ui.rounded(d, p.buttonDisabled, null, 0f, 16f)
+        else Ui.gradient(d, p.accentTop, p.accentBottom, null, 0f, 16f)
+        sendButton.background = Ui.pressable(shape, 0x44FFFFFF)
         sendButton.setTextColor(p.buttonText)
-        Ui.glow(sendButton, if (!busy) p.glow else null)
+        Ui.elevate(sendButton, d, if (busy) 0f else 4f, if (!busy) p.glow else null)
     }
 
     private fun updateAttachStatus() {
@@ -1022,10 +1054,10 @@ class MainActivity : AppCompatActivity() {
         if (!hasMicPermission()) {
             if (!VoicePrefs.micAsked(this)) {
                 VoicePrefs.setMicAsked(this)
-                setVoiceStatus("Fixer needs the microphone to hear you. Allow it in the Android prompt.", false)
+                setVoiceStatus("Rook needs the microphone to hear you. Allow it in the Android prompt.", false)
                 micPermLauncher.launch(Manifest.permission.RECORD_AUDIO)
             } else {
-                setVoiceStatus("Microphone permission is off. Fixer still works with typing.", true)
+                setVoiceStatus("Microphone permission is off. Rook still works with typing.", true)
             }
             return
         }
@@ -1229,10 +1261,10 @@ class MainActivity : AppCompatActivity() {
         store.history().add(userMessage)
 
         val baseEndpoints: List<Endpoint> =
-            if (activeMode == Mode.ABLITERATED) listOfNotNull(CustomEndpointStore.endpoint(this)) else BuiltInKeys.normalEndpoints()
+            if (activeMode == Mode.ABLITERATED) listOfNotNull(abliteratedEndpoint()) else BuiltInKeys.normalEndpoints()
         if (baseEndpoints.isEmpty()) {
             val msg = if (activeMode == Mode.ABLITERATED) {
-                "Abliterated mode needs a custom endpoint (base URL, key, model id). Open Settings to set it."
+                "Abliterated mode needs its built-in model key or a custom endpoint in Settings."
             } else {
                 "This build has no built-in model key, so I cannot call the model."
             }
@@ -1254,8 +1286,9 @@ class MainActivity : AppCompatActivity() {
         // Save the task as open BEFORE any model call so it survives a restart.
         val taskId = if (isNormal) memory.startTask(shownText) else null
         if (isNormal) memory.saveMessage("user", shownText)
-        val system = if (isNormal) AgentPrompt.withMemory(memory.promptBlock(modelText)) else AgentPrompt.SYSTEM
+        val system = if (isNormal) AgentPrompt.withMemory(memory.promptBlock(modelText)) else AgentPrompt.abliterated()
 
+        store.items().add(UiItem.Typing)
         busy = true
         refreshSendState()
         refreshOpenTasks()
@@ -1280,7 +1313,8 @@ class MainActivity : AppCompatActivity() {
                         )
                         val helperSystem = AgentPrompt.helperPrompt(
                             helperName, brief, depth,
-                            if (isNormal) memory.promptBlock(brief) else ""
+                            if (isNormal) memory.promptBlock(brief) else "",
+                            if (isNormal) AgentPrompt.SYSTEM else AgentPrompt.abliterated()
                         )
                         Agent(client).run(
                             endpoints = endpoints,
@@ -1371,7 +1405,7 @@ class MainActivity : AppCompatActivity() {
                             phoneSetupAdded = true
                             store.items().add(
                                 UiItem.PhoneSetup(
-                                    "Screen control is off. Turn on Fixer Screen Control in Settings > Accessibility."
+                                    "Screen control is off. Turn on Rook Screen Control in Settings > Accessibility."
                                 )
                             )
                             notifyAndScroll()
@@ -1410,6 +1444,7 @@ class MainActivity : AppCompatActivity() {
             } finally {
                 team?.shutdown()
                 if (activeTeam === team) activeTeam = null
+                store.items().removeAll { it is UiItem.Typing }
                 busy = false
                 currentStepIndex = -1
                 PhoneBridge.endJob()
@@ -1434,18 +1469,19 @@ class MainActivity : AppCompatActivity() {
         if (ContextCompat.checkSelfPermission(this, Manifest.permission.POST_NOTIFICATIONS) == PackageManager.PERMISSION_GRANTED) return true
         if (JobPrefs.notifAsked(this)) return false
         JobPrefs.setNotifAsked(this)
-        setVoiceStatus("Fixer needs notification permission to tell you when a job ends. Allow it in the Android prompt.", false)
+        setVoiceStatus("Rook needs notification permission to tell you when a job ends. Allow it in the Android prompt.", false)
         return ensureNotificationPermission()
     }
 
     private fun safeLog(msg: String) {
         try {
-            Log.i("FixerTool", msg)
+            Log.i("RookTool", msg)
         } catch (e: Exception) {
         }
     }
 
     private fun notifyAndScroll() {
+        adapter.animateLast = true
         adapter.notifyDataSetChanged()
         scrollToBottom()
     }

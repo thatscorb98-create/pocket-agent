@@ -1,13 +1,16 @@
 package com.corbin.pocketagent
 
+import android.graphics.BitmapFactory
 import android.view.LayoutInflater
 import android.view.View
 import android.view.ViewGroup
 import android.widget.Button
 import android.widget.EditText
+import android.widget.ImageView
 import android.widget.LinearLayout
 import android.widget.TextView
 import androidx.recyclerview.widget.RecyclerView
+import java.io.File
 
 class ChatAdapter : RecyclerView.Adapter<RecyclerView.ViewHolder>() {
     private var items: MutableList<UiItem> = mutableListOf()
@@ -19,9 +22,18 @@ class ChatAdapter : RecyclerView.Adapter<RecyclerView.ViewHolder>() {
     /** Called when Corbin taps the button on a phone setup card. */
     var onOpenPhoneSettings: (() -> Unit)? = null
 
-    /** Called when Corbin taps Open or Share on a file offer card. */
+    /** Called when Corbin taps View or a file card. Files always open in Rook's viewer. */
     var onOpenFile: ((String) -> Unit)? = null
     var onShareFile: ((String) -> Unit)? = null
+
+    /** Called when Corbin taps an empty-state suggestion. */
+    var onSuggestion: ((String) -> Unit)? = null
+
+    /** Finds a file so picture cards can show their picture. */
+    var imageLoader: ((String) -> File?)? = null
+
+    /** Set by the owner before notifyDataSetChanged so the newest card slides in. */
+    var animateLast: Boolean = false
 
     /** Uses the list directly, so the owner (SessionStore) controls the data. */
     fun bind(newItems: MutableList<UiItem>) {
@@ -45,6 +57,8 @@ class ChatAdapter : RecyclerView.Adapter<RecyclerView.ViewHolder>() {
         is UiItem.Ask -> 3
         is UiItem.PhoneSetup -> 4
         is UiItem.FileOffer -> 5
+        is UiItem.Welcome -> 6
+        UiItem.Typing -> 7
     }
 
     override fun onCreateViewHolder(parent: ViewGroup, viewType: Int): RecyclerView.ViewHolder {
@@ -55,32 +69,49 @@ class ChatAdapter : RecyclerView.Adapter<RecyclerView.ViewHolder>() {
             2 -> R.layout.item_step
             3 -> R.layout.item_ask
             4 -> R.layout.item_phone_setup
-            else -> R.layout.item_file_offer
+            5 -> R.layout.item_file_offer
+            6 -> R.layout.item_welcome
+            else -> R.layout.item_typing
         }
         val view = inflater.inflate(layout, parent, false)
         return object : RecyclerView.ViewHolder(view) {}
     }
 
+    private fun isImageName(name: String): Boolean =
+        name.substringAfterLast('.', "").lowercase() in setOf("png", "jpg", "jpeg", "webp", "gif", "bmp")
+
     override fun onBindViewHolder(holder: RecyclerView.ViewHolder, position: Int) {
         val density = holder.itemView.resources.displayMetrics.density
-        when (val item = items[position]) {
+        val item = items[position]
+        holder.itemView.alpha = 1f
+        holder.itemView.translationY = 0f
+        if (animateLast && position == items.size - 1 && item !is UiItem.Welcome) {
+            animateLast = false
+            holder.itemView.alpha = 0f
+            holder.itemView.translationY = 14f * density
+            holder.itemView.animate().alpha(1f).translationY(0f).setDuration(240).start()
+        }
+        when (item) {
             is UiItem.User -> {
                 val card = holder.itemView.findViewById<LinearLayout>(R.id.card)
-                card.background = Ui.rounded(density, palette.userFill, palette.userStroke, 1f, 20f)
+                card.background = Ui.cardBackground(density, palette.userTop, palette.userBottom, palette.userStroke, 20f)
+                Ui.elevate(card, density, 4f, palette.glow)
                 val tv = holder.itemView.findViewById<TextView>(R.id.messageText)
                 tv.text = if (item.attachName != null) "${item.text}\n[Attached: ${item.attachName}]".trim() else item.text
                 tv.setTextColor(palette.textOnUser)
             }
             is UiItem.Agent -> {
                 val card = holder.itemView.findViewById<LinearLayout>(R.id.card)
-                card.background = Ui.rounded(density, palette.cardFill, palette.cardStroke, 1f, 20f)
+                card.background = Ui.cardBackground(density, palette.cardTop, palette.cardBottom, palette.cardStroke, 20f)
+                Ui.elevate(card, density, 3f, palette.glow)
                 val tv = holder.itemView.findViewById<TextView>(R.id.messageText)
                 tv.text = item.text
                 tv.setTextColor(if (item.isError) palette.errorText else palette.textOnCard)
             }
             is UiItem.Step -> {
                 val card = holder.itemView.findViewById<LinearLayout>(R.id.card)
-                card.background = Ui.rounded(density, palette.stepFill, palette.stepStroke, 1f, 12f, floatArrayOf(5f, 3f))
+                card.background = Ui.gradient(density, palette.stepFill, palette.stepFill, palette.stepStroke, 1f, 12f)
+                Ui.elevate(card, density, 1f, null)
                 val tv = holder.itemView.findViewById<TextView>(R.id.stepText)
                 val prefix = when (item.state) {
                     StepState.RUNNING -> "\u25B8 "
@@ -93,18 +124,18 @@ class ChatAdapter : RecyclerView.Adapter<RecyclerView.ViewHolder>() {
             }
             is UiItem.Ask -> {
                 val card = holder.itemView.findViewById<LinearLayout>(R.id.card)
-                card.background = Ui.rounded(density, palette.cardFill, palette.cardStroke, 1f, 20f)
+                card.background = Ui.cardBackground(density, palette.cardTop, palette.cardBottom, palette.cardStroke, 20f)
+                Ui.elevate(card, density, 3f, palette.glow)
                 val question = holder.itemView.findViewById<TextView>(R.id.askQuestion)
                 question.text = item.question
                 question.setTextColor(palette.textOnCard)
                 val input = holder.itemView.findViewById<EditText>(R.id.askInput)
                 val button = holder.itemView.findViewById<Button>(R.id.askButton)
                 val answer = holder.itemView.findViewById<TextView>(R.id.askAnswer)
-                input.background = Ui.rounded(density, palette.inputFill, palette.inputStroke, 1.5f, 12f)
+                input.background = Ui.gradient(density, palette.inputFill, palette.inputFill, palette.inputStroke, 1.3f, 12f)
                 input.setTextColor(palette.inputText)
                 input.setHintTextColor(palette.inputHint)
-                button.background = Ui.rounded(density, palette.buttonFill, null, 0f, 12f)
-                button.setTextColor(palette.buttonText)
+                Ui.primaryButton(button, palette, density, 12f)
                 if (item.answer != null) {
                     input.visibility = View.GONE
                     button.visibility = View.GONE
@@ -124,32 +155,83 @@ class ChatAdapter : RecyclerView.Adapter<RecyclerView.ViewHolder>() {
             }
             is UiItem.PhoneSetup -> {
                 val card = holder.itemView.findViewById<LinearLayout>(R.id.card)
-                card.background = Ui.rounded(density, palette.cardFill, palette.cardStroke, 1f, 20f)
+                card.background = Ui.cardBackground(density, palette.cardTop, palette.cardBottom, palette.cardStroke, 20f)
+                Ui.elevate(card, density, 3f, palette.glow)
                 val tv = holder.itemView.findViewById<TextView>(R.id.phoneSetupText)
                 tv.text = item.text
                 tv.setTextColor(palette.textOnCard)
                 val button = holder.itemView.findViewById<Button>(R.id.phoneSetupButton)
-                button.background = Ui.rounded(density, palette.buttonFill, null, 0f, 12f)
-                button.setTextColor(palette.buttonText)
+                Ui.primaryButton(button, palette, density, 12f)
                 button.setOnClickListener { onOpenPhoneSettings?.invoke() }
             }
             is UiItem.FileOffer -> {
                 val card = holder.itemView.findViewById<LinearLayout>(R.id.fileOfferCard)
-                card.background = Ui.rounded(density, palette.cardFill, palette.cardStroke, 1f, 18f)
+                card.background = Ui.cardBackground(density, palette.cardTop, palette.cardBottom, palette.cardStroke, 20f)
+                Ui.elevate(card, density, 4f, palette.glow)
                 val tv = holder.itemView.findViewById<TextView>(R.id.fileOfferText)
-                tv.text = "File ready: ${item.name}"
-                tv.setTextColor(palette.textOnCard)
+                val image = holder.itemView.findViewById<ImageView>(R.id.fileOfferImage)
                 val open = holder.itemView.findViewById<Button>(R.id.fileOfferOpen)
                 val share = holder.itemView.findViewById<Button>(R.id.fileOfferShare)
-                open.stateListAnimator = null
-                share.stateListAnimator = null
-                open.background = Ui.rounded(density, palette.buttonFill, null, 0f, 12f)
-                open.setTextColor(palette.buttonText)
-                Ui.glow(open, palette.glow)
-                share.background = Ui.rounded(density, palette.inputFill, palette.inputStroke, 1.5f, 12f)
-                share.setTextColor(palette.textPrimary)
-                open.setOnClickListener { onOpenFile?.invoke(item.name) }
+                val imageFile = if (isImageName(item.name)) imageLoader?.invoke(item.name) else null
+                if (imageFile != null && imageFile.isFile) {
+                    val opts = BitmapFactory.Options().apply { inSampleSize = 2 }
+                    val bmp = runCatching { BitmapFactory.decodeFile(imageFile.absolutePath, opts) }.getOrNull()
+                    if (bmp != null) {
+                        image.setImageBitmap(bmp)
+                        image.visibility = View.VISIBLE
+                        image.clipToOutline = true
+                        image.outlineProvider = android.view.ViewOutlineProvider.BACKGROUND
+                        image.background = Ui.rounded(density, palette.stepFill, palette.stepStroke, 1f, 16f)
+                    } else {
+                        image.visibility = View.GONE
+                    }
+                } else {
+                    image.setImageDrawable(null)
+                    image.visibility = View.GONE
+                }
+                tv.text = if (imageFile != null) "Picture ready: ${item.name}" else "File ready: ${item.name}"
+                tv.setTextColor(palette.textOnCard)
+                open.text = "View"
+                Ui.primaryButton(open, palette, density, 12f)
+                Ui.elevate(open, density, 2f, palette.glow)
+                Ui.quietButton(share, palette, density, 12f)
+                val openIt = { onOpenFile?.invoke(item.name) }
+                card.setOnClickListener { openIt() }
+                open.setOnClickListener { openIt() }
                 share.setOnClickListener { onShareFile?.invoke(item.name) }
+            }
+            is UiItem.Welcome -> {
+                val card = holder.itemView.findViewById<LinearLayout>(R.id.welcomeCard)
+                card.background = Ui.cardBackground(density, palette.cardTop, palette.cardBottom, palette.cardStroke, 24f)
+                Ui.elevate(card, density, 6f, palette.glow)
+                val icon = holder.itemView.findViewById<ImageView>(R.id.welcomeIcon)
+                icon.setColorFilter(palette.accentTop)
+                val title = holder.itemView.findViewById<TextView>(R.id.welcomeTitle)
+                title.setTextColor(palette.textOnCard)
+                val body = holder.itemView.findViewById<TextView>(R.id.welcomeText)
+                body.text = item.text
+                body.setTextColor(palette.textOnCard)
+                val tips = listOf(
+                    R.id.welcomeP1 to "Open example.com and tell me its title",
+                    R.id.welcomeP2 to "Make a one-page PDF about chess openings",
+                    R.id.welcomeP3 to "Draw a picture of a rook on a dark blue board"
+                )
+                for ((id, text) in tips) {
+                    val b = holder.itemView.findViewById<Button>(id)
+                    b.text = text
+                    Ui.quietButton(b, palette, density, 14f)
+                    b.setOnClickListener { onSuggestion?.invoke(text) }
+                }
+            }
+            UiItem.Typing -> {
+                val card = holder.itemView.findViewById<LinearLayout>(R.id.typingCard)
+                card.background = Ui.cardBackground(density, palette.stepFill, palette.stepFill, palette.stepStroke, 18f)
+                Ui.elevate(card, density, 2f, null)
+                val dots = holder.itemView.findViewById<TypingDotsView>(R.id.typingDots)
+                dots.setDotColor(palette.stepText)
+                val tv = holder.itemView.findViewById<TextView>(R.id.typingText)
+                tv.text = if (palette.showIncognitoBadge) "Abliterated is thinking" else "Rook is thinking"
+                tv.setTextColor(palette.stepText)
             }
         }
     }

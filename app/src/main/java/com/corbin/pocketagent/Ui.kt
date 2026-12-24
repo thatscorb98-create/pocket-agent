@@ -1,7 +1,9 @@
 package com.corbin.pocketagent
 
 import android.app.Activity
+import android.content.res.ColorStateList
 import android.graphics.drawable.GradientDrawable
+import android.graphics.drawable.RippleDrawable
 import android.os.Build
 import android.view.View
 import android.view.ViewGroup
@@ -14,7 +16,7 @@ import androidx.core.view.WindowCompat
 import androidx.core.view.WindowInsetsCompat
 import androidx.core.view.WindowInsetsControllerCompat
 
-/** Small helpers that build rounded shapes and colours from a [Palette]. */
+/** Small helpers that build rounded shapes, gradients and colours from a [Palette]. */
 object Ui {
     fun rounded(
         density: Float,
@@ -39,12 +41,74 @@ object Ui {
         return d
     }
 
-    /** Soft coloured shadow on API 28+. Older phones just get the plain fill. */
+    /** Rounded shape with a soft top-to-bottom gradient, for layered cards and buttons. */
+    fun gradient(
+        density: Float,
+        top: Int,
+        bottom: Int,
+        stroke: Int? = null,
+        strokeDp: Float = 1f,
+        radiusDp: Float = 16f,
+        orientation: GradientDrawable.Orientation = GradientDrawable.Orientation.TOP_BOTTOM
+    ): GradientDrawable {
+        val d = GradientDrawable(orientation, intArrayOf(top, bottom))
+        d.shape = GradientDrawable.RECTANGLE
+        d.cornerRadius = radiusDp * density
+        if (stroke != null) {
+            val width = (strokeDp * density + 0.5f).toInt().coerceAtLeast(1)
+            d.setStroke(width, stroke)
+        }
+        return d
+    }
+
+    /** Adds a real press ripple to a shape, so buttons feel alive on touch. */
+    fun pressable(content: GradientDrawable, rippleColor: Int): RippleDrawable =
+        RippleDrawable(ColorStateList.valueOf(rippleColor), content, null)
+
+    fun cardBackground(
+        density: Float,
+        top: Int,
+        bottom: Int,
+        stroke: Int,
+        radiusDp: Float = 20f,
+        strokeDp: Float = 1f
+    ): GradientDrawable = gradient(density, top, bottom, stroke, strokeDp, radiusDp)
+
+    /** Full-screen soft gradient behind the chat and other screens. */
+    fun screenBackground(p: Palette): GradientDrawable =
+        GradientDrawable(
+            GradientDrawable.Orientation.TL_BR,
+            intArrayOf(p.backgroundTop, p.backgroundMid, p.backgroundBottom)
+        )
+
+    /** Soft coloured shadow on API 28+. Older phones just get plain elevation. */
     fun glow(view: View, color: Int?) {
         if (Build.VERSION.SDK_INT >= 28 && color != null) {
             view.outlineSpotShadowColor = color
             view.outlineAmbientShadowColor = color
         }
+    }
+
+    /** Real depth: lift a view and tint its shadow to the mode colour. */
+    fun elevate(view: View, density: Float, dp: Float, color: Int?) {
+        view.elevation = dp * density
+        glow(view, color)
+    }
+
+    /** Styles a rounded primary button with gradient fill and press ripple. */
+    fun primaryButton(button: Button, p: Palette, density: Float, radiusDp: Float = 14f) {
+        button.stateListAnimator = null
+        val shape = gradient(density, p.accentTop, p.accentBottom, null, 0f, radiusDp)
+        button.background = pressable(shape, 0x44FFFFFF)
+        button.setTextColor(p.buttonText)
+    }
+
+    /** Styles a quiet secondary button (outlined input fill) with press ripple. */
+    fun quietButton(button: Button, p: Palette, density: Float, radiusDp: Float = 14f) {
+        button.stateListAnimator = null
+        val shape = gradient(density, p.inputBarFill, p.inputFill, p.inputBarStroke, 1.3f, radiusDp)
+        button.background = pressable(shape, 0x33FFFFFF)
+        button.setTextColor(p.textPrimary)
     }
 
     /**
@@ -90,9 +154,9 @@ object Ui {
         ViewCompat.requestApplyInsets(root)
     }
 
-    /** Styles a simple screen (Settings, Browser) with the active palette. */
+    /** Styles a simple screen (Settings, Files, Scheduled, Viewer) with the active palette. */
     fun styleScreen(root: View, p: Palette) {
-        root.setBackgroundColor(p.background)
+        root.background = screenBackground(p)
         styleChildren(root, p)
     }
 
@@ -101,23 +165,23 @@ object Ui {
             is Button -> {
                 val density = v.resources.displayMetrics.density
                 if (v.id == R.id.doneButton || v.id == R.id.clearCustomButton) {
-                    v.background = rounded(density, p.inputFill, p.inputStroke, 1.5f, 12f)
-                    v.setTextColor(p.textPrimary)
+                    quietButton(v, p, density, 12f)
                 } else {
-                    v.background = rounded(density, p.buttonFill, null, 0f, 12f)
-                    v.setTextColor(p.buttonText)
+                    primaryButton(v, p, density, 12f)
                 }
-                glow(v, p.glow)
             }
             is EditText -> {
                 val density = v.resources.displayMetrics.density
-                v.background = rounded(density, p.inputFill, p.inputStroke, 1.5f, 12f)
+                v.background = gradient(density, p.inputFill, p.inputFill, p.inputStroke, 1.3f, 12f)
                 v.setTextColor(p.inputText)
                 v.setHintTextColor(p.inputHint)
             }
             is TextView -> {
                 v.setTextColor(when (v.id) {
-                    R.id.settingsHelp, R.id.settingsHelp2, R.id.builtinStatus, R.id.urlText -> p.textSecondary
+                    R.id.settingsHelp, R.id.settingsHelp2, R.id.builtinStatus, R.id.urlText,
+                    R.id.filesHelp, R.id.filesStatus, R.id.scheduledHelp, R.id.scheduledStatus,
+                    R.id.aboutText, R.id.memoryHelp,
+                    R.id.memoryEmpty, R.id.settingsHelp -> p.textSecondary
                     else -> p.textPrimary
                 })
             }

@@ -11,16 +11,18 @@ android {
         applicationId = "com.corbin.pocketagent"
         minSdk = 26
         targetSdk = 35
-        versionCode = 9
-        versionName = "0.9.0"
+        versionCode = 11
+        versionName = "1.1.0"
 
         // Built-in model keys come from the build environment only (GitHub Actions secrets).
         // They are never in the repo and never printed in logs.
         fun esc(s: String) = s.trim().replace("\\", "\\\\").replace("\"", "\\\"").replace("\n", "")
         val geminiKey = esc(System.getenv("GOOGLE_GEMINI_API_KEY") ?: "")
         val nvidiaKey = esc(System.getenv("NVIDIA_API_KEY") ?: "")
+        val kitaniKey = esc(System.getenv("KITANI_API_KEY") ?: "")
         buildConfigField("String", "GOOGLE_GEMINI_API_KEY", "\"$geminiKey\"")
         buildConfigField("String", "NVIDIA_API_KEY", "\"$nvidiaKey\"")
+        buildConfigField("String", "KITANI_API_KEY", "\"$kitaniKey\"")
         // Local emulator test hook only. CI never sets FIXER_MOCK_BASE_URL, so release builds have "".
         val mockBase = esc(System.getenv("FIXER_MOCK_BASE_URL") ?: "")
         buildConfigField("String", "MOCK_BASE_URL", "\"$mockBase\"")

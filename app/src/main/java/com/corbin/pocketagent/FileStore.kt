@@ -75,6 +75,40 @@ class FileStore(
         }
     }
 
+    /** Saves generated image bytes in the active folder (temp folder in Abliterated mode). */
+    fun saveImageBytes(rawName: String, bytes: ByteArray): MakeFileResult {
+        if (bytes.isEmpty()) return MakeFileResult(false, null, "Error: the image was empty.")
+        if (bytes.size > 8L * 1024L * 1024L) return MakeFileResult(false, null, "Error: that image is too large to save (over 8 MB).")
+        val ext = ImageGen.extensionFor(bytes)
+        val raw = rawName.trim().ifBlank { "image-${System.currentTimeMillis()}" }
+        val safe = sanitize(raw) ?: "image-${System.currentTimeMillis()}"
+        val lower = safe.lowercase(Locale.US)
+        val base = when {
+            lower.endsWith(".jpeg") -> safe.dropLast(5)
+            lower.endsWith(".jpg") -> safe.dropLast(4)
+            lower.endsWith(".png") -> safe.dropLast(4)
+            lower.endsWith(".webp") -> safe.dropLast(5)
+            else -> safe
+        }.ifBlank { "image-${System.currentTimeMillis()}" }
+        val fileName = "$base.$ext"
+        val dir = activeDir()
+        dir.mkdirs()
+        val file = runCatching { uniqueFile(dir, fileName) }.getOrNull()
+            ?: return MakeFileResult(false, null, "Error: could not write $fileName.")
+        return try {
+            file.writeBytes(bytes)
+            val where = if (incognito()) {
+                "the temporary incognito folder. It will be deleted when you leave Abliterated mode."
+            } else {
+                "the app's files folder. Tap it in the chat or Files screen to view it inside Rook."
+            }
+            MakeFileResult(true, file, "Made ${file.name} (${file.length()} bytes, ${ext.uppercase(Locale.US)} image) in $where")
+        } catch (e: Exception) {
+            runCatching { file.delete() }
+            MakeFileResult(false, null, "Error: could not write $fileName: ${e.message ?: "unknown error"}")
+        }
+    }
+
     /** Never overwrites a different file: adds a number before the extension. */
     private fun uniqueFile(dir: File, name: String): File {
         val first = File(dir, name)
