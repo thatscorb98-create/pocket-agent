@@ -20,7 +20,7 @@ Switch with the **Normal / Abliterated** buttons at the top of the chat screen. 
 ### Normal mode
 
 - Dark iMessage feel: deep black-blue background, soft blue sent bubbles, white cards with thin blue-grey borders, white text, hairline dividers, a small electric-blue pill at the top.
-- Uses the built-in model. Keys are injected at build time from repo secrets (`GOOGLE_GEMINI_API_KEY`, `NVIDIA_API_KEY`). Gemini goes first (default `gemini-2.5-flash`), then NVIDIA (default `meta/llama-3.3-70b-instruct`).
+- Uses the built-in model. Keys are injected at build time from repo secrets (`GOOGLE_GEMINI_API_KEY`, `NVIDIA_API_KEY`). Gemini goes first (default `gemini-3.5-flash-lite`), then NVIDIA (default `qwen/qwen4-35b-a3b`) if Gemini fails.
 - If a build has no key, the chat screen says so plainly. It does not fail silently.
 
 ### Abliterated mode (incognito)
@@ -28,13 +28,88 @@ Switch with the **Normal / Abliterated** buttons at the top of the chat screen. 
 - Near-black charcoal background, dark red cards with thin red outlines, dark red **Abliterated** pill, soft red glow on active states, **Incognito** badge. Same layout as Normal.
 - Uses your own OpenAI-compatible endpoint: base URL, API key, and model id, set in **Settings**. The app calls `<base URL>/chat/completions`.
 - If the endpoint is not fully set, the mode stays off and says so. It never falls back to the normal model.
-- Nothing from the session is saved. The chat, the steps, the history, facts, tasks and notes stay in memory only and are never written to the memory database. Files written in this mode go to a temporary folder wiped on leaving. They are wiped when you leave the mode or close or leave the app. The in-app browser in this mode turns off cache, cookies, DOM storage, and saved form data (best effort; Android WebView is not a guarantee at the system level).
+- Nothing from the session is saved. The chat, the steps, the history, facts, tasks and notes stay in memory only and are never written to the memory database. Files written in this mode go to a temporary folder wiped on leaving. They are wiped when you leave the mode or close or leave the app. The in-app browser in this mode turns off cache, cookies, DOM storage and saved form data, and wipes cookies, cache, history and WebStorage when the session ends (best effort; Android WebView is not a guarantee at the system level).
 
 ## Settings screen
 
 - Shows the built-in key status (present or missing, never the key itself).
 - Stores the custom endpoint for Abliterated mode. Keys are kept on the phone only.
 - Has a button to clear the custom endpoint.
+
+## What is in version 0.5.0
+
+### Web hands: the agent drives a real web page inside the app
+
+The agent calls these tools one at a time in a job. Every call returns a short plain result; a failure starts with `Error:` and says why. Every call has a timeout, so no tool can hang.
+
+| Tool | Arguments | What it does |
+| --- | --- | --- |
+| `open_url` | `url` | Opens the page in the in-app WebView (adds `https://` if missing). Returns URL, title and visible text. |
+| `read_page` | none | Returns visible text (cut at 3200 chars), links, form fields (label, name, id, type, value) and buttons. |
+| `click` | `target` | Clicks a link or button by visible text, id or name, then a close match. If a page loads, returns the new URL and title. |
+| `type_into` | `field`, `text` | Types into an input or textarea by label, name, id or placeholder. |
+| `scroll` | `direction` | `down`, `up`, `top` or `bottom`. |
+| `wait_for` | `text` or `ms` | Waits up to 10 s for text, or waits 0-10 s. |
+| `go_back` | none | Goes back in the browser history. |
+| `describe_screen` | none | read_page plus the URL and title (a screenshot in words). |
+
+- Cookies live in the app's own WebView store in Normal mode, so a sign-in can persist between jobs.
+- In Abliterated (incognito) mode the browser refuses cookies and saves nothing; cookies, cache, history and WebStorage are wiped when the session ends.
+- Page text is never written to memory by the browser. It is saved only if the model calls `remember()` itself.
+- The browser has its own screen with the same insets, status bar spacing and mode colours. It closes when the job is done and the chat with the step list comes back.
+- Built-in model order is Gemini (`gemini-3.5-flash-lite`) first, then NVIDIA (`qwen/qwen4-35b-a3b`). If the first one fails, the next one is tried.
+
+### Example job log (real run, emulator, release APK with built-in keys)
+
+One chat message: "open httpbin.org/forms/post, fill the customer name with Corbin and the comment with Fixer test, submit it, and tell me what the page says"
+
+```
+provider=gemini model=gemini-3.5-flash-lite http=200 ms=8626
+CALL: open_url {"url":"https://httpbin.org/forms/post"}
+RESULT: URL: https://httpbin.org/forms/post | Title: httpbin.org/forms/post | Visible text: Customer name: ... Submit order
+provider=gemini model=gemini-3.5-flash-lite http=200 ms=7742
+CALL: read_page
+RESULT: URL: https://httpbin.org/forms/post | Form fields: label="Customer name:" name="custname" type=input | label="Delivery instructions:" name="comments" type=textarea | Buttons: Submit order (id=submit)
+provider=gemini model=gemini-3.5-flash-lite http=200 ms=11026
+CALL: type_into {"field":"custname","text":"Corbin"}
+RESULT: Typed into label="Customer name:" name="custname" type=input.
+provider=gemini model=gemini-3.5-flash-lite http=200 ms=3657
+CALL: type_into {"field":"comments","text":"Fixer test"}
+RESULT: Typed into label="Delivery instructions:" name="comments" type=textarea.
+provider=gemini model=gemini-3.5-flash-lite http=200 ms=3439
+CALL: click {"target":"Submit order"}
+RESULT: Clicked "Submit order". Page loaded: https://httpbin.org/post (https://httpbin.org/post). Call read_page to see the new page.
+provider=gemini model=gemini-3.5-flash-lite http=200 ms=4376
+CALL: read_page
+RESULT: URL: https://httpbin.org/post | Text: { "args": {}, "headers": {...}, "form": { "comments": "Fixer test", "custname": "Corbin", ... } ... }
+provider=gemini model=gemini-3.5-flash-lite http=200 ms=4822
+FINAL: I opened https://httpbin.org/forms/post, filled in the customer name as "Corbin" and the delivery instructions comment as "Fixer test", and submitted the order. The resulting confirmation page showed the submitted form data: - "custname": "Corbin" - "comments": "Fixer test"
+```
+
+(Log lines are shortened here; the full response body of `/post` is longer. On the turn where Gemini returns `MALFORMED_FUNCTION_CALL`, the same job falls through to `provider=nvidia model=qwen/qwen4-35b-a3b`, HTTP 200.)
+
+### Example: read a real text page
+
+"Open https://example.com and tell me what the first lines of the page say."
+
+```
+CALL: open_url {"url":"https://example.com"}
+RESULT: URL: https://example.com/ | Title: Example Domain | Visible text: This domain is for use in documentation examples without needing permission. This is not a service; avoid relying on it for testing and monitoring purposes. ...
+FINAL: I opened https://example.com (title: "Example Domain"). The first lines say: "This domain is for use in documentation examples without needing permission. This is not a service; avoid relying on it for testing and monitoring purposes." ...
+```
+
+### Live model proof with the built-in keys (2026-12-24)
+
+- Release APK from CI, emulator AOSP Android 15, no fake server: "Say hello to Corbin in one short line." -> provider `gemini`, model `gemini-3.5-flash-lite`, HTTP 200, 1806 ms, answer "Hello, Corbin!".
+- `gemini-2.5-flash` (the old default) now returns HTTP 404 ("no longer available to new users; use gemini-3.5-flash-lite"), and `meta/llama-3.3-70b-instruct` on NVIDIA now returns HTTP 410 (end of life 2026-08-26). Both defaults were updated.
+- Fallback proven live: Gemini returned `MALFORMED_FUNCTION_CALL` on one turn; the app switched to NVIDIA `qwen/qwen4-35b-a3b` (HTTP 200, 14,806 ms), which opened the page and answered.
+
+### Other changes in 0.5.0
+
+- Tool result snippets are logged (`FixerTool: RESULT: ...`) and model calls log provider, model, HTTP status, round-trip ms and request shape (never keys).
+- `click` returns only the new URL and title after a page load, so the model reads the result with `read_page`.
+- Step limit raised from 8 to 12.
+- 48 unit tests. Version 0.5.0, versionCode 5, same package id, same signing key as v0.4.0.
 
 ## What is in version 0.4.0
 
@@ -63,7 +138,7 @@ Switch with the **Normal / Abliterated** buttons at the top of the chat screen. 
 ## Not built yet
 
 - Background tasks: open tasks show on app open and continue when Corbin taps Continue; nothing runs while the app is closed.
-- Clipboard, wait, screenshots + vision, form filling in the browser.
+- Clipboard, file upload in a web form, screenshots + vision.
 - The SSI / SSDI / SNAP run.
 
 ## Build in the cloud

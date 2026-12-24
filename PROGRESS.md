@@ -2,6 +2,51 @@
 
 Newest first. Each entry says what changed, what passed, and what is open.
 
+## 2026-12-24 - Milestone 5: web hands + live model proof (v0.5.0)
+
+Status: BUILT, SIGNED, PUBLISHED on release v0.5.0.
+
+Done:
+
+1. Live model proof with the built-in keys (no fake server, release APK, AOSP API 35 emulator):
+   - First tried the old default with the v0.4.0 release APK: provider `gemini`, model `gemini-2.5-flash` returned HTTP 404: "This model models/gemini-2.5-flash is no longer available to new users. Please update your code to use models/gemini-3.5-flash-lite for the latest features and improvements. We recommend you to use the Interactions API (https://aistudio.google.com/docs/get-started)." Screenshots `screenshots/v050/00_v040_settings_key_status.png`, `00_v040_live_answer.png`.
+   - `meta/llama-3.3-70b-instruct` on NVIDIA returned HTTP 410 Gone: "The model ... has reached its end of life on 2026-08-26T09:00:00Z".
+   - Changed defaults: Gemini `gemini-3.5-flash-lite`, NVIDIA `qwen/qwen4-35b-a3b` (tested the provider's live model list; qwen answered a tool call with 200 in ~17.7 s in a direct probe). Normal mode now tries Gemini then NVIDIA automatically.
+   - Gemini 3.5 Flash Lite answered tool tasks with finish reason `MALFORMED_FUNCTION_CALL` when the system prompt only showed JSON examples. Added one line: "Do not use the function calling API. Reply with plain text only, or one plain JSON object for a tool call". After that Gemini emitted plain JSON tool calls cleanly.
+   - Live call, v0.5.0 release APK: "Say hello to Corbin in one short line." -> provider `gemini`, model `gemini-3.5-flash-lite`, request `POST /v1beta/models/gemini-3.5-flash-lite:generateContent` body `{system_instruction, contents(1), generationConfig{temperature:0.4,maxOutputTokens:1500}}`, header `x-goog-api-key`, HTTP 200, 1806 ms, answer "Hello, Corbin!". Screenshot `screenshots/v050/30_v050_live_hello.png`.
+   - Fallback proven live: on the example.com run Gemini returned `MALFORMED_FUNCTION_CALL`, the app logged `provider=gemini failed...`, then `provider=nvidia model=qwen/qwen4-35b-a3b` request `POST /v1/chat/completions` body `{model, messages(system+user), temperature, max_tokens, stream=false}` HTTP 200 in 14,806 ms; tool call `open_url` ran and the next NVIDIA call answered in 19,987 ms. Screenshot `screenshots/v050/50_v050_live_textpage.png`.
+2. Web hands: `open_url`, `read_page`, `click`, `type_into`, `scroll`, `wait_for` (text or ms), `go_back`, `describe_screen`. One WebView in `BrowserActivity` holds the session; `BrowserBridge`/`WebOps` connects tools to it; each command is a suspend call with `withTimeoutOrNull` (page load 20-35 s, commands 10-20 s, text wait 10 s). JS helpers in `BrowserActivity.kt` (visible text, links, form fields with label/name/id/type/value, buttons; click by text/id/name/contains; type with native value setter + input/change events; scroll; text poll; URL/title brief). Failures return `Error: ...` with the reason and available targets.
+3. Cookies: Normal mode uses the app WebView cookie store (`acceptCookie(true)`, `flush()` on pause); incognito turns cookies/dom storage/database/form data/cache off and wipes cookies, cache, history, form data and WebStorage on stop/destroy and when leaving the mode or app.
+4. Nothing about a page is written to memory unless the model calls `remember()`; `read_page` only returns text to the model.
+5. `click` after a page load returns URL/title only, so the model calls `read_page` for the result. Step limit 8 -> 12. Result snippets logged (`FixerTool: RESULT: ...`). Model log line: provider, model, HTTP status, ms, request shape, note (no keys).
+6. `MainActivity` closes the browser when a job ends (back to chat + step list), closes it on leaving Abliterated mode and on incognito exit.
+
+What passed (local, JDK 17 + Android SDK 35 + AOSP API 35 emulator at 390x844):
+
+- `gradle testDebugUnitTest assembleRelease` with dummy build keys: BUILD SUCCESSFUL, 48 tests, 0 failed (AgentParserTest 7, EndpointsTest 6, MemoryTest 10, PalettesTest 2, SessionStoreTest 5, ToolsTest 12, WebToolsTest 6).
+- New tests cover: web tool routing and args, missing args rejected before touching the browser, `open_url` failure is plain and `ok=false`, `wait_for ms` capped at 10 s, `describe_screen`, unknown tool lists web tools, `normalAll` Gemini-then-NVIDIA order.
+- Debug build with local fake OpenAI-compatible server: 6-step httpbin job ran all tools ok (open_url, read_page, type_into x2, click, read_page) before the real-key run; screenshots verified form filled and `/post` page.
+- Real-key emulator run (release APK, one chat message "open httpbin.org/forms/post, fill the customer name with Corbin and the comment with Fixer test, submit it, and tell me what the page says"): tool calls in order `open_url` -> `read_page` -> `type_into {"field":"custname","text":"Corbin"}` -> `type_into {"field":"comments","text":"Fixer test"}` -> `click {"target":"Submit order"}` -> `read_page`; all Gemini `gemini-3.5-flash-lite` HTTP 200 (ms: 8626, 7742, 11026, 3657, 3439, 4376, 4822). Steps list and final answer show `"custname": "Corbin"` and `"comments": "Fixer test"`. Screenshots: `screenshots/v050/64_httpbin_chat_steps_final.png` (steps + final answer), `60_httpbin_form_open.png` (form), `61_httpbin_name_typed.png` (Corbin typed), `62_httpbin_both_fields.png` (Corbin + Fixer test), `63_httpbin_post_result.png` (https://httpbin.org/post page with the returned `form` values).
+- Real text page: "Open https://example.com and tell me what the first lines of the page say." -> `open_url {"url":"https://example.com"}`; log `RESULT: URL: https://example.com/ | Title: Example Domain | Visible text: This domain is for use in documentation examples without needing permission...`; final answer quoted those first lines. Screenshot `50_v050_live_textpage.png`.
+- Screenshots are 780x1688 px at density 320 = 390x844 dp. Chat screen still shows Fixer header below status bar, Normal dark black-blue, input row above nav bar.
+
+What passed (cloud, run on commit 7f08aef, all steps green):
+
+- GitHub Actions "Android build" run 51525674951: key check success, 48 unit tests success, release build success, APK attached to release v0.5.0 (tag v0.5.0).
+- Release APK downloaded from the public URL: 3,214,859 bytes, SHA-256 c33423f12cc45e0cfec89e755d6b6de4816396ca7b7bcd3bdadc7a1e7bef8764; package com.corbin.pocketagent, versionCode 5, versionName 0.5.0, label "Fixer".
+- Same signing cert as v0.2.0-v0.4.0: SHA-256 dfc2e79da5669ca59dfb7993b27d0d624703703841359d7e1995145856012eb9, so it installs over v0.4.0.
+- Both built-in keys are in the APK and match v0.4.0 exactly (values masked, not printed). Release APK has `usesCleartextTraffic=false`, POST_NOTIFICATIONS, FileProvider and BrowserActivity; local mock URL not in the release APK. Public repo tree (48 files, commit 7f08aef) secret scan clean; sync workflow removed from main.
+
+Not verified yet (needs a real phone):
+
+- Installing v0.5.0 over v0.4.0 on Corbin's phone.
+- Web tools on real sites with sign-in and cookies persisting between two jobs in Normal mode.
+- Incognito browser cookie wipe on a real device (logic is in BrowserActivity onStop/onDestroy; unit tests cover only the memory/file incognito rules, and no screenshot test was done in Abliterated mode with a custom endpoint).
+- Keyboard insets on the browser screen with the phone keyboard (emulator uses hardware keyboard setting; browser header/URL bar and Back to chat sit below the status bar in screenshots).
+- Web tools in Abliterated mode with Corbin's custom endpoint; `wait_for`, `scroll`, `go_back`, `describe_screen` were unit-tested but not each exercised in the live model run.
+- File upload in a web form (not built yet).
+- Dynamic/JS-heavy sites; httpbin shows the POST result fine but its CSS made text low contrast on dark background.
+
 ## 2026-12-24 - Milestone 4: hands and memory (v0.4.0)
 
 Status: BUILT, SIGNED, PUBLISHED on release v0.4.0.
