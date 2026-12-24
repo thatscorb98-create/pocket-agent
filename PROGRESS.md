@@ -2,6 +2,51 @@
 
 Newest first. Each entry says what changed, what passed, and what is open.
 
+## 2026-12-24 - Milestone 6: v0.6.0, unverified list closed + agent team
+
+Status: BUILT, SIGNED, PUBLISHED on release v0.6.0.
+
+Done:
+
+1. Closed the v0.5.0 unverified list (proof on AOSP API 35 emulator, 780x1688 at density 320 = 390x844 dp):
+   - Long-page tools (release APK, real Gemini): Gutenberg `pg2701.txt` (333,187 px). Logs: `scroll {"direction":"down"}` -> `Scrolled down. Page position 1446 of 333187 px.`, second `2892 of 333187 px.`; `describe_screen` -> URL/title/text; `wait_for {"text":"Call me Ishmael"}` -> `Found text "Call me Ishmael" on the page.`; `go_back` -> `Went back. Page: https://example.com/ (Example Domain).` Screenshot `screenshots/v060/03_longpage_tools.png`.
+   - Browser keyboard: opened `httpbin.org/forms/post`, tapped Customer name field. `mInputShown=true`, `mIsInputViewShown=true`; URL bar `[24,82][551,118]` and form visible above the keyboard. Screenshot `08_browser_keyboard.png`. Note: the AVD needed `settings put secure show_ime_with_hard_keyboard 1` for the AOSP keyboard to draw; a real phone has no hardware keyboard.
+   - Sign-in persistence (release APK, real Gemini): job 1 signed in at `the-internet.herokuapp.com/login` with `tomsmith`, clicked Login, read `/secure` "You logged into a secure area! ... Logged in as tomsmith". Job 2 opened `/secure` with no login and read "Logged in as tomsmith". Screenshots `04_signin_job1.png`, `05_signin_job2.png`; logs `signin_job1.log`, `signin_job2.log`.
+   - Incognito (debug APK, custom endpoint -> local mock OpenAI server, Abliterated mode): auto job opened `httpbin.org/cookies/set?fixer=topsecret` (result `{"cookies": {}}` because cookies are refused), called `remember` (`Not saved: incognito mode writes nothing to memory.`), called `write_file leak.txt` (temporary incognito folder). Left the mode: `cache/incognito_files` gone, documents folder only `profileInstalled`, `fixer_memory.db` facts/tasks/messages/notes all 0, WebView `Cookies` table 0 rows; logs `incognito browser: cookies refused...`, `incognito wipe: httpbin cookie before=null`, `... after=null`. Found and fixed: switching back to Normal now calls `wipeIncognitoSession()` / `fileStore.wipeTemp()` immediately (before, temp files survived until the app closed). Screenshots `09_abliterated_mode.png`, `10_incognito_after_leave.png`; log `incognito_job.log`; mock transcript in `/tmp/mock.log` (not in repo).
+   - `upload_file(path, field)`: implemented in `BrowserActivity` (base64 file -> `File` + `DataTransfer` -> `input.files` + input/change events; works for hidden inputs), routed through `WebHost`/`WebOps`/`BrowserBridge`/`BrowserWeb` and `ToolRunner`. Live job wrote `resume.txt` (22 bytes), opened `the-internet.herokuapp.com/upload`, `upload_file {"path":"resume.txt","field":"file-upload"}` -> `Set resume.txt (22 bytes) on name="file" id="file-upload" type=file.`, clicked Upload, `read_page` -> `File Uploaded! resume.txt`. This run fell back from Gemini HTTP 503 (high demand) to NVIDIA `qwen/qwen4-35b-a3b` (HTTP 200) and completed. Screenshot `06_upload_job.png`; log `upload_job.log`.
+2. Agent team:
+   - `Team.kt`: `AgentTeam` + `TeamOps` + `AgentMessage`. Inboxes are unlimited `Channel`s; `MAX_DEPTH = 2`, `stepCap = 6` (helper `Agent.run` maxSteps), `timeCapMs = 90_000`; `runHelper` is injected for tests. Helper result/failure is delivered to `main`; failure messages say "Carry on without it".
+   - `Tools.kt`: `spawn_agent`, `send_message`, `read_inbox`; `ToolRunner(team, agentName, depth)`; depth guard blocks `spawn_agent` at depth >= 2 before calling the team; `BrowserBridge` uses a `Mutex` around open/command so helpers share one WebView safely.
+   - `ModelClient`: rewritten to cancellable `execute()` via OkHttp `enqueue` + `suspendCancellableCoroutine` so a helper time cap cancels the socket.
+   - `Agent.kt`: prompt updated (helper tools, upload_file, two-page split rule) + `AgentPrompt.helperPrompt(name, brief, depth, memoryBlock)`.
+   - `MainActivity`: one `AgentTeam` + main `ToolRunner` per job; helper runs on `Dispatchers.Default` with shared memory/file store, incognito memory block empty in Abliterated; helper lines callbacks update one `UiItem.Step` per helper (running -> done/failed) on the UI thread; logs `FixerTeam` `HELPER ... START/DONE/FAILED`, `MSG ... ->`, `INBOX ... got n message(s)`; `activeTeam` stopped on finish/mode leave.
+3. Regression on emulator with the rebuilt release APK (real keys):
+   - Live answer: "Say hello to Corbin in one short line." -> Gemini `gemini-3.5-flash-lite` HTTP 200, 4044 ms, "Hello, Corbin! I'm Fixer, ready to help you get things done." Title "Fixer", Normal dark black-blue screenshot `11_normal_mode.png`.
+   - httpbin form job: submitted; `/post` showed `custname: Corbin`, `comments: Fixer regression` (screenshot `12_httpbin_form.png`; log `httpbin_form_job.log`). The model's radio/checkbox clicks on Medium/Bacon returned plain errors because `click` targets links/buttons only (same as v0.5.0); the form still submitted.
+   - Memory: remember job saved fact `Favorite editor: Neovim`; separate job answered "Your favorite editor is Neovim." (Gemini 200, 4577 ms; screenshot `13_memory_recall.png`).
+   - Tasks after restart: force-stop + reopen -> "1 task still open: Remember that my favorite editor is Ne..." + Continue + restored chat (screenshot `14_tasks_after_restart.png`). Task rows queried in `fixer_memory.db`.
+   - Files/share/notify/ask: `write_file share.txt` + `share_file` opened `ChooserActivityLauncher` share sheet (`16_share_sheet.png`); `notify` posted "Fixer test / Notify works." on channel fixer (`dumpsys notification` + `17_notification_shade.png`; permission pregranted via adb); `ask` card asked "What is your favorite color?", accepted "green", final "Your favorite color is green." (`18_ask_card_answer.png`).
+4. Live team proofs:
+   - Real Gemini job "check example.com and httpbin.org/html, tell me the title of each": `spawn_agent helper_example`, `spawn_agent helper_httpbin`, `read_inbox` x2; helpers opened one page each; `MSG helper_example -> main`, `MSG helper_httpbin -> main`; UI one line per helper; final answer "Example Domain" and "https://httpbin.org/html" (screenshots `02_helper_job.png`; log `helper_job.log`). Gemini calls: 2985, 503, 3502, 422, 766, 594, 472, 3760, 1611 ms.
+   - Bad-domain job: helper2 got `net::ERR_NAME_NOT_RESOLVED`, sent it back; main still gave example title + failure reason (log `helper_failure_job.log`; screenshot `15_helper_failure.png`).
+   - Dead helper guardrail (debug APK + scripted mock endpoint): helper `capped` looped `list_files`; after 6 steps `HELPER capped FAILED: hit its step cap of 6 steps before finishing`; chat line `helper capped failed: ...`; inbox main got "Helper 'capped' failed: ... Carry on without it."; DB tasks: helper task id 11 `failed` reason "hit its step cap of 6 steps before finishing", main task id 10 `done`; final answer carried on (screenshot `19_dead_helper_guardrail.png`; log `guardrail_dead_helper.log`).
+5. Tests: `gradle testDebugUnitTest assembleRelease` -> 57 tests, 0 failed (AgentParserTest 7, EndpointsTest 6, MemoryTest 10, PalettesTest 2, SessionStoreTest 5, TeamTest 7, ToolsTest 12, WebToolsTest 8). TeamTest covers inbox delivery, both-way messages, depth cap (tool + team), 250 ms time cap failure, helper exception, step-cap failure, incognito helper writes nothing, shutdown/cancel, unknown/duplicate names.
+
+What passed (cloud):
+- Sync workflow run 51535592421 green: main moved to `0b88844a2ffe3e4602a741ab1719f37f3b75f083`.
+- GitHub Actions "Android build" run 51535792072 green on `0b88844`.
+- Release `v0.6.0` asset downloaded: 3,228,223 bytes, SHA-256 `4617958bf1b096c409298616bc637b0028abe020855bd3222882038453385220`; `aapt2` badging: package `com.corbin.pocketagent`, versionCode 6, versionName 0.6.0, label "Fixer"; `apksigner`: cert SHA-256 `dfc2e79da5669ca59dfb7993b27d0d624703703841359d7e1995145856012eb9` (CN=Pocket CI), v2 verified; both keys present and match v0.5.0; repo snapshot secret scan clean; manifest `usesCleartextTraffic=false`; `10.0.2.2`/`FIXER_MOCK` absent from release dex.
+
+Not verified yet (needs a real phone):
+- Install v0.6.0 over v0.5.0 on Corbin's phone (same cert, should install).
+- Real phone IME on the browser screen (emulator needed `show_ime_with_hard_keyboard=1`).
+- Abliterated helpers and incognito on Corbin's real custom endpoint (incognito proof used a debug build + local mock; browser cookie wipe is best-effort WebView).
+- Helper 90 s time cap and helper crash paths live on the emulator (covered by unit tests; live emulator proved the 6-step cap failure path and a tool-error helper).
+- `upload_file` on sites with JS/drag-and-drop upload widgets, and files over 3 MB (blocked with a plain error).
+- Share sheet with a real target app selected (only opened and dismissed); notification permission dialog on a fresh install (pregranted for the screenshot test).
+- Dynamic JS sites; Wikimedia rate-limited the emulator IP during a test (not an app error); NVIDIA fallback is slow (~20-30 s per call).
+- Choosing "Medium"/"Bacon" in httpbin form needs a click tool that handles radio/checkbox labels (not changed in this version).
+
 ## 2026-12-24 - Milestone 5: web hands + live model proof (v0.5.0)
 
 Status: BUILT, SIGNED, PUBLISHED on release v0.5.0.

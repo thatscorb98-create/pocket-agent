@@ -36,7 +36,20 @@ Switch with the **Normal / Abliterated** buttons at the top of the chat screen. 
 - Stores the custom endpoint for Abliterated mode. Keys are kept on the phone only.
 - Has a button to clear the custom endpoint.
 
-## What is in version 0.5.0
+## What is in version 0.6.0
+
+### Agent team: helpers with their own chat and tools
+
+- `spawn_agent(name, brief)` starts a named helper with its own chat loop and its own tools. It runs in the background. `send_message(agent, text)` and `read_inbox(wait_ms)` pass messages both ways (`main` is the main agent).
+- Helpers share the model, web tools, memory and file tools. When a helper finishes, its result arrives in the main inbox. The chat shows one short line per helper, not the helper transcript.
+- In Abliterated mode helpers stay in memory only: no facts, tasks, messages, notes or lasting files.
+- Guardrails: max 2 levels deep (main -> helper -> sub-helper); each helper has a 6-step cap and a 90-second cap; a dead helper is marked failed with a plain reason and the main agent carries on.
+
+### New web tool: `upload_file`
+
+| Tool | Arguments | What it does |
+| --- | --- | --- |
+| `upload_file` | `path`, `field` (optional) | Sets a file you wrote with `write_file` on a file input in the page (also works for hidden inputs), then you submit the form with `click`. `field` matches label, name or id when there is more than one file input. |
 
 ### Web hands: the agent drives a real web page inside the app
 
@@ -104,6 +117,14 @@ FINAL: I opened https://example.com (title: "Example Domain"). The first lines s
 - `gemini-2.5-flash` (the old default) now returns HTTP 404 ("no longer available to new users; use gemini-3.5-flash-lite"), and `meta/llama-3.3-70b-instruct` on NVIDIA now returns HTTP 410 (end of life 2026-08-26). Both defaults were updated.
 - Fallback proven live: Gemini returned `MALFORMED_FUNCTION_CALL` on one turn; the app switched to NVIDIA `qwen/qwen4-35b-a3b` (HTTP 200, 14,806 ms), which opened the page and answered.
 
+### Other changes in 0.6.0
+
+- `upload_file(path, field)` sets a file on a page's file input; live proof: `the-internet.herokuapp.com/upload` showed "File Uploaded! resume.txt".
+- Closed the v0.5.0 unverified list: long-page `scroll` / `wait_for` / `go_back` / `describe_screen` shown with tool calls and results; browser keyboard at 390x844 with URL bar and page above the keyboard; sign-in on `the-internet.herokuapp.com` persisted into a second job; Abliterated web job left 0 cookies and 0 memory rows, with the incognito temporary folder wiped when leaving the mode.
+- Helper tools: `spawn_agent`, `send_message`, `read_inbox`; guardrails depth 2, 6-step cap, 90 s time cap, failed task with plain reason.
+- Model calls are cancellable, so a helper time cap stops a stuck call.
+- 57 unit tests. Version 0.6.0, versionCode 6, same package id, same signing key as v0.5.0.
+
 ### Other changes in 0.5.0
 
 - Tool result snippets are logged (`FixerTool: RESULT: ...`) and model calls log provider, model, HTTP status, round-trip ms and request shape (never keys).
@@ -138,7 +159,7 @@ FINAL: I opened https://example.com (title: "Example Domain"). The first lines s
 ## Not built yet
 
 - Background tasks: open tasks show on app open and continue when Corbin taps Continue; nothing runs while the app is closed.
-- Clipboard, file upload in a web form, screenshots + vision.
+- Clipboard, screenshots + vision, click on radio/checkbox labels.
 - The SSI / SSDI / SNAP run.
 
 ## Build in the cloud
