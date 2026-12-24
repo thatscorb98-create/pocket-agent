@@ -1,0 +1,20 @@
+*.iml
+.gradle/
+/local.properties
+/.idea/
+.DS_Store
+/build/
+/app/build/
+/out/
+/captures/
+.externalNativeBuild/
+.cxx/
+*.jks
+*.keystore
+keystore.properties
+local-secrets.properties
+
+# Local Gradle wrapper (CI installs Gradle 8.9 itself; see .github/workflows/android.yml)
+/gradlew
+/gradlew.bat
+/gradle/
