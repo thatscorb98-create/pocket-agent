@@ -37,6 +37,24 @@ Switch with the **Normal / Abliterated** buttons at the top of the chat screen. 
 - Has a button to clear the custom endpoint.
 - Shows screen control ON/OFF and an **Open Accessibility settings** button. Screen control stays OFF until you turn on **Fixer Screen Control** in Android Settings > Accessibility. Fixer never turns it on itself.
 
+## What is in version 1.2.0
+
+Rook 1.2.0 adds five things, all using real device or API data (no fake data):
+
+- **Gmail and Google Calendar** - Tools hub (grid icon) > Mail / Calendar. Google sign-in uses the installed-app loopback OAuth flow with PKCE and incremental scopes: Mail asks only for Gmail (`gmail.readonly`, `gmail.send`, `gmail.compose`), Calendar asks only for Google Calendar events. Tokens live in `EncryptedSharedPreferences`. Sending mail shows the exact draft and waits for a tap on Send now. The phone's own calendar works through the Calendar Provider with no sign-in. Without Google connected the screens say so plainly and the rest of Rook is unchanged.
+- **Spreadsheets and photos** - XLSX, CSV and TSV read natively into a table view (XLSX viewer, per-sheet table); PPTX slide text and JSON pretty-print too; the viewer keeps PDF, DOCX, Markdown and images. Chat cards for sheets have **Extract table** and **Summarize sheet** buttons, and the agent has `read_sheet`, `summarize_sheet`, `read_image` and `extract_text` tools. Photo understanding and OCR use the Normal-mode vision model.
+- **Contacts and SMS** - Tools > Contacts & SMS asks for READ_CONTACTS, SEND_SMS and READ_SMS at the point of use with a plain reason. Search contacts, write a text, see the exact "To: name (number)" and message, then Send SMS or Cancel; other messaging apps open through the Android share sheet or the SMS app with the message ready, and Rook says plainly that you must press send there.
+- **Tasks (background automation)** - Tools > Tasks creates repeating jobs (web page or Gmail search) that run three chained WorkManager steps: gather -> compare with the previous snapshot -> notify. Minimum repeat is 15 minutes. The screen shows real schedule, last run, next run and last result, with Run now, Pause, Resume, History and Delete. Results are saved in a run history and completion posts a real notification. Abliterated mode never creates tasks.
+- **Shortcuts** - Tools > Shortcuts deep-links Spotify, Google Maps and a notes app (intent/deep link only, with a plain note that these apps have no public API Rook can call here; missing apps are reported plainly). Long-press the Rook launcher icon for static shortcuts to **Tasks** and **Tools**.
+
+### v1.2.0 release record
+- 133 unit tests pass locally (`gradle testDebugUnitTest`); CI run 51682908638 on commit `ada0d01863d8d826a6f125ec96d0b987a5fef12c` is green and built release `v1.2.0`.
+- Release tag `v1.2.0` / **Rook 1.2.0**, APK [pocket-agent.apk](https://github.com/thatscorb98-create/pocket-agent/releases/download/v1.2.0/pocket-agent.apk) 4,549,400 bytes, SHA-256 `340a3fd75c3c1ba1089eb53ed4153b5f1ea565aa66a42431d6e8e439b5742121`, cert SHA-256 `dfc2e79da5669ca59dfb7993b27d0d624703703841359d7e1995145856012eb9` (same key as v1.1.0/v1.1.1), versionCode 13 / versionName 1.2.0, package `com.corbin.pocketagent`.
+- Install-over on the API 35 emulator at 390x844: v1.1.1 with chat, open task and 6 files kept everything after `adb install -r` (firstInstallTime 21:47:02 kept) and the chat restored.
+- Live emulator checks on the official APK: phone calendar event created and listed; contact search and exact SMS draft with Messages opened on the draft; XLSX table read in the viewer and chat, live `summarize_sheet`, chat **Extract table** button; live `read_image` answer; task "Watch example.com" Run now ran gather -> compare -> notify with a real notification and run history; Google Maps opened from Find on Maps; Abliterated stays dark red, same PID, Tasks off.
+- Not verified live: real Google sign-in and Gmail against Google's servers (no Google account on the emulator and no OAuth client in the release; the OAuth/Gmail/Google Calendar HTTP code is covered by unit tests against a local HTTP server). Add a Desktop-app OAuth client in Tools > Mail > Google sign-in setup once to use Gmail and Google Calendar. Spotify and a notes app are not installed on the emulator (their screens say so; deep-link rules are unit-tested).
+- Screenshots: `screenshots/v120/` (25 images at 390x844).
+
 ## What is in version 1.1.1
 
 ### Crash fix when tapping Abliterated

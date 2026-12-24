@@ -2,6 +2,21 @@
 
 Newest first. Each entry says what changed, what passed, and what is open.
 
+## 2026-12-24 - Milestone 11: Rook v1.2.0 (Gmail/Calendar, sheets/photos, contacts/SMS, tasks, shortcuts)
+
+Status: RELEASED v1.2.0 (CI run 51682908638 green, tag/release v1.2.0, APK verified and live-checked on emulator)
+
+Done:
+1. Backup branch `backup-before-v120` created from live main `01c9e306ac4422708e100f26483e52e62eb7e2f5` before any edit.
+2. Gmail/Google Calendar: `GoogleOAuth.kt` (loopback + PKCE, incremental scopes, refresh, EncryptedSharedPreferences), `GmailClient.kt`, `CalendarTools.kt` (Google client + Calendar Provider phone calendar with local "Rook" calendar). Tools hub + `MailActivity`, `CalendarActivity` (`NewScreens.kt`). Tools `gmail_*`, `calendar_*`, `gcal_*`. Send mail/SMS always show the exact draft/text and wait for a YES/tap.
+3. Files/media: `SheetReader.kt` XLSX/CSV/TSV tables, PPTX slides, JSON pretty; XLSX/PPTX viewer; chat file card Extract table / Summarize sheet buttons; `read_sheet`, `summarize_sheet`, `read_image`, `extract_text` tools; XLSX/PPTX share-in text extraction.
+4. Contacts/SMS: `ContactsSms.kt` (search, normalize, split, confirm text, send, recent inbox), `ContactsActivity` with permissions at point of use; `search_contacts`, `send_sms`, `open_sms_draft`, `share_message`.
+5. Automation: `Automation.kt` (rules, controller, GatherWorker -> CompareWorker -> NotifyWorker chain via WorkManager, real notifications, run history), MemoryDb v3 `automation_tasks`/`automation_runs`, `TasksActivity` (create, run now, pause, resume, history, delete). Tools `create_task`, `list_tasks`, `pause_task`, `resume_task`, `run_task_now`, `delete_task`, `task_history`.
+6. Shortcuts: `ShortcutsActivity` with Spotify/Maps/notes deep links and plain "no public API" notes; static launcher shortcuts Tasks/Tools (`res/xml/shortcuts.xml`); manifest `<queries>` for Android 11+ package visibility; Maps deep link verified live; missing apps reported plainly.
+7. Design kept: Normal dark black-blue, Abliterated dark red no-pink; new 24dp line icons; Abliterated shows Tasks off, no memory writes and temp files wiped as before.
+8. Gates: 133 unit tests pass (114 old + 19 new); CI run 51682908638 green on `ada0d01863d8d826a6f125ec96d0b987a5fef12c`; release APK 4,549,400 bytes SHA-256 `340a3fd75c3c1ba1089eb53ed4153b5f1ea565aa66a42431d6e8e439b5742121`, cert SHA-256 `dfc2e79da5669ca59dfb7993b27d0d624703703841359d7e1995145856012eb9`, versionCode 13 / 1.2.0; install-over v1.1.1 kept chat/task/6 files; emulator proofs: calendar event created in provider, contact SMS draft + Messages draft opened, XLSX table read in viewer and chat, sheet summary, CSV extract-table card action, photo read, task Run now with real notification + history, Maps opened; 25 screenshots in `screenshots/v120/`.
+Open / not verified live: real Google sign-in and Gmail against Google's servers needs Corbin's one-time Desktop-app OAuth client in Tools > Mail (emulator has no Google account); OAuth/Gmail/GCal HTTP flows covered by unit tests against a local HTTP server. Spotify and a notes app are not installed on the emulator; their deep links are covered by rules tests and the "not installed" screen. No physical phone.
+
 ## 2026-12-24 - Milestone 10: Rook v1.1.0 (in-app viewers, Kitani Abliterated, Pollinations images, icon/design)
 
 Status: RELEASED v1.1.0 (CI run 51644109459 green, tag/release v1.1.0, APK verified and live-checked on emulator)

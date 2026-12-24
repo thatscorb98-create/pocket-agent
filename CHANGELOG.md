@@ -2,6 +2,52 @@
 
 All versions of Rook (formerly Fixer) for Android (`com.corbin.pocketagent`). Newest first.
 
+## 1.2.0 - 2026-12-24
+
+Rook 1.2.0: Gmail and Google Calendar, spreadsheet and photo reading, contacts and SMS, repeating background tasks, and app shortcuts.
+
+### 1. Gmail and Google Calendar
+- New `GoogleOAuth.kt`: installed-app loopback OAuth 2.0 with PKCE (`http://127.0.0.1:<port>`), incremental consent (`include_granted_scopes`), token refresh, and `EncryptedSharedPreferences` storage for tokens, granted scopes and the OAuth client. Gmail scopes (`gmail.readonly`, `gmail.send`, `gmail.compose`) are requested only from Mail; Calendar (`calendar.events`) only from Calendar, so a Calendar-only user is never asked for mail.
+- New `GmailClient.kt`: list/search, read a full message (headers, plain-text/HTML body decode, attachment names), send a base64url RFC 822 message, create a draft, plus draft validation, exact-draft preview and summary prompt.
+- New `CalendarTools.kt`: `GoogleCalendarClient` (list, create, update, delete on the primary calendar) and `PhoneCalendar` (read/write the phone's own calendar through the Calendar Provider, with no sign-in; creates a local "Rook" calendar through the sync adapter when no writable calendar exists).
+- New Tools hub from the header (grid icon) with screens: **Mail** (search, list, open, summarize, compose with an explicit "Exact draft to send" card + Send now/Cancel, Save draft, disconnect; explains and links setup when Google is not connected), **Calendar** (phone events with Add/Edit/Delete and an explicit permission card; optional Google connect + list/add/edit/delete), **Contacts & SMS**, **Tasks**, **Shortcuts**, and the existing **Scheduled jobs** screen.
+- Google sign-in is one-time setup: paste a Google Cloud "Desktop app" OAuth client ID and secret in Tools > Mail > Google sign-in setup (stored encrypted), or provide `GOOGLE_OAUTH_CLIENT_ID` / `GOOGLE_OAUTH_CLIENT_SECRET` at build time. Existing free Gemini, NVIDIA and Kitani keys are unchanged.
+- Agent tools: `gmail_search`, `gmail_read`, `gmail_send` (always shows the exact draft in an ask card and sends only on YES), `gmail_draft`, `calendar_list/create/update/delete`, `gcal_list/create/update/delete`.
+
+### 2. Files and media
+- New `SheetReader.kt`: native XLSX reader (zip + XML DOM: shared strings, inline strings, cell refs, sparse rows/columns, numeric/bool cells, multiple sheets), CSV/TSV parser reuse, PPTX slide-text reader, JSON pretty printer, markdown table builder with row/column cap.
+- File viewer: XLSX opens as a real per-sheet table (`Budget (4 rows x 3 columns)`); PPTX opens as slide text; JSON stays text.
+- Chat file cards for `.xlsx`, `.csv` and `.tsv` now show **Extract table** and **Summarize sheet** buttons. They send a chat prompt that calls the new `read_sheet` / `summarize_sheet` tools. Sharing/picking an `.xlsx` or `.pptx` into chat reads it into text before the model call.
+- Photo and screenshot reading through the vision model: new `read_image` (real answer about the picture) and `extract_text` (OCR) tools; Normal mode only (Abliterated refuses because these use the Normal-mode Gemini vision model). Verified live on `rook-picture.jpg`.
+
+### 3. Contacts and SMS
+- New `ContactsSms.kt`: contacts search (ranked name/number match, deduplicated), phone normalization, SMS validation, exact-message confirmation text, multi-part splitting, SMS send and recent-inbox read. Permissions READ_CONTACTS / SEND_SMS / READ_SMS are requested at the point of use on the Contacts & SMS screen, with a plain explanation of each.
+- Contacts & SMS screen: search contacts, "Use" a contact, write a text, **Review message** shows the exact "To: name (number)" and message with Send SMS/Cancel (send only after the tap), **Open in SMS app** opens the messaging app with the message ready (user must press send), and **Share with another app** opens the Android share sheet with a plain note that the user presses send there. Recent SMS shows the last 10 messages.
+- Agent tools: `search_contacts`, `send_sms` (exact message in an ask card, sends only on YES), `open_sms_draft`, `share_message`.
+
+### 4. Background automation (Tasks)
+- New `Automation.kt`: `AutomationTask` / `AutomationRun` models, validation (minimum 15 minutes, max 10 tasks, page or Gmail-search source), controller, and three chained WorkManager workers per run: **GatherWorker** (fetch page text via `BackgroundWeb` or Gmail search) -> **CompareWorker** (compare with previous snapshot, ask the built-in model for a short result, never invent values) -> **NotifyWorker** (real "Rook task: …" notification on the existing Rook channel with BigText, records last run/last result, queues the next run when active). Unique work per run, cancels by task tag on pause/delete.
+- MemoryDb v3 adds `automation_tasks` and `automation_runs` tables (existing facts/tasks/notes/scheduled_jobs/job_results untouched; upgrade from v2 creates the new tables only).
+- Tasks screen: create (Web page / Gmail search), list real tasks with schedule, source, next run, last run/status/result, and Run now / Pause / Resume / History / Delete. History shows saved runs with steps and results.
+- Agent tools: `create_task`, `list_tasks`, `pause_task`, `resume_task`, `run_task_now`, `delete_task`, `task_history`. Abliterated mode never creates tasks; a scheduled job may only use read-only tools.
+
+### 5. Shortcuts and connectors
+- New `ShortcutsActivity`: Spotify deep links (`spotify:search:…`, `spotify:`), Google Maps (`geo:0,0?q=…`, `google.navigation:q=…`), notes app via `CREATE_NOTE` intent, with plain statements that these apps have no public API Rook can call here and that Rook opens the app with the search or note ready. Missing apps are reported plainly ("Spotify is not installed on this phone…").
+- `<queries>` added to the manifest so package checks see Maps/Spotify and the note intent on Android 11+.
+- Static launcher shortcuts (`res/xml/shortcuts.xml`) on both launcher aliases: **Tasks** and **Tools**, so long-pressing the Rook icon jumps straight to them. The Shortcuts screen also has Open Tasks / Open Tools buttons.
+
+### 6. Design
+- New screens reuse the v1.1.1 language: gradient screen background, layered cards with hairline borders, 24dp line icons (new `ic_apps`, `ic_mail`, `ic_people`, `ic_task`, `ic_shortcut`), the same type scale and 16dp margins, edge-to-edge padding. Normal stays dark black-blue; Abliterated stays dark red with no pink, still writes no memory and wipes its files on exit.
+
+### 7. Gates
+- Unit tests: 133 pass (`gradle testDebugUnitTest`), 114 existing + 19 new in `FeaturesV120Test.kt` (PKCE RFC vector, incremental scopes, token parse/expiry/redirect/error, OAuth token exchange/refresh against a local HTTP server, Gmail search/read/send/draft and rules against a local HTTP server, Calendar rules + Google client CRUD against a local HTTP server, CSV/XLSX/PPTX/JSON readers, contacts/SMS/intent rules, automation validation/controller/run history, ToolRunner gmail/sms/calendar/task/sheet/image tools with confirmation and Abliterated/background rules).
+- CI run 51682908638 green on main commit `ada0d01863d8d826a6f125ec96d0b987a5fef12c` (earlier run 51679695120 green on `5a21d5d7`; the second run adds the package-visibility fix).
+- Release: tag/release `v1.2.0`, APK [pocket-agent.apk](https://github.com/thatscorb98-create/pocket-agent/releases/download/v1.2.0/pocket-agent.apk), 4,549,400 bytes, SHA-256 `340a3fd75c3c1ba1089eb53ed4153b5f1ea565aa66a42431d6e8e439b5742121`, versionCode 13 / versionName 1.2.0, package `com.corbin.pocketagent`, cert SHA-256 `dfc2e79da5669ca59dfb7993b27d0d624703703841359d7e1995145856012eb9` (same key as v1.1.0/v1.1.1).
+- Install-over: API 35 emulator at 390x844, v1.1.1 with old chat ("Hello Corbin, I am Rook."), open task, 6 files; `adb install -r` of v1.2.0 succeeded without uninstall (firstInstallTime 21:47:02 kept), all files, chat and the open task were present, plus the pushed `budget.xlsx`; a second install-over of the rebuilt v1.2.0 also kept data.
+- Emulator proofs on the official v1.2.0 APK: calendar event "Dentist appointment" created through the form and confirmed in the Calendar Provider (`content://com.android.calendar/events`, calendar `Rook` id 1) and listed in the phone calendar; contact "Cora (+15550142)" inserted and found by Contacts search, exact SMS confirmation card shown, "Open in SMS app" really opened Google Messages `LaunchConversationActivity` with the draft; `budget.xlsx` read in the viewer and in chat (`read_sheet` returned the 4x3 table), `summarize_sheet` produced a live Gemini summary (total 1,264.50), the chat card's **Extract table** button called `read_sheet` on a new CSV and returned the table; `read_image` returned a real description of `rook-picture.jpg`; task "Watch example.com" was created and **Run now** ran the full chain in logcat (`TASK GATHER ok chars=219` -> `TASK COMPARE ok` with a live Gemini result -> `TASK NOTIFY notified=true`), the real notification "Rook task: Watch example.com" appeared, the task card showed last run/result and the History panel listed the run; "Find on Maps" opened `com.google.android.apps.maps/.MapsActivity`; Abliterated mode stayed on the same PID, showed the red palette, kept the Tasks screen off, and switched back to Normal with the same PID.
+- Screenshots at 390x844 in `screenshots/v120/` (25 images): main Normal and Abliterated, Tools hub, Mail setup, Calendar before/after event, Contacts, contact search, SMS confirm, Messages draft, Shortcuts, Spotify-not-installed note, Tasks empty/form/created/history, notification shade, chat table, sheet summary, photo read, XLSX viewer, sheet card actions, extract-table result, Maps open, Tasks off in Abliterated.
+- Not verified live: real Google sign-in and Gmail read/list/send against Google's servers (the emulator has no Google account and the release has no OAuth client baked in; the OAuth, Gmail and Google Calendar HTTP flows are covered by unit tests against a local HTTP server). Spotify and a notes app are not installed on the emulator, so those two deep links are only covered by rules tests and the "not installed" screen; Google Maps, the SMS app and the calendar provider were opened/used for real. No physical phone was used; all device checks ran on the API 35 emulator at 390x844.
+
 ## 1.1.1 - 2026-12-24
 
 Rook 1.1.1: fixes the force-close when tapping Abliterated, and a full design pass on every screen.
