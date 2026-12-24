@@ -59,6 +59,20 @@ class SettingsActivity : AppCompatActivity() {
             finish()
         }
 
+        val screenStatus = findViewById<TextView>(R.id.screenControlStatus)
+        screenStatus.text = if (PhoneAccessibilityService.isEnabled(this)) {
+            "Screen control: ON. Fixer can work the phone when you ask for a phone task."
+        } else {
+            "Screen control: OFF. Fixer cannot read the screen or tap for you until you turn it on."
+        }
+        findViewById<Button>(R.id.screenControlButton).setOnClickListener {
+            try {
+                startActivity(Intent(android.provider.Settings.ACTION_ACCESSIBILITY_SETTINGS))
+            } catch (e: Exception) {
+                Toast.makeText(this, "Could not open Accessibility settings.", Toast.LENGTH_SHORT).show()
+            }
+        }
+
         findViewById<Button>(R.id.memoryButton).setOnClickListener {
             startActivity(
                 Intent(this, MemoryActivity::class.java)

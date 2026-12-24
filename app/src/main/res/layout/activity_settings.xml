@@ -123,6 +123,42 @@
             android:textAllCaps="false"
             android:textSize="14sp" />
 
+        <TextView
+            android:layout_width="wrap_content"
+            android:layout_height="wrap_content"
+            android:layout_marginTop="22dp"
+            android:fontFamily="sans-serif-medium"
+            android:text="Screen control (phone hands)"
+            android:textSize="15sp"
+            android:textStyle="bold" />
+
+        <TextView
+            android:id="@+id/screenControlStatus"
+            android:layout_width="match_parent"
+            android:layout_height="wrap_content"
+            android:layout_marginTop="6dp"
+            android:textSize="14sp" />
+
+        <TextView
+            android:id="@+id/screenControlHelp"
+            android:layout_width="match_parent"
+            android:layout_height="wrap_content"
+            android:layout_marginTop="4dp"
+            android:text="Screen control stays OFF until you turn on Fixer Screen Control in Accessibility settings. Fixer never turns it on itself. When on, Fixer can read the screen and tap for you, with a red STOP button and a 60 second cap per job. It stops on password, banking and payment screens."
+            android:textSize="13sp" />
+
+        <Button
+            android:id="@+id/screenControlButton"
+            android:layout_width="match_parent"
+            android:layout_height="wrap_content"
+            android:layout_marginTop="10dp"
+            android:minHeight="48dp"
+            android:paddingTop="12dp"
+            android:paddingBottom="12dp"
+            android:text="Open Accessibility settings"
+            android:textAllCaps="false"
+            android:textSize="16sp" />
+
         <Button
             android:id="@+id/memoryButton"
             android:layout_width="match_parent"

@@ -61,6 +61,21 @@
                 android:layout_weight="1" />
 
             <Button
+                android:id="@+id/speakerButton"
+                android:layout_width="wrap_content"
+                android:layout_height="wrap_content"
+                android:layout_marginEnd="6dp"
+                android:minHeight="0dp"
+                android:minWidth="0dp"
+                android:paddingStart="9dp"
+                android:paddingTop="7dp"
+                android:paddingEnd="9dp"
+                android:paddingBottom="7dp"
+                android:text="Voice on"
+                android:textAllCaps="false"
+                android:textSize="12sp" />
+
+            <Button
                 android:id="@+id/settingsButton"
                 android:layout_width="wrap_content"
                 android:layout_height="wrap_content"
@@ -184,6 +199,17 @@
             android:textSize="12sp"
             android:visibility="gone" />
 
+        <TextView
+            android:id="@+id/voiceStatus"
+            android:layout_width="match_parent"
+            android:layout_height="wrap_content"
+            android:paddingStart="16dp"
+            android:paddingTop="2dp"
+            android:paddingEnd="16dp"
+            android:paddingBottom="2dp"
+            android:textSize="12sp"
+            android:visibility="gone" />
+
         <LinearLayout
             android:layout_width="match_parent"
             android:layout_height="wrap_content"
@@ -226,17 +252,49 @@
                 android:textSize="15sp" />
 
             <Button
+                android:id="@+id/micButton"
+                android:layout_width="wrap_content"
+                android:layout_height="wrap_content"
+                android:layout_marginStart="6dp"
+                android:minHeight="48dp"
+                android:minWidth="0dp"
+                android:paddingStart="10dp"
+                android:paddingTop="8dp"
+                android:paddingEnd="10dp"
+                android:paddingBottom="8dp"
+                android:contentDescription="Hold to speak"
+                android:text="Mic"
+                android:textAllCaps="false"
+                android:textSize="12sp" />
+
+            <Button
                 android:id="@+id/sendButton"
                 android:layout_width="wrap_content"
                 android:layout_height="wrap_content"
-                android:layout_marginStart="10dp"
+                android:layout_marginStart="6dp"
                 android:minHeight="48dp"
-                android:minWidth="80dp"
-                android:paddingStart="20dp"
-                android:paddingEnd="20dp"
+                android:minWidth="68dp"
+                android:paddingStart="14dp"
+                android:paddingEnd="14dp"
                 android:text="Send"
                 android:textAllCaps="false"
                 android:textSize="15sp" />
         </LinearLayout>
     </LinearLayout>
+
+    <Button
+        android:id="@+id/stopButton"
+        android:layout_width="220dp"
+        android:layout_height="72dp"
+        android:layout_gravity="bottom|center_horizontal"
+        android:layout_marginBottom="104dp"
+        android:background="#D91E1E"
+        android:contentDescription="Stop screen control"
+        android:fontFamily="sans-serif-black"
+        android:text="STOP"
+        android:textAllCaps="true"
+        android:textColor="#FFFFFF"
+        android:textSize="26sp"
+        android:textStyle="bold"
+        android:visibility="gone" />
 </FrameLayout>

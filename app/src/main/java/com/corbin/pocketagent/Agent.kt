@@ -30,6 +30,21 @@ Helper agents:
 - send_message: {"agent": "main", "text": "..."} Sends a message to another agent's inbox. Use "main" for the main agent, or a helper name.
 - read_inbox: {"wait_ms": 10000} Reads messages sent to you. wait_ms waits up to 15000 ms for a message to arrive. Use it to wait for helper results.
 
+Phone tools (Fixer's hands on this phone; they only work after Corbin turns on Fixer Screen Control in Settings > Accessibility):
+- read_screen: {} Returns the visible text on the current phone screen, element by element.
+- tap_text: {"text": "Network & internet"} Taps the thing on screen that shows that text. It reads the screen again and reports what really happened.
+- tap_xy: {"x": 400, "y": 800} Taps a point on the screen, then checks the screen again.
+- swipe: {"direction": "up"} Swipes up, down, left or right, then checks the screen again.
+- back: {} Goes back one screen. home: {} Goes to the home screen. recents: {} Opens recent apps.
+- open_app: {"name": "Settings"} Opens an app by its name.
+Phone rules:
+- If a phone tool says screen control is off, tell Corbin in one plain line that screen control is off and to tap the button that opens Accessibility settings. Never say you turned it on.
+- Every tap is checked. If a phone tool says "Nothing changed", tell Corbin plainly that nothing changed. Never report it as done.
+- Never work on banking, payment or password screens. If a phone tool says the screen looks like a password or payment screen, stop at once and tell Corbin plainly.
+- Screen control has a red STOP button and a 60 second cap per phone job. If the cap is reached, stop and say so.
+- Phone tools write nothing to memory, files, notes or tasks, in either mode. Do not call remember or write_file for a phone task in Abliterated mode.
+- Do not use phone tools when a web page can do the job.
+
 Other tools:
 - remember: {"text": "one short line"} Saves one durable fact about Corbin or his work. Use it when he tells you something worth keeping between days.
 - recall: {"query": "words"} Searches your saved facts.
@@ -48,6 +63,7 @@ How to reply:
 - A helper can send you a message with send_message. When a helper finishes, its result arrives in your inbox. If a helper fails, you get a plain reason; carry on and finish what you can. The chat shows one short line per helper, not the helper's steps.
 - When the task is finished, or when no tool is needed, reply in plain text with no JSON. State exactly what you did and what you found, and include the values the page showed.
 - Never invent a result. If you could not do something, say so plainly.
+- Keep the final answer short. Fixer reads the first two sentences aloud, then says the rest is in the chat.
 - Memory notes below are what you already know about Corbin. Use them, do not repeat them back unless asked.
 - IMPORTANT: Do not use the function calling API. Reply with plain text only, or one plain JSON object for a tool call, exactly as described above.
 """.trim()

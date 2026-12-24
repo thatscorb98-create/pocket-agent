@@ -16,6 +16,9 @@ class ChatAdapter : RecyclerView.Adapter<RecyclerView.ViewHolder>() {
     /** Called when Corbin taps Answer on an ask card. */
     var onAskAnswer: ((Long, String) -> Unit)? = null
 
+    /** Called when Corbin taps the button on a phone setup card. */
+    var onOpenPhoneSettings: (() -> Unit)? = null
+
     /** Uses the list directly, so the owner (SessionStore) controls the data. */
     fun bind(newItems: MutableList<UiItem>) {
         items = newItems
@@ -36,6 +39,7 @@ class ChatAdapter : RecyclerView.Adapter<RecyclerView.ViewHolder>() {
         is UiItem.Agent -> 1
         is UiItem.Step -> 2
         is UiItem.Ask -> 3
+        is UiItem.PhoneSetup -> 4
     }
 
     override fun onCreateViewHolder(parent: ViewGroup, viewType: Int): RecyclerView.ViewHolder {
@@ -44,7 +48,8 @@ class ChatAdapter : RecyclerView.Adapter<RecyclerView.ViewHolder>() {
             0 -> R.layout.item_user
             1 -> R.layout.item_agent
             2 -> R.layout.item_step
-            else -> R.layout.item_ask
+            3 -> R.layout.item_ask
+            else -> R.layout.item_phone_setup
         }
         val view = inflater.inflate(layout, parent, false)
         return object : RecyclerView.ViewHolder(view) {}
@@ -110,6 +115,17 @@ class ChatAdapter : RecyclerView.Adapter<RecyclerView.ViewHolder>() {
                         if (text.isNotEmpty()) onAskAnswer?.invoke(item.id, text)
                     }
                 }
+            }
+            is UiItem.PhoneSetup -> {
+                val card = holder.itemView.findViewById<LinearLayout>(R.id.card)
+                card.background = Ui.rounded(density, palette.cardFill, palette.cardStroke, 1f, 20f)
+                val tv = holder.itemView.findViewById<TextView>(R.id.phoneSetupText)
+                tv.text = item.text
+                tv.setTextColor(palette.textOnCard)
+                val button = holder.itemView.findViewById<Button>(R.id.phoneSetupButton)
+                button.background = Ui.rounded(density, palette.buttonFill, null, 0f, 12f)
+                button.setTextColor(palette.buttonText)
+                button.setOnClickListener { onOpenPhoneSettings?.invoke() }
             }
         }
     }

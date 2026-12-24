@@ -247,7 +247,8 @@ class ToolRunner(
     private val web: WebOps = BrowserWeb,
     private val team: TeamOps? = null,
     private val agentName: String = "main",
-    private val depth: Int = 0
+    private val depth: Int = 0,
+    private val phone: PhoneOps = PhoneBridge
 ) {
     suspend fun run(call: ToolCall): ToolResult {
         val a = call.args
@@ -351,8 +352,33 @@ class ToolRunner(
                         else ToolResult("Corbin answered: $ans", true)
                     }
                 }
+                "read_screen" -> phoneResult(phone.readScreen())
+                "tap_text" -> {
+                    val t = a.optString("text", "").trim()
+                    if (t.isEmpty()) ToolResult("Error: tap_text needs text to tap.", false)
+                    else phoneResult(phone.tapText(t))
+                }
+                "tap_xy" -> {
+                    val x = intArg(a, "x")
+                    val y = intArg(a, "y")
+                    if (x == null || y == null) ToolResult("Error: tap_xy needs x and y as numbers.", false)
+                    else phoneResult(phone.tapXy(x, y))
+                }
+                "swipe" -> {
+                    val dir = a.optString("direction", "").trim()
+                    if (dir.isEmpty()) ToolResult("Error: swipe needs a direction (up, down, left or right).", false)
+                    else phoneResult(phone.swipe(dir))
+                }
+                "back" -> phoneResult(phone.back())
+                "home" -> phoneResult(phone.home())
+                "recents" -> phoneResult(phone.recents())
+                "open_app" -> {
+                    val name = a.optString("name", "").trim()
+                    if (name.isEmpty()) ToolResult("Error: open_app needs an app name.", false)
+                    else phoneResult(phone.openApp(name))
+                }
                 else -> ToolResult(
-                    "Error: unknown tool '${call.name}'. Available tools: open_url, read_page, click, type_into, upload_file, scroll, wait_for, go_back, describe_screen, spawn_agent, send_message, read_inbox, remember, recall, write_file, list_files, share_file, attach_files, notify, ask.",
+                    "Error: unknown tool '${call.name}'. Available tools: open_url, read_page, click, type_into, upload_file, scroll, wait_for, go_back, describe_screen, spawn_agent, send_message, read_inbox, remember, recall, write_file, list_files, share_file, attach_files, notify, ask, read_screen, tap_text, tap_xy, swipe, back, home, recents, open_app.",
                     false
                 )
             }
@@ -366,6 +392,19 @@ class ToolRunner(
     private fun webResult(text: String): ToolResult {
         val bad = text.startsWith("Error") || text.startsWith("The browser is not") || text.startsWith("Timed out")
         return ToolResult(text, !bad)
+    }
+
+    private fun phoneResult(text: String): ToolResult {
+        val bad = text.startsWith("Error") || text.startsWith("Nothing changed") || text.startsWith("Screen control is off")
+        return ToolResult(text, !bad)
+    }
+
+    private fun intArg(a: org.json.JSONObject, key: String): Int? {
+        return when (val v = a.opt(key)) {
+            is Number -> v.toInt()
+            is String -> v.trim().toIntOrNull()
+            else -> null
+        }
     }
 
     private suspend fun openUrl(raw: String): ToolResult {
