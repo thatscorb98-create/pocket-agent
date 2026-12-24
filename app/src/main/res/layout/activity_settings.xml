@@ -1,0 +1,155 @@
+<?xml version="1.0" encoding="utf-8"?>
+<ScrollView xmlns:android="http://schemas.android.com/apk/res/android"
+    android:layout_width="match_parent"
+    android:layout_height="match_parent"
+    android:background="@color/cream_bg"
+    android:fillViewport="true">
+
+    <LinearLayout
+        android:layout_width="match_parent"
+        android:layout_height="wrap_content"
+        android:orientation="vertical"
+        android:padding="18dp">
+
+        <TextView
+            android:layout_width="wrap_content"
+            android:layout_height="wrap_content"
+            android:fontFamily="sans-serif-medium"
+            android:text="Pocket settings"
+            android:textColor="@color/navy"
+            android:textSize="22sp"
+            android:textStyle="bold" />
+
+        <TextView
+            android:layout_width="match_parent"
+            android:layout_height="wrap_content"
+            android:layout_marginTop="6dp"
+            android:layout_marginBottom="14dp"
+            android:lineSpacingExtra="2dp"
+            android:text="Your API keys stay on this phone only. They are not sent anywhere except to the model provider you pick."
+            android:textColor="@color/navy_soft"
+            android:textSize="13sp" />
+
+        <TextView
+            style="@style/SettingsLabel"
+            android:layout_width="wrap_content"
+            android:layout_height="wrap_content"
+            android:text="Provider" />
+
+        <RadioGroup
+            android:id="@+id/providerGroup"
+            android:layout_width="match_parent"
+            android:layout_height="wrap_content"
+            android:orientation="horizontal">
+
+            <RadioButton
+                android:id="@+id/radioGemini"
+                android:layout_width="wrap_content"
+                android:layout_height="wrap_content"
+                android:text="Google Gemini (free tier)"
+                android:textColor="@color/navy" />
+
+            <RadioButton
+                android:id="@+id/radioNvidia"
+                android:layout_width="wrap_content"
+                android:layout_height="wrap_content"
+                android:layout_marginStart="12dp"
+                android:text="NVIDIA"
+                android:textColor="@color/navy" />
+        </RadioGroup>
+
+        <TextView
+            style="@style/SettingsLabel"
+            android:layout_width="wrap_content"
+            android:layout_height="wrap_content"
+            android:layout_marginTop="14dp"
+            android:text="Gemini API key" />
+
+        <EditText
+            android:id="@+id/geminiKey"
+            style="@style/SettingsInput"
+            android:layout_width="match_parent"
+            android:layout_height="wrap_content"
+            android:hint="Paste Gemini key"
+            android:inputType="textPassword"
+            android:importantForAutofill="no" />
+
+        <TextView
+            style="@style/SettingsLabel"
+            android:layout_width="wrap_content"
+            android:layout_height="wrap_content"
+            android:layout_marginTop="10dp"
+            android:text="Gemini model" />
+
+        <EditText
+            android:id="@+id/geminiModel"
+            style="@style/SettingsInput"
+            android:layout_width="match_parent"
+            android:layout_height="wrap_content"
+            android:hint="gemini-2.5-flash"
+            android:inputType="textNoSuggestions"
+            android:importantForAutofill="no" />
+
+        <TextView
+            style="@style/SettingsLabel"
+            android:layout_width="wrap_content"
+            android:layout_height="wrap_content"
+            android:layout_marginTop="18dp"
+            android:text="NVIDIA API key" />
+
+        <EditText
+            android:id="@+id/nvidiaKey"
+            style="@style/SettingsInput"
+            android:layout_width="match_parent"
+            android:layout_height="wrap_content"
+            android:hint="Paste NVIDIA key (nvapi-...)"
+            android:inputType="textPassword"
+            android:importantForAutofill="no" />
+
+        <TextView
+            style="@style/SettingsLabel"
+            android:layout_width="wrap_content"
+            android:layout_height="wrap_content"
+            android:layout_marginTop="10dp"
+            android:text="NVIDIA model" />
+
+        <EditText
+            android:id="@+id/nvidiaModel"
+            style="@style/SettingsInput"
+            android:layout_width="match_parent"
+            android:layout_height="wrap_content"
+            android:hint="meta/llama-3.3-70b-instruct"
+            android:inputType="textNoSuggestions"
+            android:importantForAutofill="no" />
+
+        <TextView
+            style="@style/SettingsLabel"
+            android:layout_width="wrap_content"
+            android:layout_height="wrap_content"
+            android:layout_marginTop="18dp"
+            android:text="Max agent steps per task" />
+
+        <EditText
+            android:id="@+id/maxSteps"
+            style="@style/SettingsInput"
+            android:layout_width="match_parent"
+            android:layout_height="wrap_content"
+            android:hint="8"
+            android:inputType="number"
+            android:importantForAutofill="no" />
+
+        <Button
+            android:id="@+id/saveButton"
+            android:layout_width="match_parent"
+            android:layout_height="wrap_content"
+            android:layout_marginTop="22dp"
+            android:background="@drawable/button_navy"
+            android:minHeight="48dp"
+            android:paddingTop="12dp"
+            android:paddingBottom="12dp"
+            android:text="Save"
+            android:textAllCaps="false"
+            android:textColor="@color/cream_card"
+            android:textSize="16sp" />
+    </LinearLayout>
+</ScrollView>
