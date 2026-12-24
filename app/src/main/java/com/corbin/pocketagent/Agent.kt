@@ -25,9 +25,11 @@ How to reply:
 }
 
 /** The agent loop: ask the model, run any tool it asks for, feed the result back, repeat until it answers. */
-class Agent(private val client: ModelClient, private val settings: AppSettings) {
+class Agent(private val client: ModelClient) {
 
     suspend fun run(
+        endpoint: Endpoint,
+        maxSteps: Int,
         history: List<ChatMessage>,
         onStepStart: (String) -> Unit,
         onStepEnd: (String, Boolean) -> Unit
@@ -35,14 +37,14 @@ class Agent(private val client: ModelClient, private val settings: AppSettings) 
         val messages = history.toMutableList()
         var stepCount = 0
         while (true) {
-            val reply = client.chat(settings, AgentPrompt.SYSTEM, messages)
+            val reply = client.chat(endpoint, AgentPrompt.SYSTEM, messages)
             when (val parsed = parseReply(reply)) {
                 is ParsedReply.Final -> return parsed.text
                 is ParsedReply.Tool -> {
                     stepCount++
                     val label = describe(parsed.call)
-                    if (stepCount > settings.maxSteps) {
-                        return "I stopped after ${settings.maxSteps} steps so I would not run forever. Last step: $label"
+                    if (stepCount > maxSteps) {
+                        return "I stopped after $maxSteps steps so I would not run forever. Last step: $label"
                     }
                     onStepStart(label)
                     val (result, ok) = runTool(parsed.call)
