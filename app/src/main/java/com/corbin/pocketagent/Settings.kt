@@ -7,20 +7,25 @@ object BuiltInKeys {
     val gemini: String get() = BuildConfig.GOOGLE_GEMINI_API_KEY
     val nvidia: String get() = BuildConfig.NVIDIA_API_KEY
 
-    fun normalEndpoint(): Endpoint? {
+    /** All built-in endpoints in try order. */
+    fun normalEndpoints(): List<Endpoint> {
         // Local test hook only: a debug build can point Normal mode at a fake local server.
         // Release builds from CI leave MOCK_BASE_URL empty, so this does nothing in production.
         val mock = BuildConfig.MOCK_BASE_URL.trim()
-        if (mock.isNotEmpty()) return Endpoints.custom(mock, "mock-key", "mock-model")
-        return Endpoints.normal(gemini, nvidia)
+        if (mock.isNotEmpty()) return listOfNotNull(Endpoints.custom(mock, "mock-key", "mock-model"))
+        return Endpoints.normalAll(gemini, nvidia)
     }
+
+    fun normalEndpoint(): Endpoint? = normalEndpoints().firstOrNull()
 
     fun hasAny(): Boolean = normalEndpoint() != null
 
     /** Short status for the Settings screen. Never shows the key itself. */
     fun statusLine(): String {
-        val ep = normalEndpoint() ?: return "Built-in model key: missing in this build"
-        return "Built-in model key: ${ep.displayName} (${ep.model})"
+        val all = normalEndpoints()
+        if (all.isEmpty()) return "Built-in model key: missing in this build"
+        val names = all.joinToString(" then ") { "${it.displayName} (${it.model})" }
+        return "Built-in model key: $names"
     }
 }
 

@@ -1,5 +1,6 @@
 package com.corbin.pocketagent
 
+import android.util.Log
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
 import okhttp3.MediaType.Companion.toMediaType
@@ -17,6 +18,7 @@ class ModelException(message: String) : Exception(message)
  * Calls the model endpoints:
  * - Gemini generateContent
  * - any OpenAI-compatible /chat/completions endpoint (built-in NVIDIA, or Corbin's custom endpoint)
+ * Logs provider, model, HTTP status and round-trip time (never the key).
  */
 class ModelClient {
     private val http = OkHttpClient.Builder()
@@ -31,6 +33,16 @@ class ModelClient {
                 "gemini" -> callGemini(endpoint, system, messages)
                 else -> callOpenAiCompatible(endpoint, system, messages)
             }
+        }
+    }
+
+    private fun logCall(endpoint: Endpoint, http: Int, ms: Long, shape: String, note: String = "") {
+        val line = "provider=${endpoint.provider} model=${endpoint.model} http=$http ms=$ms request=$shape" +
+            if (note.isNotBlank()) " note=$note" else ""
+        try {
+            Log.i(TAG, line)
+        } catch (e: Exception) {
+            // Unit tests run without Android logging.
         }
     }
 
@@ -95,16 +107,21 @@ class ModelClient {
             .header("x-goog-api-key", endpoint.key)
             .post(body.toString().toRequestBody(JSON))
             .build()
+        val shape = "POST /v1beta/models/${endpoint.model}:generateContent body{system_instruction,contents(${messages.size}),generationConfig}"
 
-        val text = try {
+        val started = System.currentTimeMillis()
+        val text: String
+        try {
             http.newCall(request).execute().use { resp ->
                 val raw = resp.body?.string().orEmpty()
+                logCall(endpoint, resp.code, System.currentTimeMillis() - started, shape, if (resp.isSuccessful) "" else extractError(raw).take(160))
                 if (!resp.isSuccessful) {
                     throw ModelException("Gemini error ${resp.code}: ${extractError(raw).take(300)}")
                 }
-                raw
+                text = raw
             }
         } catch (e: IOException) {
+            logCall(endpoint, 0, System.currentTimeMillis() - started, shape, e.message ?: "network error")
             throw ModelException("Network error talking to Gemini: ${e.message}")
         }
 
@@ -155,16 +172,21 @@ class ModelClient {
             .header("Authorization", "Bearer ${endpoint.key}")
             .post(body.toString().toRequestBody(JSON))
             .build()
+        val shape = "POST /v1/chat/completions body{model,messages(${messages.size},system+user/assistant),temperature,max_tokens,stream=false}"
 
-        val text = try {
+        val started = System.currentTimeMillis()
+        val text: String
+        try {
             http.newCall(request).execute().use { resp ->
                 val raw = resp.body?.string().orEmpty()
+                logCall(endpoint, resp.code, System.currentTimeMillis() - started, shape, if (resp.isSuccessful) "" else extractError(raw).take(160))
                 if (!resp.isSuccessful) {
                     throw ModelException("$name error ${resp.code}: ${extractError(raw).take(300)}")
                 }
-                raw
+                text = raw
             }
         } catch (e: IOException) {
+            logCall(endpoint, 0, System.currentTimeMillis() - started, shape, e.message ?: "network error")
             throw ModelException("Network error talking to $name: ${e.message}")
         }
 
@@ -196,6 +218,7 @@ class ModelClient {
     }
 
     companion object {
+        private const val TAG = "FixerModel"
         private val JSON = "application/json; charset=utf-8".toMediaType()
     }
 }

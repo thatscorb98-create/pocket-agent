@@ -10,6 +10,7 @@ import android.net.Uri
 import android.os.Build
 import android.os.Bundle
 import android.provider.OpenableColumns
+import android.util.Log
 import android.util.Base64
 import android.view.View
 import android.view.inputmethod.EditorInfo
@@ -266,6 +267,7 @@ class MainActivity : AppCompatActivity() {
         AskBridge.show = null
         AttachBridge.pick = null
         if (store.isIncognito()) {
+            BrowserBridge.closeBrowser()
             AskBridge.registry.cancelAll()
             fileStore.wipeTemp()
         }
@@ -311,6 +313,7 @@ class MainActivity : AppCompatActivity() {
     }
 
     private fun wipeIncognitoSession() {
+        BrowserBridge.closeBrowser()
         AskBridge.registry.cancelAll()
         fileStore.wipeTemp()
         pendingAttachment = null
@@ -532,9 +535,9 @@ class MainActivity : AppCompatActivity() {
         val text = input.text.toString().trim()
         if (text.isEmpty() || busy) return
 
-        val endpoint: Endpoint? =
-            if (store.mode == Mode.ABLITERATED) CustomEndpointStore.endpoint(this) else BuiltInKeys.normalEndpoint()
-        if (endpoint == null) {
+        val endpoints: List<Endpoint> =
+            if (store.mode == Mode.ABLITERATED) listOfNotNull(CustomEndpointStore.endpoint(this)) else BuiltInKeys.normalEndpoints()
+        if (endpoints.isEmpty()) {
             val msg = if (store.mode == Mode.ABLITERATED) {
                 "Abliterated mode needs a custom endpoint (base URL, key, model id). Open Settings to set it."
             } else {
@@ -571,12 +574,13 @@ class MainActivity : AppCompatActivity() {
             try {
                 val agent = Agent(client)
                 val finalText = agent.run(
-                    endpoint = endpoint,
-                    maxSteps = 8,
+                    endpoints = endpoints,
+                    maxSteps = 12,
                     history = historySnapshot,
                     tools = tools,
                     system = system,
                     onStepStart = { label ->
+                        safeLog("CALL: $label")
                         if (isNormal) memory.touchTask(taskId, TaskStatus.WORKING, label)
                         if (store.mode == activeMode) {
                             store.items().add(UiItem.Step(label, StepState.RUNNING))
@@ -584,7 +588,8 @@ class MainActivity : AppCompatActivity() {
                             notifyAndScroll()
                         }
                     },
-                    onStepEnd = { label, _ ->
+                    onStepEnd = { label, ok ->
+                        safeLog("END ok=$ok: $label")
                         if (isNormal) memory.touchTask(taskId, TaskStatus.WORKING, label)
                         if (store.mode == activeMode && currentStepIndex >= 0 && currentStepIndex < store.items().size) {
                             store.items()[currentStepIndex] =
@@ -615,10 +620,19 @@ class MainActivity : AppCompatActivity() {
             } finally {
                 busy = false
                 currentStepIndex = -1
+                // A finished job returns to the chat; the next open_url opens the browser again.
+                BrowserBridge.closeBrowser()
                 refreshSendState()
                 notifyAndScroll()
                 refreshOpenTasks()
             }
+        }
+    }
+
+    private fun safeLog(msg: String) {
+        try {
+            Log.i("FixerTool", msg)
+        } catch (e: Exception) {
         }
     }
 

@@ -9,22 +9,40 @@ import android.webkit.CookieManager
 import android.webkit.WebResourceError
 import android.webkit.WebResourceRequest
 import android.webkit.WebSettings
+import android.webkit.WebStorage
 import android.webkit.WebView
 import android.webkit.WebViewClient
 import android.widget.Button
 import android.widget.TextView
 import androidx.activity.OnBackPressedCallback
 import androidx.appcompat.app.AppCompatActivity
+import androidx.lifecycle.lifecycleScope
+import kotlinx.coroutines.CancellationException
+import kotlinx.coroutines.delay
+import kotlinx.coroutines.launch
+import kotlinx.coroutines.suspendCancellableCoroutine
+import kotlinx.coroutines.withTimeoutOrNull
+import org.json.JSONObject
 import org.json.JSONTokener
+import kotlin.coroutines.resume
+import kotlin.math.max
+import kotlin.math.min
 
-/** In-app browser the agent controls. Loads a URL, then reports title + visible text back to the agent. */
-class BrowserActivity : AppCompatActivity() {
+/**
+ * The in-app browser with web hands. BrowserActivity is the one WebView the agent drives
+ * (open_url, read_page, click, type_into, scroll, wait_for, go_back, describe_screen).
+ * Cookies live in the app's own WebView store so a sign-in can persist in Normal mode;
+ * in Abliterated (incognito) mode cookies, storage and cache are wiped when the session ends.
+ */
+class BrowserActivity : AppCompatActivity(), WebHost {
     private lateinit var webView: WebView
     private lateinit var urlText: TextView
     private val handler = Handler(Looper.getMainLooper())
-    private var targetUrl = ""
-    private var delivered = false
     private var incognito = false
+    private var pageFinished = 0
+    private var navStarted = 0
+    private var lastError: String? = null
+    private var currentUrl = ""
 
     @SuppressLint("SetJavaScriptEnabled")
     override fun onCreate(savedInstanceState: Bundle?) {
@@ -47,9 +65,10 @@ class BrowserActivity : AppCompatActivity() {
         urlText.setTextColor(p.textSecondary)
         findViewById<Button>(R.id.doneButton).setOnClickListener { finish() }
 
-        val raw = intent.getStringExtra("url")?.trim().orEmpty()
-        targetUrl = if (raw.startsWith("http://") || raw.startsWith("https://")) raw else "https://$raw"
-        urlText.text = targetUrl
+        val initial = intent.getStringExtra("url")?.trim().orEmpty()
+        val startUrl = if (initial.startsWith("http://") || initial.startsWith("https://")) initial else "https://$initial"
+        urlText.text = startUrl
+        currentUrl = startUrl
 
         webView.setBackgroundColor(p.background)
         webView.settings.javaScriptEnabled = true
@@ -68,25 +87,22 @@ class BrowserActivity : AppCompatActivity() {
         webView.settings.useWideViewPort = true
 
         webView.webViewClient = object : WebViewClient() {
+            override fun onPageStarted(view: WebView, url: String, favicon: android.graphics.Bitmap?) {
+                navStarted++
+                lastError = null
+                currentUrl = url
+                urlText.text = url
+            }
+
             override fun onPageFinished(view: WebView, url: String) {
-                if (delivered) return
-                view.evaluateJavascript(COLLECT_JS) { rawResult ->
-                    if (delivered) return@evaluateJavascript
-                    val decoded = try {
-                        JSONTokener(rawResult).nextValue() as? String ?: ""
-                    } catch (e: Exception) {
-                        ""
-                    }
-                    val parts = decoded.split("@@@POCKET@@@", limit = 2)
-                    val title = parts.getOrNull(0)?.trim().orEmpty().ifBlank { url }
-                    val text = parts.getOrNull(1)?.trim().orEmpty()
-                    deliver(url, title, text, null)
-                }
+                pageFinished++
+                currentUrl = url
+                urlText.text = url
             }
 
             override fun onReceivedError(view: WebView, request: WebResourceRequest, error: WebResourceError) {
                 if (request.isForMainFrame) {
-                    deliver(targetUrl, "", "", "Page failed to load: ${error.description}")
+                    lastError = "Page failed to load: ${error.description}"
                 }
             }
         }
@@ -97,37 +113,407 @@ class BrowserActivity : AppCompatActivity() {
             }
         })
 
-        handler.postDelayed({
-            deliver(targetUrl, "", "", "Timed out after 25 seconds waiting for the page to load.")
-        }, 25_000)
-
-        webView.loadUrl(targetUrl)
+        BrowserBridge.host = this
+        lifecycleScope.launch {
+            val info = load(startUrl)
+            BrowserBridge.deliverInitial(info)
+        }
     }
 
-    private fun deliver(url: String, title: String, text: String, error: String?) {
-        if (delivered) return
-        delivered = true
-        BrowserBridge.deliver(PageInfo(url, title, text, error))
+    override fun onPause() {
+        super.onPause()
+        if (!incognito) {
+            try {
+                CookieManager.getInstance().flush()
+            } catch (e: Exception) {
+            }
+        }
+    }
+
+    override fun onStop() {
+        super.onStop()
+        if (incognito) wipeIncognitoBrowser()
     }
 
     override fun onDestroy() {
         handler.removeCallbacksAndMessages(null)
-        if (incognito) {
-            webView.clearCache(true)
-            webView.clearHistory()
-            webView.clearFormData()
-            CookieManager.getInstance().setAcceptCookie(true)
+        BrowserBridge.hostGone(this)
+        if (incognito) wipeIncognitoBrowser()
+        try {
+            webView.destroy()
+        } catch (e: Exception) {
         }
-        if (!delivered) {
-            delivered = true
-            BrowserBridge.deliver(PageInfo(targetUrl, "", "", "The browser was closed before the page finished loading."))
-        }
-        webView.destroy()
         super.onDestroy()
     }
 
-    companion object {
-        private const val COLLECT_JS =
-            "(function(){var t=document.title||'';var b=document.body?document.body.innerText:'';return t+'@@@POCKET@@@'+b;})()"
+    /** Clears everything the incognito web session kept in the WebView. */
+    private fun wipeIncognitoBrowser() {
+        try {
+            webView.clearCache(true)
+            webView.clearHistory()
+            webView.clearFormData()
+            val cm = CookieManager.getInstance()
+            cm.removeAllCookies(null)
+            cm.removeSessionCookies(null)
+            cm.flush()
+            WebStorage.getInstance().deleteAllData()
+        } catch (e: Exception) {
+        }
     }
+
+    override fun closeBrowser() {
+        if (!isFinishing) finish()
+    }
+
+    // ---------- WebHost: every method runs on the main thread and has its own timeout ----------
+
+    override suspend fun load(url: String): PageInfo {
+        val startFinished = pageFinished
+        val startNav = navStarted
+        lastError = null
+        urlText.text = url
+        webView.loadUrl(url)
+        val ok = awaitLoad(startFinished, startNav, 20_000)
+        if (!ok) {
+            val err = lastError ?: "Timed out after 20 seconds waiting for the page to load."
+            return PageInfo(currentUrl.ifBlank { url }, "", "", err)
+        }
+        return collectBrief()
+    }
+
+    private suspend fun collectBrief(): PageInfo {
+        val raw = eval(WebJs.BRIEF_JS) ?: return PageInfo(currentUrl, "", "", "The page did not answer in time.")
+        val parts = raw.split("@@@FIXER@@@", limit = 3)
+        val title = parts.getOrNull(0)?.trim().orEmpty().ifBlank { currentUrl }
+        val url = parts.getOrNull(1)?.trim().orEmpty().ifBlank { currentUrl }
+        val text = parts.getOrNull(2)?.trim().orEmpty()
+        currentUrl = url
+        urlText.text = url
+        return PageInfo(url, title, compact(text, 1200), null)
+    }
+
+    override suspend fun readPage(): String {
+        val raw = eval(WebJs.READ_JS)
+            ?: return "Error: the page did not answer in time."
+        return try {
+            val o = JSONObject(raw)
+            val sb = StringBuilder()
+            sb.append("URL: ").append(o.optString("url")).append("\n")
+            sb.append("Title: ").append(o.optString("title")).append("\n")
+            val text = o.optString("text").trim()
+            sb.append("Text:\n")
+            sb.append(if (text.length > 3200) text.take(3200) + "\n...[cut]" else text).append("\n")
+            val links = o.optJSONArray("links")
+            if (links != null && links.length() > 0) {
+                sb.append("Links:\n")
+                for (i in 0 until min(links.length(), 25)) sb.append("- ").append(links.optString(i)).append("\n")
+            }
+            val fields = o.optJSONArray("fields")
+            if (fields != null && fields.length() > 0) {
+                sb.append("Form fields:\n")
+                for (i in 0 until min(fields.length(), 25)) sb.append("- ").append(fields.optString(i)).append("\n")
+            }
+            val buttons = o.optJSONArray("buttons")
+            if (buttons != null && buttons.length() > 0) {
+                sb.append("Buttons:\n")
+                for (i in 0 until min(buttons.length(), 15)) sb.append("- ").append(buttons.optString(i)).append("\n")
+            }
+            compact(sb.toString(), 5000).trim()
+        } catch (e: Exception) {
+            "Error: could not read the page (${e.message ?: "bad page data"})."
+        }
+    }
+
+    override suspend fun describe(): String {
+        return "Current screen:\n" + readPage()
+    }
+
+    override suspend fun click(target: String): String {
+        val raw = eval("(function(){" + WebJs.FIND_HELPERS + "var target=" + JSONObject.quote(target) + ";" + WebJs.CLICK_BODY + "})()")
+            ?: return "Error: the page did not answer in time."
+        val o = try {
+            JSONObject(raw)
+        } catch (e: Exception) {
+            return "Error: could not click \"$target\"."
+        }
+        if (!o.optBoolean("ok", false)) {
+            val avail = o.optString("available", "")
+            return "Error: no link or button matches \"$target\"." + if (avail.isNotBlank()) " Available: $avail" else ""
+        }
+        val desc = o.optString("desc", target)
+        val startFinished = pageFinished
+        val startNav = navStarted
+        val navigated = awaitMaybeLoad(startFinished, startNav, 8_000)
+        return if (navigated) {
+            val info = collectBrief()
+            "Clicked \"$desc\". Page loaded: ${info.url} (${info.title}).\n${compact(info.text, 700)}"
+        } else {
+            val check = eval("(function(){return (document.location.href||'')+'@@@FIXER@@@'+(document.title||'');})()")
+            val cur = check?.split("@@@FIXER@@@")?.firstOrNull() ?: currentUrl
+            "Clicked \"$desc\". Page is still $cur."
+        }
+    }
+
+    override suspend fun typeInto(field: String, text: String): String {
+        val raw = eval(
+            "(function(){" + WebJs.FIND_HELPERS + "var field=" + JSONObject.quote(field) + ";" +
+                "var value=" + JSONObject.quote(text) + ";" + WebJs.TYPE_BODY + "})()"
+        ) ?: return "Error: the page did not answer in time."
+        val o = try {
+            JSONObject(raw)
+        } catch (e: Exception) {
+            return "Error: could not type into \"$field\"."
+        }
+        if (!o.optBoolean("ok", false)) {
+            val avail = o.optString("available", "")
+            return "Error: no input or textarea matches \"$field\"." + if (avail.isNotBlank()) " Fields on the page: $avail" else ""
+        }
+        return "Typed into ${o.optString("desc", field)}."
+    }
+
+    override suspend fun scroll(direction: String): String {
+        val dir = direction.trim().lowercase().ifBlank { "down" }
+        val raw = eval(scrollScript(dir))
+            ?: return "Error: the page did not answer in time."
+        val o = try {
+            JSONObject(raw)
+        } catch (e: Exception) {
+            return "Error: could not scroll the page."
+        }
+        return "Scrolled $dir. Page position ${o.optInt("y")} of ${max(0, o.optInt("h") - o.optInt("vh"))} px."
+    }
+
+    override suspend fun waitFor(ms: Long?, text: String?): String {
+        if (text != null) {
+            val deadline = System.currentTimeMillis() + 10_000
+            val script = "(function(){var b=document.body?document.body.innerText:'';return b.indexOf(" + JSONObject.quote(text) + ")>=0;})()"
+            while (System.currentTimeMillis() < deadline) {
+                val hit = eval(script, 4000)?.trim() == "true"
+                if (hit) return "Found text \"$text\" on the page."
+                delay(400)
+            }
+            return "Error: text \"$text\" did not appear within 10 seconds."
+        }
+        val wait = (ms ?: 1000L).coerceIn(0L, 10_000L)
+        delay(wait)
+        val info = collectBrief()
+        return "Waited $wait ms. Page: ${info.url} (${info.title})."
+    }
+
+    override suspend fun goBack(): String {
+        if (!webView.canGoBack()) return "Error: there is no earlier page in the browser history."
+        val startFinished = pageFinished
+        val startNav = navStarted
+        webView.goBack()
+        val navigated = awaitMaybeLoad(startFinished, startNav, 10_000)
+        if (!navigated) delay(600)
+        val info = collectBrief()
+        return "Went back. Page: ${info.url} (${info.title})."
+    }
+
+    // ---------- page load waiting ----------
+
+    /** Waits for the page load that was started to finish. Returns false on error or timeout. */
+    private suspend fun awaitLoad(startFinished: Int, startNav: Int, timeoutMs: Long): Boolean {
+        val deadline = System.currentTimeMillis() + timeoutMs
+        var sawNav = navStarted > startNav
+        while (System.currentTimeMillis() < deadline) {
+            if (lastError != null) return false
+            if (pageFinished > startFinished) {
+                val seen = pageFinished
+                delay(450)
+                if (pageFinished == seen) return true
+            } else {
+                if (navStarted > startNav) sawNav = true
+                delay(120)
+            }
+        }
+        return false
+    }
+
+    /**
+     * After a click or go_back: returns true if a new page load happened and finished.
+     * If no navigation starts within 1.2 seconds, returns false quickly (plain button click).
+     */
+    private suspend fun awaitMaybeLoad(startFinished: Int, startNav: Int, timeoutMs: Long): Boolean {
+        val start = System.currentTimeMillis()
+        val deadline = start + timeoutMs
+        var loading = false
+        while (System.currentTimeMillis() < deadline) {
+            if (navStarted > startNav) loading = true
+            if (pageFinished > startFinished) {
+                val seen = pageFinished
+                delay(450)
+                if (pageFinished == seen) return true
+            } else {
+                if (!loading && System.currentTimeMillis() - start > 1200) return false
+                delay(120)
+            }
+        }
+        return pageFinished > startFinished
+    }
+
+    // ---------- JS bridge ----------
+
+    private suspend fun eval(script: String, timeoutMs: Long = 8000): String? {
+        return withTimeoutOrNull(timeoutMs) {
+            suspendCancellableCoroutine<String?> { cont ->
+                try {
+                    webView.evaluateJavascript(script) { raw ->
+                        val value = try {
+                            if (raw == null) "" else {
+                                val parsed = JSONTokener(raw).nextValue()
+                                when (parsed) {
+                                    is String -> parsed
+                                    null -> ""
+                                    else -> raw
+                                }
+                            }
+                        } catch (e: Exception) {
+                            raw ?: ""
+                        }
+                        if (cont.isActive) cont.resume(value)
+                    }
+                } catch (e: Exception) {
+                    if (cont.isActive) cont.resume(null)
+                }
+            }
+        }
+    }
+
+    private fun compact(s: String, max: Int): String {
+        val cleaned = s.replace(Regex("[ \\t]+\\n"), "\n").replace(Regex("\\n{3,}"), "\n\n").trim()
+        return if (cleaned.length > max) cleaned.take(max) + "\n...[cut]" else cleaned
+    }
+}
+
+/** JavaScript the browser runs for the web tools. Plain ES5, self-contained. */
+private object WebJs {
+    const val FIND_HELPERS = """
+function vis(e){ if(!e) return false; var r=e.getBoundingClientRect(); var s=window.getComputedStyle(e); return r.width>0 && r.height>0 && s.visibility!=='hidden' && s.display!=='none'; }
+function clean(s){ return (s||'').replace(/\s+/g,' ').trim(); }
+function labelOf(f){
+  var lab=''; var id=f.id||'';
+  if(id){ try{ var l=document.querySelector('label[for="'+id.replace(/"/g,'\\"')+'"]'); if(l) lab=clean(l.innerText); }catch(e){} }
+  if(!lab && f.closest){ try{ var p=f.closest('label'); if(p) lab=clean(p.innerText); }catch(e){} }
+  if(!lab) lab=clean(f.getAttribute('aria-label')||'');
+  if(!lab) lab=clean(f.getAttribute('placeholder')||'');
+  return lab;
+}
+function fieldDesc(f){
+  var parts=[]; var lab=labelOf(f); var nm=f.getAttribute('name')||''; var id=f.id||''; var ty=(f.getAttribute('type')||f.tagName.toLowerCase()).toLowerCase();
+  if(lab) parts.push('label="'+lab.slice(0,50)+'"');
+  if(nm) parts.push('name="'+nm+'"');
+  if(id) parts.push('id="'+id+'"');
+  parts.push('type='+ty);
+  if(f.value) parts.push('value="'+String(f.value).slice(0,40)+'"');
+  return parts.join(' ');
+}
+"""
+
+    const val BRIEF_JS = "(function(){var t=document.title||'';var u=location.href||'';var b=document.body?document.body.innerText:'';return t+'@@@FIXER@@@'+u+'@@@FIXER@@@'+b;})()"
+
+    val READ_JS = "(function(){\n" + FIND_HELPERS + """
+var text=(document.body?document.body.innerText:'').trim();
+var links=[]; var as=document.querySelectorAll('a[href]');
+for(var i=0;i<as.length && links.length<30;i++){ var a=as[i]; if(!vis(a)) continue; var t=clean(a.innerText||a.getAttribute('aria-label')||a.title||''); var h=a.href||''; if(!h||h.indexOf('javascript:')===0) continue; links.push((t?t.slice(0,60):h.slice(0,50))+' -> '+h.slice(0,120)); }
+var fields=[]; var fs=document.querySelectorAll('input,textarea,select');
+for(var j=0;j<fs.length && fields.length<30;j++){ var f=fs[j]; var ty=(f.getAttribute('type')||f.tagName.toLowerCase()).toLowerCase(); if(ty==='hidden'||ty==='submit'||ty==='button'||ty==='image') continue; if(!vis(f)) continue; fields.push(fieldDesc(f)); }
+var btns=[]; var bs=document.querySelectorAll('button,input[type=submit],input[type=button],[role=button]');
+for(var k=0;k<bs.length && btns.length<20;k++){ var b=bs[k]; if(!vis(b)) continue; var bt=clean(b.innerText||b.value||b.getAttribute('aria-label')||''); if(!bt) continue; var id=b.id?' (id='+b.id+')':''; var nm=b.getAttribute('name')?' (name='+b.getAttribute('name')+')':''; btns.push(bt.slice(0,50)+id+nm); }
+return JSON.stringify({url:location.href||'',title:document.title||'',text:text,links:links,fields:fields,buttons:btns});
+})()
+""".trimIndent()
+
+    val CLICK_BODY = """
+var cands=[];
+function add(e,kind){ if(e) cands.push({e:e,kind:kind}); }
+var sel='a,button,input[type=submit],input[type=button],input[type=image],[role=button],summary';
+var els=document.querySelectorAll(sel);
+for(var i=0;i<els.length;i++){ if(vis(els[i])) add(els[i],'click'); }
+function info(e){
+  var t=clean(e.innerText||e.value||e.getAttribute('aria-label')||e.title||'');
+  if(!t) t=clean(e.getAttribute('name')||e.id||e.tagName.toLowerCase());
+  return t.slice(0,60);
+}
+var low=clean(target).toLowerCase();
+var pick=null;
+for(var pass=0; pass<4 && !pick; pass++){
+  for(var j=0;j<cands.length;j++){
+    var e=cands[j].e; var t=info(e).toLowerCase(); var id=(e.id||'').toLowerCase(); var nm=(e.getAttribute('name')||'').toLowerCase();
+    if(pass===0 && t===low){ pick=e; break; }
+    if(pass===1 && id===low){ pick=e; break; }
+    if(pass===2 && nm===low){ pick=e; break; }
+    if(pass===3 && target.length>1 && (t.indexOf(low)>=0 || id.indexOf(low)>=0 || nm.indexOf(low)>=0)){ pick=e; break; }
+  }
+}
+if(!pick){
+  var av=[]; for(var j=0;j<cands.length && av.length<10;j++){ av.push(info(cands[j].e)); }
+  return JSON.stringify({ok:false,available:av.join(' | ')});
+}
+var desc=info(pick);
+try{ pick.scrollIntoView({block:'center'}); }catch(err){}
+try{ pick.focus(); }catch(err){}
+try{ pick.click(); }catch(err){ return JSON.stringify({ok:false,available:'click failed: '+err}); }
+return JSON.stringify({ok:true,desc:desc});
+""".trimIndent()
+
+    val TYPE_BODY = """
+var all=document.querySelectorAll('input,textarea');
+var cands=[];
+for(var i=0;i<all.length;i++){
+  var f=all[i]; var ty=(f.getAttribute('type')||f.tagName.toLowerCase()).toLowerCase();
+  if(ty==='hidden'||ty==='submit'||ty==='button'||ty==='image'||ty==='checkbox'||ty==='radio'||ty==='file') continue;
+  if(f.disabled||f.readOnly) continue;
+  if(!vis(f)) continue;
+  cands.push(f);
+}
+var low=clean(field).toLowerCase();
+var pick=null;
+for(var pass=0; pass<4 && !pick; pass++){
+  for(var j=0;j<cands.length;j++){
+    var f=cands[j]; var lab=labelOf(f).toLowerCase(); var nm=(f.getAttribute('name')||'').toLowerCase(); var id=(f.id||'').toLowerCase(); var ph=(f.getAttribute('placeholder')||'').toLowerCase();
+    if(pass===0 && (lab===low || nm===low || id===low)){ pick=f; break; }
+    if(pass===1 && ph===low){ pick=f; break; }
+    if(pass===2 && field.length>1 && (lab.indexOf(low)>=0 || nm.indexOf(low)>=0 || id.indexOf(low)>=0 || ph.indexOf(low)>=0)){ pick=f; break; }
+    if(pass===3 && low.indexOf(lab)>=0 && lab.length>2){ pick=f; break; }
+  }
+}
+if(!pick){
+  var av=[]; for(var j=0;j<cands.length && av.length<10;j++){ av.push(fieldDesc(cands[j])); }
+  return JSON.stringify({ok:false,available:av.join(' | ')});
+}
+var desc=fieldDesc(pick);
+try{ pick.scrollIntoView({block:'center'}); }catch(err){}
+try{ pick.focus(); }catch(err){}
+try{
+  var isArea = pick.tagName.toLowerCase()==='textarea';
+  var proto = isArea ? HTMLTextAreaElement.prototype : HTMLInputElement.prototype;
+  var d = Object.getOwnPropertyDescriptor(proto,'value');
+  if(d && d.set) d.set.call(pick, value); else pick.value=value;
+  pick.dispatchEvent(new Event('input',{bubbles:true}));
+  pick.dispatchEvent(new Event('change',{bubbles:true}));
+  pick.blur();
+}catch(err){ return JSON.stringify({ok:false,available:'typing failed: '+err}); }
+return JSON.stringify({ok:true,desc:desc});
+""".trimIndent()
+
+    val SCROLL_BODY = """
+var dir=D;
+var vh=window.innerHeight||600;
+if(dir==='up') window.scrollBy(0,-Math.round(vh*0.8));
+else if(dir==='top') window.scrollTo(0,0);
+else if(dir==='bottom') window.scrollTo(0,document.body.scrollHeight||0);
+else window.scrollBy(0,Math.round(vh*0.8));
+var h=Math.max(document.body?document.body.scrollHeight:0, document.documentElement?document.documentElement.scrollHeight:0);
+return JSON.stringify({y:Math.round(window.scrollY||0),h:h,vh:vh});
+"""
+}
+
+private fun scrollScript(direction: String): String {
+    val dir = when (direction.trim().lowercase()) {
+        "up", "top", "bottom" -> direction.trim().lowercase()
+        else -> "down"
+    }
+    return "(function(){" + WebJs.SCROLL_BODY.replace("var dir=D;", "var dir=" + JSONObject.quote(dir) + ";") + "})()"
 }

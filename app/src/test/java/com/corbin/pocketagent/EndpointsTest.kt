@@ -3,6 +3,7 @@ package com.corbin.pocketagent
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertNotNull
 import org.junit.Assert.assertNull
+import org.junit.Assert.assertTrue
 import org.junit.Test
 
 class EndpointsTest {
@@ -11,7 +12,7 @@ class EndpointsTest {
         val ep = Endpoints.normal("gem-key", "nv-key")
         assertNotNull(ep)
         assertEquals("gemini", ep!!.provider)
-        assertEquals("gemini-2.5-flash", ep.model)
+        assertEquals("gemini-3.5-flash-lite", ep.model)
         assertEquals("https://generativelanguage.googleapis.com/v1beta", ep.baseUrl)
     }
 
@@ -45,11 +46,22 @@ class EndpointsTest {
     }
 
     @Test
+    fun normalAllTriesGeminiThenNvidia() {
+        val all = Endpoints.normalAll("gem-key", "nv-key")
+        assertEquals(2, all.size)
+        assertEquals("gemini", all[0].provider)
+        assertEquals("nvidia", all[1].provider)
+        assertEquals(1, Endpoints.normalAll("", "nv-key").size)
+        assertEquals(1, Endpoints.normalAll("gem-key", "").size)
+        assertTrue(Endpoints.normalAll("", "").isEmpty())
+    }
+
+    @Test
     fun urlsAreBuiltWithoutDoubleSlashes() {
         assertEquals("https://host/v1/chat/completions", Endpoints.chatCompletionsUrl("https://host/v1/"))
         assertEquals("https://host/v1/chat/completions", Endpoints.chatCompletionsUrl("https://host/v1"))
         assertEquals(
-            "https://generativelanguage.googleapis.com/v1beta/models/gemini-2.5-flash:generateContent",
+            "https://generativelanguage.googleapis.com/v1beta/models/gemini-3.5-flash-lite:generateContent",
             Endpoints.geminiUrl(Endpoints.GEMINI_BASE, Endpoints.GEMINI_MODEL)
         )
     }

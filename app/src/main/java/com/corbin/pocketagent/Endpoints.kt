@@ -12,7 +12,9 @@ data class Endpoint(
 object Endpoints {
     const val GEMINI_BASE = "https://generativelanguage.googleapis.com/v1beta"
     const val NVIDIA_BASE = "https://integrate.api.nvidia.com/v1"
-    const val GEMINI_MODEL = "gemini-2.5-flash"
+    // gemini-2.5-flash started returning HTTP 404 on 2026-12-24 ("no longer available to new users");
+    // the API reply pointed to gemini-3.5-flash-lite.
+    const val GEMINI_MODEL = "gemini-3.5-flash-lite"
     const val NVIDIA_MODEL = "meta/llama-3.3-70b-instruct"
 
     fun gemini(key: String, model: String = GEMINI_MODEL): Endpoint? {
@@ -28,8 +30,11 @@ object Endpoints {
     }
 
     /** Built-in model for normal mode: Gemini first, then NVIDIA. Null if this build has no key. */
-    fun normal(geminiKey: String, nvidiaKey: String): Endpoint? =
-        gemini(geminiKey) ?: nvidia(nvidiaKey)
+    fun normal(geminiKey: String, nvidiaKey: String): Endpoint? = normalAll(geminiKey, nvidiaKey).firstOrNull()
+
+    /** All built-in endpoints to try in order: Gemini first, then NVIDIA. */
+    fun normalAll(geminiKey: String, nvidiaKey: String): List<Endpoint> =
+        listOfNotNull(gemini(geminiKey), nvidia(nvidiaKey))
 
     /**
      * Custom OpenAI-compatible endpoint for abliterated mode.

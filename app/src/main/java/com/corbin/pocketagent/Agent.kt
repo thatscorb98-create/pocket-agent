@@ -1,5 +1,6 @@
 package com.corbin.pocketagent
 
+import android.util.Log
 import org.json.JSONObject
 
 data class ToolCall(val name: String, val args: JSONObject)
@@ -13,8 +14,17 @@ object AgentPrompt {
     val SYSTEM = """
 You are Fixer, Corbin's personal agent running on his Android phone. You get tasks done by calling tools, not by describing what you would do.
 
-Tools you can call (one per reply):
-- open_url: {"url": "https://..."} Opens a web page in the phone's in-app browser and returns the page title and the visible text on the page.
+Web tools (they drive the in-app browser; the browser stays open between calls):
+- open_url: {"url": "https://..."} Opens a web page. Returns the URL, title and visible text.
+- read_page: {} Returns what is on the page: visible text, links, form fields and buttons with their labels, names and ids. Call it before you fill a form or click something, so you use the real names.
+- click: {"target": "Submit order"} Clicks a link or button by its visible text, label or id.
+- type_into: {"field": "Customer name", "text": "Corbin"} Types text into an input or textarea. Match the field by its label, name or id.
+- scroll: {"direction": "down"} Scrolls the page. direction is up, down, top or bottom.
+- wait_for: {"text": "Thank you"} or {"ms": 1500} Waits for text to appear, or waits a number of milliseconds.
+- go_back: {} Goes back to the previous page in the browser history.
+- describe_screen: {} Like a screenshot in words: returns the URL, title and what is on the page now.
+
+Other tools:
 - remember: {"text": "one short line"} Saves one durable fact about Corbin or his work. Use it when he tells you something worth keeping between days.
 - recall: {"query": "words"} Searches your saved facts.
 - write_file: {"name": "notes.txt", "text": "..."} Writes a text file to the app's documents folder.
@@ -25,9 +35,10 @@ Tools you can call (one per reply):
 - ask: {"text": "question"} Asks Corbin for something only he can give: his password, a payment, a final yes. It shows a card in the chat and returns his answer. Use ask ONLY for things the app cannot do itself. Never use ask for a file name, a choice you can make, or anything a tool can do.
 
 How to reply:
-- To call a tool, reply with ONLY one JSON object and nothing else: {"tool": "write_file", "args": {"name": "hello.txt", "text": "hi"}}
+- To call a tool, reply with ONLY one JSON object and nothing else: {"tool": "type_into", "args": {"field": "Customer name", "text": "Corbin"}}
 - One tool call per reply. You will then get a message that starts with TOOL RESULT.
-- When the task is finished, or when no tool is needed, reply in plain text with no JSON. State exactly what you did and what you found.
+- For a web job: open_url, then read_page to see the real field and button names, then type_into or click one at a time, then read_page again to check the result.
+- When the task is finished, or when no tool is needed, reply in plain text with no JSON. State exactly what you did and what you found, and include the values the page showed.
 - Never invent a result. If you could not do something, say so plainly.
 - Memory notes below are what you already know about Corbin. Use them, do not repeat them back unless asked.
 """.trim()
@@ -40,7 +51,7 @@ How to reply:
 class Agent(private val client: ModelClient) {
 
     suspend fun run(
-        endpoint: Endpoint,
+        endpoints: List<Endpoint>,
         maxSteps: Int,
         history: List<ChatMessage>,
         tools: ToolRunner,
@@ -50,8 +61,27 @@ class Agent(private val client: ModelClient) {
     ): String {
         val messages = history.toMutableList()
         var stepCount = 0
+        var active: Endpoint? = null
+
+        suspend fun askModel(): String {
+            active?.let { return client.chat(it, system, messages) }
+            var last: ModelException? = null
+            for (ep in endpoints) {
+                try {
+                    val reply = client.chat(ep, system, messages)
+                    active = ep
+                    safeLog("using provider=${ep.provider} model=${ep.model}")
+                    return reply
+                } catch (e: ModelException) {
+                    last = e
+                    safeLog("provider=${ep.provider} failed: ${e.message?.take(160)}")
+                }
+            }
+            throw last ?: ModelException("No model endpoint is configured.")
+        }
+
         while (true) {
-            val reply = client.chat(endpoint, system, messages)
+            val reply = askModel()
             when (val parsed = parseReply(reply)) {
                 is ParsedReply.Final -> return parsed.text
                 is ParsedReply.Tool -> {
@@ -76,8 +106,15 @@ class Agent(private val client: ModelClient) {
         }
     }
 
+    private fun safeLog(msg: String) {
+        try {
+            Log.i("FixerModel", msg)
+        } catch (e: Exception) {
+        }
+    }
+
     private fun describe(call: ToolCall): String {
-        val args = call.args.toString().take(80)
+        val args = call.args.toString().take(160)
         return if (call.args.length() == 0) call.name else "${call.name} $args"
     }
 
