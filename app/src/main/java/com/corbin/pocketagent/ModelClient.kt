@@ -2,15 +2,21 @@ package com.corbin.pocketagent
 
 import android.util.Log
 import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.suspendCancellableCoroutine
 import kotlinx.coroutines.withContext
+import okhttp3.Call
+import okhttp3.Callback
 import okhttp3.MediaType.Companion.toMediaType
 import okhttp3.OkHttpClient
 import okhttp3.Request
 import okhttp3.RequestBody.Companion.toRequestBody
+import okhttp3.Response
 import org.json.JSONArray
 import org.json.JSONObject
 import java.io.IOException
 import java.util.concurrent.TimeUnit
+import kotlin.coroutines.resume
+import kotlin.coroutines.resumeWithException
 
 class ModelException(message: String) : Exception(message)
 
@@ -19,6 +25,7 @@ class ModelException(message: String) : Exception(message)
  * - Gemini generateContent
  * - any OpenAI-compatible /chat/completions endpoint (built-in NVIDIA, or Corbin's custom endpoint)
  * Logs provider, model, HTTP status and round-trip time (never the key).
+ * HTTP calls are cancellable, so a helper's time cap can stop a slow model call.
  */
 class ModelClient {
     private val http = OkHttpClient.Builder()
@@ -34,6 +41,33 @@ class ModelClient {
                 else -> callOpenAiCompatible(endpoint, system, messages)
             }
         }
+    }
+
+    /** Runs one HTTP request off the main thread and cancels the socket when the coroutine is cancelled. */
+    private suspend fun execute(request: Request): Pair<Int, String> = suspendCancellableCoroutine { cont ->
+        val call = http.newCall(request)
+        cont.invokeOnCancellation {
+            try {
+                call.cancel()
+            } catch (e: Exception) {
+            }
+        }
+        call.enqueue(object : Callback {
+            override fun onFailure(call: Call, e: IOException) {
+                if (cont.isActive) cont.resumeWithException(e)
+            }
+
+            override fun onResponse(call: Call, response: Response) {
+                try {
+                    val code = response.code
+                    val body = response.body?.string().orEmpty()
+                    response.close()
+                    if (cont.isActive) cont.resume(code to body)
+                } catch (e: Exception) {
+                    if (cont.isActive) cont.resumeWithException(e)
+                }
+            }
+        })
     }
 
     private fun logCall(endpoint: Endpoint, http: Int, ms: Long, shape: String, note: String = "") {
@@ -83,7 +117,7 @@ class ModelClient {
         return arr
     }
 
-    private fun callGemini(endpoint: Endpoint, system: String, messages: List<ChatMessage>): String {
+    private suspend fun callGemini(endpoint: Endpoint, system: String, messages: List<ChatMessage>): String {
         if (endpoint.key.isBlank()) throw ModelException("Gemini API key is empty.")
         val contents = JSONArray()
         for (m in messages) {
@@ -112,14 +146,12 @@ class ModelClient {
         val started = System.currentTimeMillis()
         val text: String
         try {
-            http.newCall(request).execute().use { resp ->
-                val raw = resp.body?.string().orEmpty()
-                logCall(endpoint, resp.code, System.currentTimeMillis() - started, shape, if (resp.isSuccessful) "" else extractError(raw).take(160))
-                if (!resp.isSuccessful) {
-                    throw ModelException("Gemini error ${resp.code}: ${extractError(raw).take(300)}")
-                }
-                text = raw
+            val (code, raw) = execute(request)
+            logCall(endpoint, code, System.currentTimeMillis() - started, shape, if (code in 200..299) "" else extractError(raw).take(160))
+            if (code !in 200..299) {
+                throw ModelException("Gemini error $code: ${extractError(raw).take(300)}")
             }
+            text = raw
         } catch (e: IOException) {
             logCall(endpoint, 0, System.currentTimeMillis() - started, shape, e.message ?: "network error")
             throw ModelException("Network error talking to Gemini: ${e.message}")
@@ -151,7 +183,7 @@ class ModelClient {
         return answer
     }
 
-    private fun callOpenAiCompatible(endpoint: Endpoint, system: String, messages: List<ChatMessage>): String {
+    private suspend fun callOpenAiCompatible(endpoint: Endpoint, system: String, messages: List<ChatMessage>): String {
         val name = endpoint.displayName
         if (endpoint.key.isBlank()) throw ModelException("$name API key is empty.")
         val msgArray = JSONArray()
@@ -177,14 +209,12 @@ class ModelClient {
         val started = System.currentTimeMillis()
         val text: String
         try {
-            http.newCall(request).execute().use { resp ->
-                val raw = resp.body?.string().orEmpty()
-                logCall(endpoint, resp.code, System.currentTimeMillis() - started, shape, if (resp.isSuccessful) "" else extractError(raw).take(160))
-                if (!resp.isSuccessful) {
-                    throw ModelException("$name error ${resp.code}: ${extractError(raw).take(300)}")
-                }
-                text = raw
+            val (code, raw) = execute(request)
+            logCall(endpoint, code, System.currentTimeMillis() - started, shape, if (code in 200..299) "" else extractError(raw).take(160))
+            if (code !in 200..299) {
+                throw ModelException("$name error $code: ${extractError(raw).take(300)}")
             }
+            text = raw
         } catch (e: IOException) {
             logCall(endpoint, 0, System.currentTimeMillis() - started, shape, e.message ?: "network error")
             throw ModelException("Network error talking to $name: ${e.message}")

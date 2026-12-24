@@ -1,11 +1,15 @@
 package com.corbin.pocketagent
 
 import android.annotation.SuppressLint
+import android.net.Uri
 import android.os.Bundle
 import android.os.Handler
 import android.os.Looper
+import android.util.Log
 import android.view.View
 import android.webkit.CookieManager
+import android.webkit.ValueCallback
+import android.webkit.WebChromeClient
 import android.webkit.WebResourceError
 import android.webkit.WebResourceRequest
 import android.webkit.WebSettings
@@ -16,7 +20,9 @@ import android.widget.Button
 import android.widget.TextView
 import androidx.activity.OnBackPressedCallback
 import androidx.appcompat.app.AppCompatActivity
+import androidx.core.content.FileProvider
 import androidx.lifecycle.lifecycleScope
+import java.io.File
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
@@ -43,6 +49,8 @@ class BrowserActivity : AppCompatActivity(), WebHost {
     private var navStarted = 0
     private var lastError: String? = null
     private var currentUrl = ""
+    private var uploadUri: Uri? = null
+    private var uploadAccepted = false
 
     @SuppressLint("SetJavaScriptEnabled")
     override fun onCreate(savedInstanceState: Bundle?) {
@@ -79,12 +87,31 @@ class BrowserActivity : AppCompatActivity(), WebHost {
             webView.settings.databaseEnabled = false
             webView.settings.saveFormData = false
             CookieManager.getInstance().setAcceptCookie(false)
+            safeLog("incognito browser: cookies refused, storage/cache/form data off")
         } else {
             webView.settings.domStorageEnabled = true
             CookieManager.getInstance().setAcceptCookie(true)
         }
         webView.settings.loadWithOverviewMode = true
         webView.settings.useWideViewPort = true
+
+        webView.webChromeClient = object : WebChromeClient() {
+            override fun onShowFileChooser(
+                view: WebView?,
+                filePathCallback: ValueCallback<Array<Uri>>?,
+                fileChooserParams: FileChooserParams?
+            ): Boolean {
+                val cb = filePathCallback ?: return false
+                val uri = uploadUri
+                if (uri == null) {
+                    cb.onReceiveValue(null)
+                    return true
+                }
+                uploadAccepted = true
+                cb.onReceiveValue(arrayOf(uri))
+                return true
+            }
+        }
 
         webView.webViewClient = object : WebViewClient() {
             override fun onPageStarted(view: WebView, url: String, favicon: android.graphics.Bitmap?) {
@@ -153,10 +180,25 @@ class BrowserActivity : AppCompatActivity(), WebHost {
             webView.clearHistory()
             webView.clearFormData()
             val cm = CookieManager.getInstance()
-            cm.removeAllCookies(null)
+            val before = cm.getCookie("https://httpbin.org")
+            cm.removeAllCookies {
+                try {
+                    val after = CookieManager.getInstance().getCookie("https://httpbin.org")
+                    safeLog("incognito wipe: httpbin cookie after=${after ?: "null"}")
+                } catch (e: Exception) {
+                }
+            }
             cm.removeSessionCookies(null)
             cm.flush()
             WebStorage.getInstance().deleteAllData()
+            safeLog("incognito wipe: cache, history, form data, cookies, WebStorage (httpbin cookie before=${before ?: "null"})")
+        } catch (e: Exception) {
+        }
+    }
+
+    private fun safeLog(msg: String) {
+        try {
+            Log.i("FixerWeb", msg)
         } catch (e: Exception) {
         }
     }
@@ -298,6 +340,46 @@ class BrowserActivity : AppCompatActivity(), WebHost {
         delay(wait)
         val info = collectBrief()
         return "Waited $wait ms. Page: ${info.url} (${info.title})."
+    }
+
+    override suspend fun uploadFile(field: String, file: File): String {
+        if (!file.isFile) return "Error: the file \"${file.name}\" does not exist. Use write_file or list_files first."
+        val bytes = try {
+            file.readBytes()
+        } catch (e: Exception) {
+            return "Error: could not read ${file.name}: ${e.message ?: "unknown error"}"
+        }
+        if (bytes.size > 3 * 1024 * 1024) return "Error: ${file.name} is too big to upload (${bytes.size} bytes). Keep uploads under 3 MB."
+        val b64 = android.util.Base64.encodeToString(bytes, android.util.Base64.NO_WRAP)
+        val mime = when (file.extension.lowercase()) {
+            "txt", "md", "csv", "log", "json" -> "text/plain"
+            "html", "htm" -> "text/html"
+            "pdf" -> "application/pdf"
+            "jpg", "jpeg" -> "image/jpeg"
+            "png" -> "image/png"
+            else -> "application/octet-stream"
+        }
+        val raw = eval(
+            "(function(){" + WebJs.FIND_HELPERS +
+                "var field=" + JSONObject.quote(field) + ";" +
+                "var b64=" + JSONObject.quote(b64) + ";" +
+                "var fname=" + JSONObject.quote(file.name) + ";" +
+                "var mime=" + JSONObject.quote(mime) + ";" +
+                WebJs.UPLOAD_BODY + "})()"
+        ) ?: return "Error: the page did not answer in time."
+        val o = try {
+            JSONObject(raw)
+        } catch (e: Exception) {
+            return "Error: could not set the file input on this page."
+        }
+        if (!o.optBoolean("ok", false)) {
+            val avail = o.optString("available", "")
+            return "Error: could not set the file input." + if (avail.isNotBlank()) " $avail" else ""
+        }
+        val desc = o.optString("desc", "file input")
+        val set = o.optString("set", file.name)
+        safeLog("upload_file: set $set (${bytes.size} bytes) on $desc")
+        return "Set $set (${bytes.size} bytes) on $desc. Now click the submit button to send the form."
     }
 
     override suspend fun goBack(): String {
@@ -496,6 +578,46 @@ try{
   pick.blur();
 }catch(err){ return JSON.stringify({ok:false,available:'typing failed: '+err}); }
 return JSON.stringify({ok:true,desc:desc});
+""".trimIndent()
+
+    val UPLOAD_BODY = """
+var all=document.querySelectorAll('input[type=file]');
+if(all.length===0) return JSON.stringify({ok:false,available:'no file input on the page'});
+var low=clean(field).toLowerCase();
+var pick=null;
+for(var pass=0; pass<2 && !pick; pass++){
+  for(var i=0;i<all.length;i++){
+    var f=all[i]; var lab=labelOf(f).toLowerCase(); var nm=(f.getAttribute('name')||'').toLowerCase(); var id=(f.id||'').toLowerCase();
+    if(pass===0 && low!=='' && (lab===low || nm===low || id===low)){ pick=f; break; }
+    if(pass===1){
+      var hit = (low==='' || lab.indexOf(low)>=0 || nm.indexOf(low)>=0 || id.indexOf(low)>=0);
+      if(hit && (all.length===1 || low!=='' || i===0)){ pick=f; break; }
+    }
+  }
+}
+if(!pick){
+  var av=[];
+  for(var i=0;i<all.length;i++){ av.push(fieldDesc(all[i])); }
+  return JSON.stringify({ok:false,available:'File inputs: '+av.join(' | ')});
+}
+var desc=fieldDesc(pick);
+try{
+  var bin=atob(b64);
+  var len=bin.length;
+  var arr=new Uint8Array(len);
+  for(var i=0;i<len;i++){ arr[i]=bin.charCodeAt(i); }
+  var f=new File([arr], fname, {type:mime});
+  var dt=new DataTransfer();
+  dt.items.add(f);
+  pick.files=dt.files;
+  pick.dispatchEvent(new Event('input',{bubbles:true}));
+  pick.dispatchEvent(new Event('change',{bubbles:true}));
+  var got=(pick.files && pick.files.length) ? pick.files[0].name : '';
+  if(!got) return JSON.stringify({ok:false,available:'the page did not accept the file'});
+  return JSON.stringify({ok:true,desc:desc,set:got});
+}catch(err){
+  return JSON.stringify({ok:false,available:'could not set the file: '+err});
+}
 """.trimIndent()
 
     val SCROLL_BODY = """

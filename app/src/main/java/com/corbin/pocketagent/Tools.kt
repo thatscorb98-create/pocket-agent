@@ -5,6 +5,8 @@ import android.os.Looper
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.CompletableDeferred
 import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.sync.Mutex
+import kotlinx.coroutines.sync.withLock
 import kotlinx.coroutines.withContext
 import kotlinx.coroutines.withTimeoutOrNull
 import java.io.File
@@ -27,6 +29,7 @@ interface WebHost {
     suspend fun waitFor(ms: Long?, text: String?): String
     suspend fun goBack(): String
     suspend fun describe(): String
+    suspend fun uploadFile(field: String, file: File): String
     fun closeBrowser()
 }
 
@@ -40,6 +43,7 @@ interface WebOps {
     suspend fun waitFor(ms: Long?, text: String?): String
     suspend fun goBack(): String
     suspend fun describe(): String
+    suspend fun uploadFile(field: String, file: File): String
 }
 
 /**
@@ -57,10 +61,13 @@ object BrowserBridge {
     private var initialWaiter: CompletableDeferred<PageInfo>? = null
     private val main = Handler(Looper.getMainLooper())
 
-    suspend fun open(url: String): PageInfo {
+    // One WebView, many helpers: run browser commands one at a time so two helpers cannot trip over each other.
+    private val lock = Mutex()
+
+    suspend fun open(url: String): PageInfo = lock.withLock {
         val h = host
         if (h != null) {
-            return try {
+            return@withLock try {
                 withContext(Dispatchers.Main) {
                     withTimeoutOrNull(35_000) { h.load(url) }
                 } ?: PageInfo(url, "", "", "Timed out after 35 seconds waiting for the page to load.")
@@ -71,13 +78,13 @@ object BrowserBridge {
             }
         }
         val launcher = launch
-            ?: return PageInfo(url, "", "", "The in-app browser is not ready. Go back to the chat and try again.")
+            ?: return@withLock PageInfo(url, "", "", "The in-app browser is not ready. Go back to the chat and try again.")
         val deferred = CompletableDeferred<PageInfo>()
         synchronized(this) { initialWaiter = deferred }
         main.post { launcher(url) }
         val result = withTimeoutOrNull(35_000) { deferred.await() }
         synchronized(this) { if (initialWaiter === deferred) initialWaiter = null }
-        return result ?: PageInfo(url, "", "", "Timed out after 35 seconds waiting for the browser to open.")
+        result ?: PageInfo(url, "", "", "Timed out after 35 seconds waiting for the browser to open.")
     }
 
     /** BrowserActivity calls this when its WebView has loaded the first page. */
@@ -96,9 +103,9 @@ object BrowserBridge {
         main.post { h.closeBrowser() }
     }
 
-    private suspend fun command(timeoutMs: Long, block: suspend (WebHost) -> String): String {
-        val h = host ?: return "Error: the browser is not open. Call open_url first."
-        return try {
+    private suspend fun command(timeoutMs: Long, block: suspend (WebHost) -> String): String = lock.withLock {
+        val h = host ?: return@withLock "Error: the browser is not open. Call open_url first."
+        try {
             withContext(Dispatchers.Main) {
                 withTimeoutOrNull(timeoutMs) { block(h) }
             } ?: "Error: the browser did not answer in time."
@@ -116,6 +123,7 @@ object BrowserBridge {
     suspend fun waitFor(ms: Long?, text: String?): String = command(18_000) { it.waitFor(ms, text) }
     suspend fun goBack(): String = command(20_000) { it.goBack() }
     suspend fun describe(): String = command(15_000) { it.describe() }
+    suspend fun uploadFile(field: String, file: File): String = command(20_000) { it.uploadFile(field, file) }
 }
 
 /** The real browser behind the WebOps tools. */
@@ -128,6 +136,7 @@ object BrowserWeb : WebOps {
     override suspend fun waitFor(ms: Long?, text: String?): String = BrowserBridge.waitFor(ms, text)
     override suspend fun goBack(): String = BrowserBridge.goBack()
     override suspend fun describe(): String = BrowserBridge.describe()
+    override suspend fun uploadFile(field: String, file: File): String = BrowserBridge.uploadFile(field, file)
 }
 
 /** Opens the Android share sheet with a file. Implemented in MainActivity. */
@@ -235,7 +244,10 @@ class ToolRunner(
     private val notifier: suspend (String, String) -> String = { t, b -> NotifyBridge.notify(t, b) },
     private val sharer: suspend (File) -> String = { f -> ShareBridge.share(f) },
     private val picker: suspend () -> Attachment? = { AttachBridge.pickFile() },
-    private val web: WebOps = BrowserWeb
+    private val web: WebOps = BrowserWeb,
+    private val team: TeamOps? = null,
+    private val agentName: String = "main",
+    private val depth: Int = 0
 ) {
     suspend fun run(call: ToolCall): ToolResult {
         val a = call.args
@@ -263,6 +275,53 @@ class ToolRunner(
                 }
                 "go_back" -> webResult(web.goBack())
                 "describe_screen" -> webResult(web.describe())
+                "upload_file" -> {
+                    val path = a.optString("path", a.optString("name", "")).trim()
+                    val field = a.optString("field", "").trim()
+                    if (path.isEmpty()) {
+                        ToolResult("Error: upload_file needs a path (file name) from write_file or list_files.", false)
+                    } else {
+                        val clean = files.sanitize(path)
+                        val file = if (clean != null) files.find(clean) else null
+                        if (file == null) ToolResult("Error: no file named $path. Use write_file or list_files first.", false)
+                        else webResult(web.uploadFile(field, file))
+                    }
+                }
+                "spawn_agent" -> {
+                    val name = a.optString("name", "").trim()
+                    val brief = a.optString("brief", "").trim()
+                    if (name.isEmpty() || brief.isEmpty()) {
+                        ToolResult("Error: spawn_agent needs name and brief.", false)
+                    } else if (depth >= AgentTeam.MAX_DEPTH) {
+                        ToolResult("Error: helper depth limit reached (max ${AgentTeam.MAX_DEPTH} levels). A helper at this level cannot spawn more helpers.", false)
+                    } else if (team == null) {
+                        ToolResult("Error: helpers are not available here.", false)
+                    } else {
+                        val r = team.spawn(agentName, depth, name, brief)
+                        ToolResult(r, !r.startsWith("Error"))
+                    }
+                }
+                "send_message" -> {
+                    val to = a.optString("agent", a.optString("to", "")).trim()
+                    val text = a.optString("text", "").trim()
+                    if (to.isEmpty() || text.isEmpty()) {
+                        ToolResult("Error: send_message needs agent and text.", false)
+                    } else if (team == null) {
+                        ToolResult("Error: helpers are not available here.", false)
+                    } else {
+                        val r = team.send(agentName, to, text)
+                        ToolResult(r, !r.startsWith("Error"))
+                    }
+                }
+                "read_inbox" -> {
+                    if (team == null) {
+                        ToolResult("Error: helpers are not available here.", false)
+                    } else {
+                        val wait = if (a.has("wait_ms")) a.optLong("wait_ms", 0L).coerceIn(0L, 15_000L) else 0L
+                        val r = team.readInbox(agentName, wait)
+                        ToolResult(r, !r.startsWith("Error"))
+                    }
+                }
                 "remember" -> {
                     val r = memory.remember(a.optString("text", ""))
                     ToolResult(r, !r.startsWith("Nothing") && !r.startsWith("Not saved"))
@@ -293,7 +352,7 @@ class ToolRunner(
                     }
                 }
                 else -> ToolResult(
-                    "Error: unknown tool '${call.name}'. Available tools: open_url, read_page, click, type_into, scroll, wait_for, go_back, describe_screen, remember, recall, write_file, list_files, share_file, attach_files, notify, ask.",
+                    "Error: unknown tool '${call.name}'. Available tools: open_url, read_page, click, type_into, upload_file, scroll, wait_for, go_back, describe_screen, spawn_agent, send_message, read_inbox, remember, recall, write_file, list_files, share_file, attach_files, notify, ask.",
                     false
                 )
             }

@@ -53,6 +53,11 @@ class WebToolsTest {
             calls.add("describe_screen")
             return "Current screen:\nURL: https://httpbin.org/forms/post\nTitle: httpbin form"
         }
+
+        override suspend fun uploadFile(field: String, file: File): String {
+            calls.add("upload_file:$field:${file.name}")
+            return "Uploaded ${file.name} into file input (type=file)."
+        }
     }
 
     private fun call(name: String, args: String = "{}"): ToolCall = ToolCall(name, JSONObject(args))
@@ -169,5 +174,32 @@ class WebToolsTest {
         assertTrue(r.text.contains("read_page"))
         assertTrue(r.text.contains("type_into"))
         assertTrue(r.text.contains("describe_screen"))
+        assertTrue(r.text.contains("upload_file"))
+        assertTrue(r.text.contains("spawn_agent"))
+        assertTrue(r.text.contains("read_inbox"))
+    }
+
+    @Test
+    fun uploadFileUsesAFileTheAgentWrote() = runBlocking {
+        val web = FakeWeb()
+        val root = Files.createTempDirectory("fixer-upload-test").toFile()
+        val docs = File(root, "docs")
+        val files = FileStore(docs, File(root, "tmp")) { false }
+        files.write("resume.txt", "Corbin's resume")
+        val tools = ToolRunner(MemoryService(InMemoryBackend()), files, web = web)
+        val r = tools.run(call("upload_file", """{"path":"resume.txt","field":"Resume"}"""))
+        assertTrue(r.ok)
+        assertEquals("upload_file:Resume:resume.txt", web.calls[0])
+        assertTrue(r.text.contains("resume.txt"))
+    }
+
+    @Test
+    fun uploadFileMissingFileIsPlainError() = runBlocking {
+        val web = FakeWeb()
+        val r = runner(web).run(call("upload_file", """{"path":"missing.txt"}"""))
+        assertFalse(r.ok)
+        assertTrue(r.text.contains("no file named missing.txt"))
+        assertTrue(web.calls.isEmpty())
+        assertFalse(runner(web).run(call("upload_file")).ok)
     }
 }

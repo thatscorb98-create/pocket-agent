@@ -19,10 +19,16 @@ Web tools (they drive the in-app browser; the browser stays open between calls):
 - read_page: {} Returns what is on the page: visible text, links, form fields and buttons with their labels, names and ids. Call it before you fill a form or click something, so you use the real names.
 - click: {"target": "Submit order"} Clicks a link or button by its visible text, label or id.
 - type_into: {"field": "Customer name", "text": "Corbin"} Types text into an input or textarea. Match the field by its label, name or id.
+- upload_file: {"path": "resume.txt", "field": "Resume"} Sets a file you wrote or listed on a file input in the page, then submits it with click. "field" is optional when the page has one file input.
 - scroll: {"direction": "down"} Scrolls the page. direction is up, down, top or bottom.
 - wait_for: {"text": "Thank you"} or {"ms": 1500} Waits for text to appear, or waits a number of milliseconds.
 - go_back: {} Goes back to the previous page in the browser history.
 - describe_screen: {} Like a screenshot in words: returns the URL, title and what is on the page now.
+
+Helper agents:
+- spawn_agent: {"name": "helper1", "brief": "Open https://... and report the exact page title."} Starts a named helper with its own chat and its own tools. It runs in the background. Returns at once.
+- send_message: {"agent": "main", "text": "..."} Sends a message to another agent's inbox. Use "main" for the main agent, or a helper name.
+- read_inbox: {"wait_ms": 10000} Reads messages sent to you. wait_ms waits up to 15000 ms for a message to arrive. Use it to wait for helper results.
 
 Other tools:
 - remember: {"text": "one short line"} Saves one durable fact about Corbin or his work. Use it when he tells you something worth keeping between days.
@@ -38,6 +44,8 @@ How to reply:
 - To call a tool, reply with ONLY one JSON object and nothing else: {"tool": "type_into", "args": {"field": "Customer name", "text": "Corbin"}}
 - One tool call per reply. You will then get a message that starts with TOOL RESULT.
 - For a web job: open_url, then read_page to see the real field and button names, then type_into or click one at a time, then read_page again to check the result.
+- For a job that needs two or three separate pages at the same time: call spawn_agent once per page with a clear one-page brief (for example "Open https://example.com and report its exact title"), then call read_inbox with {"wait_ms": 15000} to wait for the helpers, then write the final answer yourself. Do not fetch all those pages yourself.
+- A helper can send you a message with send_message. When a helper finishes, its result arrives in your inbox. If a helper fails, you get a plain reason; carry on and finish what you can. The chat shows one short line per helper, not the helper's steps.
 - When the task is finished, or when no tool is needed, reply in plain text with no JSON. State exactly what you did and what you found, and include the values the page showed.
 - Never invent a result. If you could not do something, say so plainly.
 - Memory notes below are what you already know about Corbin. Use them, do not repeat them back unless asked.
@@ -46,6 +54,17 @@ How to reply:
 
     fun withMemory(block: String): String =
         if (block.isBlank()) SYSTEM else SYSTEM + "\n\n" + block.trim()
+
+    /** System prompt for a helper agent. A helper has the same tools, minus spawning past the depth limit. */
+    fun helperPrompt(name: String, brief: String, depth: Int, memoryBlock: String = ""): String {
+        val base = withMemory(memoryBlock)
+        return base + "\n\nYou are helper '$name' at depth $depth, working for the main agent on this brief:\n" + brief.trim() + "\n\n" +
+            "Rules for helpers:\n" +
+            "- Do the brief with your own tools. Do not spawn other helpers unless the brief asks for it; the maximum depth is 2 levels.\n" +
+            "- You can send a message to the main agent with send_message: {\"agent\": \"main\", \"text\": \"...\"}. Check your own inbox with read_inbox.\n" +
+            "- When finished, reply with your final plain-text result. It is delivered to the main agent's inbox automatically.\n" +
+            "- Your transcript is not shown in Corbin's chat. The main agent writes the final answer."
+    }
 }
 
 /** The agent loop: ask the model, run any tool it asks for, feed the result back, repeat until it answers. */

@@ -65,7 +65,7 @@ class MainActivity : AppCompatActivity() {
     private val client = ModelClient()
     private lateinit var memory: MemoryService
     private lateinit var fileStore: FileStore
-    private lateinit var tools: ToolRunner
+    private var activeTeam: AgentTeam? = null
     private var busy = false
     private var currentStepIndex = -1
     private var internalNavigation = false
@@ -135,7 +135,6 @@ class MainActivity : AppCompatActivity() {
         val docsDir = getExternalFilesDir(android.os.Environment.DIRECTORY_DOCUMENTS) ?: File(filesDir, "documents")
         fileStore = FileStore(docsDir, File(cacheDir, "incognito_files")) { store.isIncognito() }
         memory = MemoryService(MemoryDb(this), incognito = { store.isIncognito() })
-        tools = ToolRunner(memory, fileStore)
 
         adapter = ChatAdapter()
         chatList.layoutManager = LinearLayoutManager(this)
@@ -302,6 +301,12 @@ class MainActivity : AppCompatActivity() {
                 .show()
             return
         }
+        if (newMode == Mode.ABLITERATED) {
+            fileStore.wipeTemp()
+        } else if (store.isIncognito()) {
+            // Leaving the mode wipes the incognito session now, not only when the app closes.
+            wipeIncognitoSession()
+        }
         store.enterMode(newMode)
         if (store.mode == Mode.ABLITERATED && store.items().isEmpty()) {
             store.items().add(UiItem.Agent(incognitoNotice))
@@ -313,6 +318,8 @@ class MainActivity : AppCompatActivity() {
     }
 
     private fun wipeIncognitoSession() {
+        activeTeam?.shutdown()
+        activeTeam = null
         BrowserBridge.closeBrowser()
         AskBridge.registry.cancelAll()
         fileStore.wipeTemp()
@@ -571,13 +578,88 @@ class MainActivity : AppCompatActivity() {
         val historySnapshot = store.history().toList()
 
         lifecycleScope.launch {
+            var team: AgentTeam? = null
             try {
+                val helperLines = HashMap<String, Int>()
+                val newTeam = AgentTeam(
+                    scope = lifecycleScope,
+                    memory = memory,
+                    isNormal = isNormal,
+                    runHelper = { helperName, brief, depth ->
+                        val helperTools = ToolRunner(
+                            memory = memory,
+                            files = fileStore,
+                            team = team,
+                            agentName = helperName,
+                            depth = depth
+                        )
+                        val helperSystem = AgentPrompt.helperPrompt(
+                            helperName, brief, depth,
+                            if (isNormal) memory.promptBlock(brief) else ""
+                        )
+                        Agent(client).run(
+                            endpoints = endpoints,
+                            maxSteps = 6,
+                            history = listOf(ChatMessage("user", brief)),
+                            tools = helperTools,
+                            system = helperSystem,
+                            onStepStart = { label -> safeLog("HELPER $helperName CALL: ${label.take(140)}") },
+                            onStepEnd = { label, ok, snippet ->
+                                safeLog("HELPER $helperName END ok=$ok: ${label.take(140)}")
+                                if (snippet.isNotBlank()) {
+                                    safeLog("HELPER $helperName RESULT: " + snippet.take(220).replace("\n", " | "))
+                                }
+                            }
+                        )
+                    },
+                    onStart = { helperName, brief ->
+                        safeLog("HELPER $helperName STARTED: ${brief.take(120)}")
+                        if (store.mode == activeMode) {
+                            runOnUiThread {
+                                if (store.mode == activeMode) {
+                                    helperLines[helperName] = store.items().size
+                                    store.items().add(
+                                        UiItem.Step(
+                                            "helper $helperName: " + brief.replace(Regex("\\s+"), " ").take(70),
+                                            StepState.RUNNING
+                                        )
+                                    )
+                                    notifyAndScroll()
+                                }
+                            }
+                        }
+                    },
+                    onDone = { helperName, ok, line ->
+                        safeLog("HELPER $helperName ${if (ok) "DONE" else "FAILED"}: $line")
+                        if (store.mode == activeMode) {
+                            runOnUiThread {
+                                val idx = helperLines[helperName]
+                                if (idx != null && idx >= 0 && idx < store.items().size) {
+                                    store.items()[idx] = UiItem.Step(
+                                        "helper $helperName ${if (ok) "done" else "failed"}: $line",
+                                        if (ok) StepState.DONE else StepState.FAILED
+                                    )
+                                    adapter.notifyItemChanged(idx)
+                                }
+                            }
+                        }
+                    }
+                )
+                team = newTeam
+                activeTeam = newTeam
+                val mainTools = ToolRunner(
+                    memory = memory,
+                    files = fileStore,
+                    team = newTeam,
+                    agentName = "main",
+                    depth = 0
+                )
                 val agent = Agent(client)
                 val finalText = agent.run(
                     endpoints = endpoints,
                     maxSteps = 12,
                     history = historySnapshot,
-                    tools = tools,
+                    tools = mainTools,
                     system = system,
                     onStepStart = { label ->
                         safeLog("CALL: $label")
@@ -621,6 +703,8 @@ class MainActivity : AppCompatActivity() {
                     store.items().add(UiItem.Agent(err, true))
                 }
             } finally {
+                team?.shutdown()
+                if (activeTeam === team) activeTeam = null
                 busy = false
                 currentStepIndex = -1
                 // A finished job returns to the chat; the next open_url opens the browser again.
