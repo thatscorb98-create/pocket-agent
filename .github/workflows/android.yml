@@ -113,3 +113,47 @@ jobs:
               --title "Pocket Agent $VERSION" \
               --notes "Built by GitHub Actions from commit $GITHUB_SHA. See README.md and PROGRESS.md."
           fi
+
+  repair-v010:
+    if: github.ref == 'refs/heads/main'
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          ref: v0.1.0
+
+      - uses: actions/setup-java@v5
+        with:
+          distribution: temurin
+          java-version: 17
+
+      - name: Install Android platform
+        run: |
+          SDKM="$(command -v sdkmanager || echo "$ANDROID_HOME/cmdline-tools/latest/bin/sdkmanager")"
+          yes | "$SDKM" --licenses > /dev/null || true
+          "$SDKM" "platforms;android-35" "build-tools;35.0.0"
+
+      - uses: gradle/actions/setup-gradle@v4
+        with:
+          gradle-version: "8.9"
+
+      - name: Restore fallback CI keystore
+        uses: actions/cache@v4
+        with:
+          path: ~/.pocket-ci.jks
+          key: pocket-ci-keystore-v1
+
+      - name: Build v0.1.0 APK with the same CI key
+        run: |
+          set -e
+          KS="$RUNNER_TEMP/release.jks"
+          cp "$HOME/.pocket-ci.jks" "$KS"
+          export KEYSTORE_FILE="$KS" KEYSTORE_PASSWORD="ci-temp-pass" KEY_ALIAS="pocket" KEY_PASSWORD="ci-temp-pass"
+          gradle assembleRelease --no-daemon
+          mkdir -p out
+          cp app/build/outputs/apk/release/app-release.apk out/pocket-agent.apk
+
+      - name: Restore v0.1.0 release asset
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+        run: gh release upload v0.1.0 out/pocket-agent.apk --clobber --repo "$GITHUB_REPOSITORY"
