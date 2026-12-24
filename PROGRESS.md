@@ -4,7 +4,7 @@ Newest first. Each entry says what changed, what passed, and what is open.
 
 ## 2026-12-24 - Milestone 3: renamed Fixer, edge-to-edge insets, keyboard, tidy chat screen (v0.3.0)
 
-Status: BUILT AND TESTED LOCALLY. Cloud release pending.
+Status: BUILT, SIGNED, PUBLISHED on release v0.3.0.
 
 Done:
 
@@ -31,9 +31,13 @@ Not verified yet (needs a real phone):
 - Live look of Abliterated mode after the inset change (colours untouched).
 - Settings and Browser screens were updated to use the same inset helper, but were not screenshot-checked in the emulator.
 
-Cloud (to update after the release run):
+What passed (cloud, run on commit dc6ee53, all steps green):
 
-- GitHub Actions run, release APK v0.3.0 signature (same cert as v0.2.0) and built-in key check pending.
+- GitHub Actions "Android build" run 51513881459: key check success, unit tests success, release build success, APK attached to release v0.3.0 (release name "Fixer 0.3.0").
+- Release APK downloaded from the public URL: 3,155,535 bytes, versionCode 3, versionName 0.3.0, launcher label "Fixer", package id com.corbin.pocketagent.
+- Signed with the same CI key as v0.2.0 (cert SHA-256 dfc2e79da5669ca59dfb7993b27d0d624703703841359d7e1995145856012eb9), so it installs over v0.2.0.
+- Both built-in keys are in the built APK and match v0.2.0 exactly (values masked, not printed). No key is in any repo file (secret pattern scan on the main tree is clean).
+- Incognito wipe remains proven by unit tests (SessionStoreTest: wipe on leaving the mode, wipe on leaving the app, normal chat kept).
 
 ## 2026-12-24 - Milestone 2: built-in keys, two modes, approved colourways (v0.2.0)
 
