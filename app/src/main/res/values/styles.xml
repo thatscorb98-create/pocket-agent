@@ -1,0 +1,20 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <style name="SettingsLabel">
+        <item name="android:textColor">@color/navy</item>
+        <item name="android:textSize">13sp</item>
+        <item name="android:fontFamily">sans-serif-medium</item>
+    </style>
+    <style name="SettingsInput">
+        <item name="android:background">@drawable/input_outline</item>
+        <item name="android:paddingStart">12dp</item>
+        <item name="android:paddingEnd">12dp</item>
+        <item name="android:paddingTop">10dp</item>
+        <item name="android:paddingBottom">10dp</item>
+        <item name="android:textColor">@color/navy</item>
+        <item name="android:textColorHint">@color/navy_soft</item>
+        <item name="android:textSize">14sp</item>
+        <item name="android:minHeight">46dp</item>
+        <item name="android:layout_marginTop">4dp</item>
+    </style>
+</resources>

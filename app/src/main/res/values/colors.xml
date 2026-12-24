@@ -1,0 +1,11 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <color name="cream_bg">#FBF3E4</color>
+    <color name="cream_card">#FFFBF0</color>
+    <color name="user_card">#E7EEF9</color>
+    <color name="navy">#1B2A4A</color>
+    <color name="navy_soft">#3A4C70</color>
+    <color name="step_bg">#FFF6DA</color>
+    <color name="error_red">#A3302B</color>
+    <color name="white">#FFFFFF</color>
+</resources>
