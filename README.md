@@ -19,13 +19,13 @@ Switch with the **Normal / Abliterated** buttons at the top of the chat screen. 
 
 ### Normal mode
 
-- Dark iMessage feel: deep black-blue background, soft blue sent bubbles, white cards with thin blue-grey borders, white text, hairline dividers, a small electric-blue pill at the top.
+- Dark black-blue iMessage feel: near-black blue background, blue sent bubbles, lifted dark assistant bubbles with hairline blue-grey borders, white text, hairline dividers, a small electric-blue glare on the top pill.
 - Uses the built-in model. Keys are injected at build time from repo secrets (`GOOGLE_GEMINI_API_KEY`, `NVIDIA_API_KEY`). Gemini goes first (default `gemini-3.5-flash-lite`), then NVIDIA (default `qwen/qwen4-35b-a3b`) if Gemini fails.
 - If a build has no key, the chat screen says so plainly. It does not fail silently.
 
 ### Abliterated mode (incognito)
 
-- Near-black charcoal background, dark red cards with thin red outlines, dark red **Abliterated** pill, soft red glow on active states, **Incognito** badge. Same layout as Normal.
+- Dark red incognito: near-black red background, lifted dark red bubbles and cards with hairline red borders, dark red **Abliterated** pill, red accent, **Incognito** badge, no pink. Same layout as Normal.
 - Uses the built-in free **Kitani** model (`qwen/qwen4-35b-a3b-abliterated`) hardwired through the `KITANI_API_KEY` build secret. No phone setup is needed.
 - Optional: set your own OpenAI-compatible endpoint in **Settings** to override the built-in one. The app calls `<base URL>/chat/completions`. If the built-in key is missing and no complete override is set, the mode stays off and says so. It never falls back to the normal model.
 - Nothing from the session is saved. The chat, the steps, the history, facts, tasks and notes stay in memory only and are never written to the memory database. Files written in this mode go to a temporary folder wiped on leaving. They are wiped when you leave the mode or close or leave the app. The in-app browser in this mode turns off cache, cookies, DOM storage and saved form data, and wipes cookies, cache, history and WebStorage when the session ends (best effort; Android WebView is not a guarantee at the system level).
@@ -36,6 +36,29 @@ Switch with the **Normal / Abliterated** buttons at the top of the chat screen. 
 - Stores the custom endpoint for Abliterated mode. Keys are kept on the phone only.
 - Has a button to clear the custom endpoint.
 - Shows screen control ON/OFF and an **Open Accessibility settings** button. Screen control stays OFF until you turn on **Fixer Screen Control** in Android Settings > Accessibility. Fixer never turns it on itself.
+
+## What is in version 1.1.1
+
+### Crash fix when tapping Abliterated
+
+- v1.1.0 force-closed on tapping Abliterated because `setLauncherIcon` disabled the launcher alias (`.LauncherNormal`) that had started the running task, and Android finishes a task whose launching component is disabled. There was no Java exception; the system log shows `wm_finish_activity ... disabled-package`.
+- Fix: both launcher aliases now point to a tiny `LauncherActivity` trampoline that starts `MainActivity` and finishes. The running task's root is always `MainActivity`, so changing launcher icons never disables the running component. `setLauncherIcon` also treats the default alias state as the manifest default, so nothing is changed at startup.
+- The "Abliterated is off" notice is now a themed bottom sheet instead of a white-on-white AlertDialog.
+
+### Design pass
+
+- 24dp vector line icons everywhere (chat header, input bar, send, attach, mic, back, share, delete, viewers); no clip-art and no emoji or glyph icons.
+- Depth from layered surfaces plus hairline borders instead of flat blocks. One sans type scale around 17/15/13, 4dp grid, 16dp screen margins, 180-240ms motion, real ripples and pressed states, bottom sheet for session info.
+- Every screen redesigned: chat, welcome, steps, file offer, typing, Files, Scheduled, Settings, Memory, in-app viewers and Browser header.
+- Checked at 390x844 with no overlaps; the input bar rises with the keyboard. Screenshots are in `screenshots/v111/`.
+
+### v1.1.1 release record
+
+- Crash proof: official v1.1.0 APK finished the task with `disabled-package` on tapping Abliterated (log in `out/v110-events.txt`); official v1.1.1 APK ran three Normal <-> Abliterated round trips with the same PID, top activity `.MainActivity`, clean logcat and empty crash buffer.
+- 114 unit tests pass locally; CI run 51672474438 on commit `01d5dbf9d85d8d9ffda99dc214d9c4ec6217cd59` is green and built release `v1.1.1`.
+- Release tag `v1.1.1` / **Rook 1.1.1**, APK [pocket-agent.apk](https://github.com/thatscorb98-create/pocket-agent/releases/download/v1.1.1/pocket-agent.apk) 3,667,010 bytes, SHA-256 `2828de7f7f00e92706fb6b024f9f1e82b3961c0dd25a5ccce6260393a9863cd5`, cert SHA-256 `dfc2e79da5669ca59dfb7993b27d0d624703703841359d7e1995145856012eb9` (same key as v1.1.0), versionCode 12 / versionName 1.1.1, package `com.corbin.pocketagent`.
+- Install-over test on the API 35 emulator at 390x844: v1.1.0 seeded with a memory fact, task, note and 6 files; `adb install -r` of v1.1.1 over it succeeded without uninstall (firstInstallTime 21:47:02 kept, lastUpdateTime 21:48:10), the memory fact, task and files were all present, and the stored Normal chat was restored after restart. Live model reply on the release APK worked ("Hello Corbin, I am Rook.").
+- Unverified: no physical phone was available, so the checks ran on the API 35 emulator at 390x844. Android launchers differ (some keep stale shortcuts after an icon alias change).
 
 ## What is in version 1.1.0
 

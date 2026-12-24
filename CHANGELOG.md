@@ -2,6 +2,31 @@
 
 All versions of Rook (formerly Fixer) for Android (`com.corbin.pocketagent`). Newest first.
 
+## 1.1.1 - 2026-12-24
+
+Rook 1.1.1: fixes the force-close when tapping Abliterated, and a full design pass on every screen.
+
+### 1. Crash fix (blocker)
+- Cause: `setLauncherIcon` disabled the launcher alias that had started the running task (`.LauncherNormal`). Android finishes a task whose launching component is disabled (`wm_finish_activity ... disabled-package`); no Java exception occurred.
+- Fix: both launcher aliases now target a new `LauncherActivity` trampoline with its own task affinity (`${applicationId}.launch`, excluded from recents, no history). It starts `MainActivity` with `NEW_TASK|CLEAR_TASK` and finishes, so the running task always has `MainActivity` as its root. Toggling the icon aliases no longer disables the running component. `setLauncherIcon` now treats `COMPONENT_ENABLED_STATE_DEFAULT` as the manifest default (Normal on, red off) and only toggles when needed.
+- "Abliterated is off" is now a bottom sheet instead of an AlertDialog with invisible text on the dark theme.
+- Verified on the official v1.1.1 release APK: three Normal <-> Abliterated round trips, same PID 6649, top activity `.MainActivity`, no `disabled-package` finish, empty crash buffer. The old v1.1.0 APK shows the `disabled-package` finish in the system log.
+
+### 2. Design pass
+- New 24dp vector line icons only: send, attach, mic, settings, calendar, folder, volume, volume off, back, share, trash, eye, check, close, chevron, file, clock, line rook. No clip-art and no emoji/glyph icons.
+- New `Palette.kt` tokens and rewritten `Ui.kt` (`iconButton`, `filledIconButton`, `segmentButton`, `dangerButton`, `bottomSheet`, motion constants 180/220/240ms, ripples and pressed states).
+- Depth from layered surfaces plus hairline borders: higher cards, darker inputs, lifted assistant bubbles with hairline borders, blue sent bubbles, floating input bar. Normal is dark black-blue iMessage; Abliterated is dark red incognito with no pink. Both rook launcher icons kept.
+- One sans type scale around 17/15/13, 4dp grid, 16dp screen margins.
+- Redesigned every screen and card: chat, welcome, step rows (vector check/close/chevron), ask and phone cards, file offer, typing, Files, Scheduled, Settings, Memory, Viewer header, Browser header. Abliterated welcome is a clean card, not a duplicate notice. Image viewer uses a black canvas.
+- Verified every screen at 390x844; input bar rises with the keyboard; no overlaps. Screenshots in `screenshots/v111/`.
+
+### 3. Gates
+- 114 unit tests pass (`gradle testDebugUnitTest`); CI run 51672474438 green on commit `01d5dbf9d85d8d9ffda99dc214d9c4ec6217cd59`.
+- Release APK 3,667,010 bytes, SHA-256 `2828de7f7f00e92706fb6b024f9f1e82b3961c0dd25a5ccce6260393a9863cd5`, versionCode 12, versionName 1.1.1, same signing cert SHA-256 `dfc2e79da5669ca59dfb7993b27d0d624703703841359d7e1995145856012eb9`, package `com.corbin.pocketagent`.
+- Install-over test: official v1.1.0 with seeded memory fact, task, note and 6 files; `adb install -r` v1.1.1 over it kept firstInstallTime and all data; chat restored after restart.
+- Live release APK check: Normal Gemini reply arrived in the new design; header icons open Files, Scheduled, Settings, Memory; all six viewer formats open; incognito bottom sheet opens; both launcher icons work from the home screen.
+- Unverified: no physical phone; checks ran on the API 35 emulator at 390x844.
+
 ## 1.1.0 - 2026-12-24
 
 Rook: in-app file viewer for every format, hardwired free Abliterated model, free keyless image generation, new adaptive icon and splash, and a deeper design.
