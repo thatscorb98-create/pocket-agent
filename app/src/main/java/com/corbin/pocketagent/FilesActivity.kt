@@ -52,6 +52,9 @@ class FilesActivity : AppCompatActivity() {
         title.setTextColor(palette.textPrimary)
         help.setTextColor(palette.textSecondary)
         status.setTextColor(palette.textSecondary)
+        val d = resources.displayMetrics.density
+        Ui.iconButton(findViewById(R.id.filesBackButton), palette, d)
+        findViewById<android.view.View>(R.id.filesBackButton).setOnClickListener { finish() }
         render(if (mode == Mode.ABLITERATED) "Incognito files. They are deleted when you leave Abliterated mode." else "")
     }
 
@@ -67,8 +70,8 @@ class FilesActivity : AppCompatActivity() {
         list.removeAllViews()
         val files = fileStore.newestFirst()
         help.text = when {
-            files.isEmpty() && fileStore.activeDir() == fileStore.tempDir -> "No incognito files."
-            files.isEmpty() -> "No files yet."
+            files.isEmpty() && fileStore.activeDir() == fileStore.tempDir -> "Incognito files are deleted when you leave Abliterated mode."
+            files.isEmpty() -> "Documents and pictures Rook makes appear here."
             fileStore.activeDir() == fileStore.tempDir -> "Newest first. Tap a card to view it inside Rook. Incognito files are deleted when you leave Abliterated mode."
             else -> "Newest first. Tap a card to view it inside Rook."
         }
@@ -77,16 +80,18 @@ class FilesActivity : AppCompatActivity() {
         val density = resources.displayMetrics.density
         if (files.isEmpty()) {
             val empty = TextView(this)
-            empty.text = if (fileStore.activeDir() == fileStore.tempDir) "No incognito files." else "No files yet. Ask Rook to make a document or draw a picture."
+            empty.text = if (fileStore.activeDir() == fileStore.tempDir) "No incognito files yet." else "No files yet. Ask Rook to make a document or draw a picture."
             empty.textSize = 15f
             empty.setTextColor(palette.textSecondary)
-            empty.setPadding(0, (24 * density).toInt(), 0, 0)
+            empty.gravity = android.view.Gravity.CENTER_HORIZONTAL
+            empty.setLineSpacing((3 * density), 1f)
+            empty.setPadding((16 * density).toInt(), (32 * density).toInt(), (16 * density).toInt(), 0)
             list.addView(empty)
             return
         }
         val inflater = LayoutInflater.from(this)
         val dateFormat = SimpleDateFormat("MMM d, HH:mm", Locale.US)
-        val metaColor = (palette.textOnCard and 0x00FFFFFF) or 0x99000000.toInt()
+        val metaColor = palette.textSecondary
         for (file in files) {
             val row = inflater.inflate(R.layout.item_file, list, false)
             val card = row.findViewById<LinearLayout>(R.id.fileCard)
@@ -96,7 +101,9 @@ class FilesActivity : AppCompatActivity() {
             val share = row.findViewById<Button>(R.id.fileShareButton)
             val delete = row.findViewById<Button>(R.id.fileDeleteButton)
             card.background = Ui.cardBackground(density, palette.cardTop, palette.cardBottom, palette.cardStroke, 20f)
-            Ui.elevate(card, density, 3f, palette.glow)
+            Ui.elevate(card, density, 1f, null)
+            row.findViewById<android.widget.ImageView>(R.id.fileCardIcon).imageTintList =
+                android.content.res.ColorStateList.valueOf(palette.accentTop)
             name.text = file.name
             name.setTextColor(palette.textOnCard)
             val ext = file.name.substringAfterLast('.', "").uppercase(Locale.US).ifBlank { "FILE" }
@@ -105,10 +112,8 @@ class FilesActivity : AppCompatActivity() {
             open.text = "View"
             open.stateListAnimator = null
             Ui.primaryButton(open, palette, density, 12f)
-            Ui.elevate(open, density, 2f, palette.glow)
             Ui.quietButton(share, palette, density, 12f)
-            Ui.quietButton(delete, palette, density, 12f)
-            delete.setTextColor(palette.errorText)
+            Ui.dangerButton(delete, palette, density, 12f)
             card.setOnClickListener { openViewer(file) }
             open.setOnClickListener { openViewer(file) }
             share.setOnClickListener {

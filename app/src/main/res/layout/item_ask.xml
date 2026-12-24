@@ -6,28 +6,28 @@
     android:layout_marginTop="6dp"
     android:layout_marginBottom="6dp"
     android:orientation="vertical"
-    android:padding="14dp">
+    android:padding="16dp">
 
     <TextView
         android:id="@+id/askQuestion"
         android:layout_width="match_parent"
         android:layout_height="wrap_content"
-        android:lineSpacingExtra="2dp"
+        android:lineSpacingExtra="4dp"
         android:textSize="15sp" />
 
     <EditText
         android:id="@+id/askInput"
         android:layout_width="match_parent"
         android:layout_height="wrap_content"
-        android:layout_marginTop="10dp"
+        android:layout_marginTop="12dp"
         android:hint="Type your answer"
         android:imeOptions="actionDone"
         android:inputType="text"
         android:minHeight="44dp"
         android:paddingStart="12dp"
-        android:paddingTop="8dp"
+        android:paddingTop="10dp"
         android:paddingEnd="12dp"
-        android:paddingBottom="8dp"
+        android:paddingBottom="10dp"
         android:textSize="15sp" />
 
     <Button
@@ -42,13 +42,13 @@
         android:paddingEnd="18dp"
         android:text="Answer"
         android:textAllCaps="false"
-        android:textSize="14sp" />
+        android:textSize="15sp" />
 
     <TextView
         android:id="@+id/askAnswer"
         android:layout_width="match_parent"
         android:layout_height="wrap_content"
         android:layout_marginTop="8dp"
-        android:textSize="14sp"
+        android:textSize="15sp"
         android:visibility="gone" />
 </LinearLayout>

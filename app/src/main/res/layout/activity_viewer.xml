@@ -12,33 +12,27 @@
 
         <LinearLayout
             android:layout_width="match_parent"
-            android:layout_height="wrap_content"
+            android:layout_height="56dp"
             android:gravity="center_vertical"
             android:orientation="horizontal"
-            android:paddingStart="12dp"
-            android:paddingTop="10dp"
-            android:paddingEnd="12dp"
-            android:paddingBottom="10dp">
+            android:paddingStart="8dp"
+            android:paddingTop="8dp"
+            android:paddingEnd="8dp"
+            android:paddingBottom="8dp">
 
-            <Button
+            <ImageButton
                 android:id="@+id/viewerBackButton"
-                android:layout_width="wrap_content"
-                android:layout_height="wrap_content"
-                android:minHeight="40dp"
-                android:minWidth="0dp"
-                android:paddingStart="12dp"
-                android:paddingTop="7dp"
-                android:paddingEnd="12dp"
-                android:paddingBottom="7dp"
-                android:text="Back"
-                android:textAllCaps="false"
-                android:textSize="13sp" />
+                android:layout_width="40dp"
+                android:layout_height="40dp"
+                android:background="@android:color/transparent"
+                android:contentDescription="Back"
+                android:src="@drawable/ic_arrow_back" />
 
             <TextView
                 android:id="@+id/viewerTitle"
                 android:layout_width="0dp"
                 android:layout_height="wrap_content"
-                android:layout_marginStart="10dp"
+                android:layout_marginStart="8dp"
                 android:layout_weight="1"
                 android:ellipsize="middle"
                 android:fontFamily="sans-serif-medium"
@@ -46,29 +40,22 @@
                 android:textSize="17sp"
                 android:textStyle="bold" />
 
-            <Button
+            <ImageButton
                 android:id="@+id/viewerShareButton"
-                android:layout_width="wrap_content"
-                android:layout_height="wrap_content"
-                android:layout_marginStart="8dp"
-                android:minHeight="40dp"
-                android:minWidth="0dp"
-                android:paddingStart="12dp"
-                android:paddingTop="7dp"
-                android:paddingEnd="12dp"
-                android:paddingBottom="7dp"
-                android:text="Share"
-                android:textAllCaps="false"
-                android:textSize="13sp" />
+                android:layout_width="40dp"
+                android:layout_height="40dp"
+                android:background="@android:color/transparent"
+                android:contentDescription="Share"
+                android:src="@drawable/ic_share" />
         </LinearLayout>
 
         <View
             android:id="@+id/viewerDivider"
             android:layout_width="match_parent"
             android:layout_height="1dp"
-            android:layout_marginStart="14dp"
-            android:layout_marginEnd="14dp"
-            android:background="#22304A" />
+            android:layout_marginStart="16dp"
+            android:layout_marginEnd="16dp"
+            android:background="#1C2636" />
 
         <FrameLayout
             android:id="@+id/viewerBody"

@@ -30,6 +30,17 @@
             </intent-filter>
         </activity>
 
+        <!-- Trampoline owns its own task affinity, so MainActivity always runs in a fresh task
+             whose base intent is .MainActivity. Disabling a launcher alias then never finishes
+             the task the user is looking at. -->
+        <activity
+            android:name=".LauncherActivity"
+            android:exported="false"
+            android:excludeFromRecents="true"
+            android:noHistory="true"
+            android:taskAffinity="${applicationId}.launch"
+            android:theme="@style/Theme.Pocket.Entry" />
+
         <activity-alias
             android:name=".LauncherNormal"
             android:enabled="true"
@@ -37,7 +48,7 @@
             android:icon="@mipmap/ic_launcher"
             android:label="@string/app_name"
             android:roundIcon="@mipmap/ic_launcher_round"
-            android:targetActivity=".MainActivity">
+            android:targetActivity=".LauncherActivity">
             <intent-filter>
                 <action android:name="android.intent.action.MAIN" />
                 <category android:name="android.intent.category.LAUNCHER" />
@@ -51,7 +62,7 @@
             android:icon="@mipmap/ic_launcher_abliterated"
             android:label="@string/app_name"
             android:roundIcon="@mipmap/ic_launcher_abliterated_round"
-            android:targetActivity=".MainActivity">
+            android:targetActivity=".LauncherActivity">
             <intent-filter>
                 <action android:name="android.intent.action.MAIN" />
                 <category android:name="android.intent.category.LAUNCHER" />

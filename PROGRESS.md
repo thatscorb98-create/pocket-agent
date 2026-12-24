@@ -374,3 +374,28 @@ Status: BUILT and SIGNED. APK published on release v0.1.0 (later overwritten onc
 - Public repo created; Kotlin Android app (minSdk 26, targetSdk 35); chat screen; phone Settings for keys; Gemini + NVIDIA model calls; agent loop with `open_url`; GitHub Actions build with stable CI signing key.
 - Verified: local build, apksigner, badging, endpoints reachable, release APK downloaded and verified.
 - Not verified: install and live model call on a phone.
+
+## 2026-12-24 - Milestone 11: Rook v1.1.1 (crash fix + design pass) - in progress
+
+### 1. Crash when tapping Abliterated (blocker)
+- Backup branch `backup-before-v111` created from live main `969ba2cb422b74d29871ae4bdd8fcf36dbfab57d` before any edit.
+- Reproduced with the exact official v1.1.0 release APK (`pocket-agent.apk`, SHA-256 `0ee0ac01159fc88ff1198a9649450d0341fcb9341b50b277d5b473eb1eb86dcb`) on the API 35 emulator at 390x844. Launching from the home-screen icon (`.LauncherNormal`) and tapping Abliterated made the system log:
+  - `wm_finish_activity: [0,102003596,41,com.corbin.pocketagent/.LauncherNormal,disabled-package]`
+  - `wm_task_removed ... last child = ActivityRecord{... com.corbin.pocketagent/.LauncherNormal}`
+  - No Java stack trace (`logcat -b crash` empty): the framework closed the task, not a Java exception.
+- Root cause: Android finishes any task whose launching component is disabled. `setLauncherIcon` disabled the alias that started the running task (`.LauncherNormal` when going to Abliterated, `.LauncherAbliterated` when returning). The task died and the app looked force-closed.
+- Checked other suspects with evidence: no runtime theme switch exists (only palette/background changes; both `Theme.Pocket` variants load fine), incognito wipe runs only in `fileStore` cache dir and completed, Kitani client is a plain data object with no init code. The alias toggle is the only cause.
+- Fix: both launcher aliases now target a tiny `LauncherActivity` trampoline with its own task affinity (`${applicationId}.launch`, excluded from recents). It starts `MainActivity` with `NEW_TASK|CLEAR_TASK` and finishes. The running task's base intent is always `.MainActivity`, so toggling the aliases never disables the running component. Also fixed the enabled-state check to treat `COMPONENT_ENABLED_STATE_DEFAULT` as the manifest default (Normal on, red off), so no package updates happen at startup. The "Abliterated is off" dialog is now a themed bottom sheet (plain AlertDialog had invisible text on the dark theme).
+- Proof on emulator (debug build with the same manifest): launched via `.LauncherNormal`, tapped Abliterated, PID stayed 5609, top activity `.MainActivity`, aliases flipped to red enabled / Normal disabled, no `disabled-package` or crash; tapped Normal, aliases flipped back, PID still 5609; repeated round trips clean. Final proof will be repeated with the official v1.1.1 release APK.
+
+### 2. Design pass
+- New design language: 24dp vector line icons only (`ic_send`, `ic_attach`, `ic_mic`, `ic_settings`, `ic_calendar`, `ic_folder`, `ic_volume`, `ic_volume_off`, `ic_arrow_back`, `ic_share`, `ic_trash`, `ic_eye`, `ic_check`, `ic_close`, `ic_chevron_right`, `ic_file`, `ic_clock`, `ic_rook_line`); layered surfaces with hairline borders instead of flat white cards; one sans scale 17/15/13; 16dp screen margins on a 4dp grid; 180-240ms motion (mode crossfade 220ms, card slide-in 240ms, sheet slide 220ms); ripples on buttons and icon buttons; bottom sheet for session info and the Abliterated-off notice; both rook launcher icons kept.
+- Normal: dark black-blue iMessage look (near-black blue background, dark lifted assistant bubbles with hairline borders, blue sent bubbles, blue accent, floating input bar).
+- Abliterated: dark red incognito, near-black red surfaces, hairline red borders, no pink.
+- Every screen restyled: chat, welcome, steps (vector check/close/chevron instead of glyphs), ask/phone cards, file offer, typing, Files, Scheduled, Settings, Memory, Viewer header and type scale, Browser header. Keyboard-open at 390x844 checked: input bar rises with the keyboard.
+- Debug screens reviewed at 390x844: Normal home, Abliterated home, Files, Markdown/DOCX/CSV/TXT/PDF/image viewers, Settings, Scheduled, Memory, keyboard open.
+
+### 3. Version and gates
+- versionCode 12, versionName 1.1.1. Package id `com.corbin.pocketagent` unchanged.
+- Local: `gradle testDebugUnitTest assembleDebug` green (unit tests pass, debug builds).
+- CI green, same cert, install-over v1.1.0 with chats kept, live proofs and screenshots/v111: pending after sync.

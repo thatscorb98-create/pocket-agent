@@ -23,6 +23,8 @@ class MemoryActivity : AppCompatActivity() {
         val root = findViewById<View>(R.id.memoryRoot)
         Ui.applyEdgeToEdge(this, root, root)
         Ui.styleScreen(root, p)
+        Ui.iconButton(findViewById(R.id.memoryBackButton), p, d)
+        findViewById<android.view.View>(R.id.memoryBackButton).setOnClickListener { finish() }
 
         val memory = MemoryService(MemoryDb(this), incognito = { incognito })
         val help = findViewById<TextView>(R.id.memoryHelp)
@@ -50,8 +52,8 @@ class MemoryActivity : AppCompatActivity() {
                 row.orientation = LinearLayout.HORIZONTAL
                 row.gravity = android.view.Gravity.CENTER_VERTICAL
                 row.background = Ui.cardBackground(d, p.cardTop, p.cardBottom, p.cardStroke, 16f)
-                Ui.elevate(row, d, 2f, p.glow)
-                row.setPadding((12 * d).toInt(), (10 * d).toInt(), (10 * d).toInt(), (10 * d).toInt())
+                Ui.elevate(row, d, 1f, null)
+                row.setPadding((16 * d).toInt(), (12 * d).toInt(), (12 * d).toInt(), (12 * d).toInt())
                 val lp = LinearLayout.LayoutParams(LinearLayout.LayoutParams.MATCH_PARENT, LinearLayout.LayoutParams.WRAP_CONTENT)
                 lp.topMargin = (10 * d).toInt()
                 row.layoutParams = lp
@@ -59,7 +61,8 @@ class MemoryActivity : AppCompatActivity() {
                 val tv = TextView(this)
                 tv.text = f.text
                 tv.setTextColor(p.textOnCard)
-                tv.textSize = 14f
+                tv.textSize = 15f
+                tv.setLineSpacing((3 * d), 1f)
                 row.addView(tv, LinearLayout.LayoutParams(0, LinearLayout.LayoutParams.WRAP_CONTENT, 1f))
 
                 val del = Button(this)
@@ -69,8 +72,8 @@ class MemoryActivity : AppCompatActivity() {
                 del.minWidth = 0
                 del.minHeight = 0
                 del.setPadding((12 * d).toInt(), (6 * d).toInt(), (12 * d).toInt(), (6 * d).toInt())
-                del.background = Ui.rounded(d, p.inputFill, p.inputStroke, 1.5f, 10f)
-                del.setTextColor(p.textPrimary)
+                del.stateListAnimator = null
+                Ui.dangerButton(del, p, d, 12f)
                 del.setOnClickListener {
                     memory.deleteFact(f.id)
                     refresh()

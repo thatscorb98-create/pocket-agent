@@ -10,15 +10,16 @@
         android:layout_height="match_parent"
         android:orientation="vertical">
 
+        <!-- Top bar: wordmark, status pill, and 24dp line icons -->
         <LinearLayout
             android:layout_width="match_parent"
             android:layout_height="wrap_content"
             android:gravity="center_vertical"
             android:orientation="horizontal"
-            android:paddingStart="18dp"
-            android:paddingTop="12dp"
-            android:paddingEnd="14dp"
-            android:paddingBottom="6dp">
+            android:paddingStart="16dp"
+            android:paddingTop="8dp"
+            android:paddingEnd="8dp"
+            android:paddingBottom="4dp">
 
             <TextView
                 android:id="@+id/titleText"
@@ -27,20 +28,20 @@
                 android:fontFamily="sans-serif-medium"
                 android:letterSpacing="-0.01"
                 android:text="Rook"
-                android:textSize="25sp"
+                android:textSize="17sp"
                 android:textStyle="bold" />
 
             <TextView
                 android:id="@+id/modePill"
                 android:layout_width="wrap_content"
                 android:layout_height="wrap_content"
-                android:layout_marginStart="9dp"
+                android:layout_marginStart="8dp"
                 android:fontFamily="sans-serif-medium"
-                android:paddingStart="10dp"
-                android:paddingTop="4dp"
-                android:paddingEnd="10dp"
-                android:paddingBottom="4dp"
-                android:textSize="11sp" />
+                android:paddingStart="8dp"
+                android:paddingTop="3dp"
+                android:paddingEnd="8dp"
+                android:paddingBottom="3dp"
+                android:textSize="13sp" />
 
             <TextView
                 android:id="@+id/incognitoBadge"
@@ -49,11 +50,11 @@
                 android:layout_marginStart="6dp"
                 android:fontFamily="sans-serif-medium"
                 android:paddingStart="8dp"
-                android:paddingTop="4dp"
+                android:paddingTop="3dp"
                 android:paddingEnd="8dp"
-                android:paddingBottom="4dp"
+                android:paddingBottom="3dp"
                 android:text="Incognito"
-                android:textSize="11sp"
+                android:textSize="13sp"
                 android:visibility="gone" />
 
             <Space
@@ -61,99 +62,82 @@
                 android:layout_height="1dp"
                 android:layout_weight="1" />
 
-            <Button
+            <ImageButton
                 android:id="@+id/speakerButton"
-                android:layout_width="wrap_content"
-                android:layout_height="wrap_content"
-                android:layout_marginEnd="6dp"
-                android:minHeight="36dp"
-                android:minWidth="0dp"
-                android:paddingStart="10dp"
-                android:paddingTop="7dp"
-                android:paddingEnd="10dp"
-                android:paddingBottom="7dp"
-                android:text="Voice on"
-                android:textAllCaps="false"
-                android:textSize="12sp" />
+                android:layout_width="40dp"
+                android:layout_height="40dp"
+                android:background="@android:color/transparent"
+                android:contentDescription="Voice on"
+                android:src="@drawable/ic_volume" />
 
-            <Button
+            <ImageButton
+                android:id="@+id/scheduledButton"
+                android:layout_width="40dp"
+                android:layout_height="40dp"
+                android:layout_marginStart="2dp"
+                android:background="@android:color/transparent"
+                android:contentDescription="Scheduled"
+                android:src="@drawable/ic_calendar" />
+
+            <ImageButton
+                android:id="@+id/filesButton"
+                android:layout_width="40dp"
+                android:layout_height="40dp"
+                android:layout_marginStart="2dp"
+                android:background="@android:color/transparent"
+                android:contentDescription="Files"
+                android:src="@drawable/ic_folder" />
+
+            <ImageButton
                 android:id="@+id/settingsButton"
-                android:layout_width="wrap_content"
-                android:layout_height="wrap_content"
-                android:minHeight="36dp"
-                android:minWidth="0dp"
-                android:paddingStart="12dp"
-                android:paddingTop="7dp"
-                android:paddingEnd="12dp"
-                android:paddingBottom="7dp"
-                android:text="Settings"
-                android:textAllCaps="false"
-                android:textSize="12sp" />
+                android:layout_width="40dp"
+                android:layout_height="40dp"
+                android:layout_marginStart="2dp"
+                android:background="@android:color/transparent"
+                android:contentDescription="Settings"
+                android:src="@drawable/ic_settings" />
         </LinearLayout>
 
+        <!-- Segmented mode control -->
         <LinearLayout
+            android:id="@+id/modeSwitch"
             android:layout_width="match_parent"
             android:layout_height="wrap_content"
+            android:layout_marginStart="16dp"
+            android:layout_marginTop="4dp"
+            android:layout_marginEnd="16dp"
+            android:layout_marginBottom="8dp"
             android:orientation="horizontal"
-            android:paddingStart="16dp"
-            android:paddingTop="4dp"
-            android:paddingEnd="16dp"
-            android:paddingBottom="10dp">
+            android:padding="4dp">
 
             <Button
                 android:id="@+id/normalModeButton"
                 android:layout_width="0dp"
-                android:layout_height="wrap_content"
+                android:layout_height="36dp"
                 android:layout_weight="1"
-                android:minHeight="40dp"
+                android:minHeight="0dp"
                 android:minWidth="0dp"
-                android:paddingStart="2dp"
-                android:paddingEnd="2dp"
+                android:paddingStart="4dp"
+                android:paddingEnd="4dp"
+                android:stateListAnimator="@null"
                 android:text="Normal"
                 android:textAllCaps="false"
-                android:textSize="12sp" />
+                android:textSize="13sp" />
 
             <Button
                 android:id="@+id/abliteratedModeButton"
                 android:layout_width="0dp"
-                android:layout_height="wrap_content"
-                android:layout_marginStart="6dp"
+                android:layout_height="36dp"
+                android:layout_marginStart="4dp"
                 android:layout_weight="1"
-                android:minHeight="40dp"
+                android:minHeight="0dp"
                 android:minWidth="0dp"
-                android:paddingStart="2dp"
-                android:paddingEnd="2dp"
+                android:paddingStart="4dp"
+                android:paddingEnd="4dp"
+                android:stateListAnimator="@null"
                 android:text="Abliterated"
                 android:textAllCaps="false"
-                android:textSize="12sp" />
-
-            <Button
-                android:id="@+id/scheduledButton"
-                android:layout_width="0dp"
-                android:layout_height="wrap_content"
-                android:layout_marginStart="6dp"
-                android:layout_weight="1"
-                android:minHeight="40dp"
-                android:minWidth="0dp"
-                android:paddingStart="2dp"
-                android:paddingEnd="2dp"
-                android:text="Scheduled"
-                android:textAllCaps="false"
-                android:textSize="12sp" />
-
-            <Button
-                android:id="@+id/filesButton"
-                android:layout_width="0dp"
-                android:layout_height="wrap_content"
-                android:layout_marginStart="6dp"
-                android:layout_weight="1"
-                android:minHeight="40dp"
-                android:minWidth="0dp"
-                android:paddingStart="2dp"
-                android:paddingEnd="2dp"
-                android:text="Files"
-                android:textAllCaps="false"
-                android:textSize="12sp" />
+                android:textSize="13sp" />
         </LinearLayout>
 
         <TextView
@@ -163,8 +147,8 @@
             android:layout_marginStart="16dp"
             android:layout_marginEnd="16dp"
             android:layout_marginBottom="8dp"
-            android:lineSpacingExtra="2dp"
-            android:textSize="12sp"
+            android:lineSpacingExtra="3dp"
+            android:textSize="13sp"
             android:visibility="gone" />
 
         <View
@@ -191,23 +175,22 @@
                 android:layout_width="0dp"
                 android:layout_height="wrap_content"
                 android:layout_weight="1"
-                android:lineSpacingExtra="2dp"
-                android:textSize="12sp" />
+                android:lineSpacingExtra="3dp"
+                android:textSize="13sp" />
 
             <Button
                 android:id="@+id/openTaskContinue"
                 android:layout_width="wrap_content"
-                android:layout_height="wrap_content"
-                android:layout_marginStart="10dp"
+                android:layout_height="34dp"
+                android:layout_marginStart="12dp"
                 android:minHeight="0dp"
                 android:minWidth="0dp"
                 android:paddingStart="12dp"
-                android:paddingTop="6dp"
                 android:paddingEnd="12dp"
-                android:paddingBottom="6dp"
+                android:stateListAnimator="@null"
                 android:text="Continue"
                 android:textAllCaps="false"
-                android:textSize="12sp" />
+                android:textSize="13sp" />
         </LinearLayout>
 
         <androidx.recyclerview.widget.RecyclerView
@@ -217,103 +200,88 @@
             android:layout_weight="1"
             android:clipToPadding="false"
             android:overScrollMode="ifContentScrolls"
-            android:paddingStart="10dp"
+            android:paddingStart="16dp"
             android:paddingTop="8dp"
-            android:paddingEnd="10dp"
-            android:paddingBottom="12dp" />
+            android:paddingEnd="16dp"
+            android:paddingBottom="8dp" />
 
         <TextView
             android:id="@+id/attachStatus"
             android:layout_width="match_parent"
             android:layout_height="wrap_content"
-            android:paddingStart="20dp"
+            android:paddingStart="16dp"
             android:paddingTop="4dp"
-            android:paddingEnd="20dp"
+            android:paddingEnd="16dp"
             android:paddingBottom="2dp"
-            android:textSize="12sp"
+            android:textSize="13sp"
             android:visibility="gone" />
 
         <TextView
             android:id="@+id/voiceStatus"
             android:layout_width="match_parent"
             android:layout_height="wrap_content"
-            android:paddingStart="20dp"
+            android:paddingStart="16dp"
             android:paddingTop="2dp"
-            android:paddingEnd="20dp"
+            android:paddingEnd="16dp"
             android:paddingBottom="2dp"
-            android:textSize="12sp"
+            android:textSize="13sp"
             android:visibility="gone" />
 
+        <!-- Floating input bar: rounded surface, hairline border, soft shadow -->
         <LinearLayout
             android:id="@+id/inputBar"
             android:layout_width="match_parent"
             android:layout_height="wrap_content"
-            android:layout_marginStart="10dp"
-            android:layout_marginEnd="10dp"
+            android:layout_marginStart="16dp"
+            android:layout_marginEnd="16dp"
             android:layout_marginBottom="12dp"
             android:gravity="center_vertical"
             android:orientation="horizontal"
             android:padding="6dp">
 
-            <Button
+            <ImageButton
                 android:id="@+id/attachButton"
-                android:layout_width="wrap_content"
-                android:layout_height="wrap_content"
-                android:minHeight="44dp"
-                android:minWidth="0dp"
-                android:paddingStart="10dp"
-                android:paddingTop="8dp"
-                android:paddingEnd="10dp"
-                android:paddingBottom="8dp"
-                android:text="Attach"
-                android:textAllCaps="false"
-                android:textSize="11sp" />
+                android:layout_width="40dp"
+                android:layout_height="40dp"
+                android:background="@android:color/transparent"
+                android:contentDescription="Attach a file"
+                android:src="@drawable/ic_attach" />
 
             <EditText
                 android:id="@+id/input"
                 android:layout_width="0dp"
                 android:layout_height="wrap_content"
-                android:layout_marginStart="4dp"
+                android:layout_marginStart="2dp"
                 android:layout_weight="1"
+                android:background="@android:color/transparent"
                 android:hint="Ask Rook anything..."
                 android:imeOptions="actionSend"
                 android:inputType="textMultiLine|textCapSentences"
                 android:maxLines="4"
-                android:minHeight="44dp"
-                android:paddingStart="8dp"
-                android:paddingTop="9dp"
-                android:paddingEnd="8dp"
-                android:paddingBottom="9dp"
+                android:minHeight="40dp"
+                android:paddingStart="4dp"
+                android:paddingTop="8dp"
+                android:paddingEnd="4dp"
+                android:paddingBottom="8dp"
                 android:textSize="15sp" />
 
-            <Button
+            <ImageButton
                 android:id="@+id/micButton"
-                android:layout_width="wrap_content"
-                android:layout_height="wrap_content"
+                android:layout_width="40dp"
+                android:layout_height="40dp"
                 android:layout_marginStart="2dp"
-                android:minHeight="44dp"
-                android:minWidth="0dp"
-                android:paddingStart="9dp"
-                android:paddingTop="8dp"
-                android:paddingEnd="9dp"
-                android:paddingBottom="8dp"
+                android:background="@android:color/transparent"
                 android:contentDescription="Hold to speak"
-                android:text="Mic"
-                android:textAllCaps="false"
-                android:textSize="11sp" />
+                android:src="@drawable/ic_mic" />
 
-            <Button
+            <ImageButton
                 android:id="@+id/sendButton"
-                android:layout_width="wrap_content"
-                android:layout_height="wrap_content"
-                android:layout_marginStart="5dp"
-                android:minHeight="44dp"
-                android:minWidth="62dp"
-                android:paddingStart="12dp"
-                android:paddingEnd="12dp"
-                android:text="Send"
-                android:textAllCaps="false"
-                android:textSize="14sp" />
+                android:layout_width="40dp"
+                android:layout_height="40dp"
+                android:layout_marginStart="4dp"
+                android:background="@android:color/transparent"
+                android:contentDescription="Send"
+                android:src="@drawable/ic_send" />
         </LinearLayout>
     </LinearLayout>
 

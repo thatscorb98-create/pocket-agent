@@ -24,7 +24,7 @@ object ImageGen {
             if (clean.isEmpty()) throw ModelException("make_image needs a prompt that describes the picture.")
             val request = Request.Builder()
                 .url(Endpoints.pollinationsImageUrl(clean, seed))
-                .header("User-Agent", "Rook/1.1")
+                .header("User-Agent", "Rook/1.1.1")
                 .get()
                 .build()
             val started = System.currentTimeMillis()

@@ -1,15 +1,23 @@
 package com.corbin.pocketagent
 
 import android.app.Activity
+import android.app.Dialog
 import android.content.res.ColorStateList
+import android.graphics.Color
+import android.graphics.drawable.ColorDrawable
 import android.graphics.drawable.GradientDrawable
 import android.graphics.drawable.RippleDrawable
 import android.os.Build
+import android.view.Gravity
 import android.view.View
 import android.view.ViewGroup
 import android.view.WindowManager
+import android.view.animation.DecelerateInterpolator
 import android.widget.Button
 import android.widget.EditText
+import android.widget.ImageButton
+import android.widget.ImageView
+import android.widget.LinearLayout
 import android.widget.TextView
 import androidx.core.view.ViewCompat
 import androidx.core.view.WindowCompat
@@ -18,6 +26,11 @@ import androidx.core.view.WindowInsetsControllerCompat
 
 /** Small helpers that build rounded shapes, gradients and colours from a [Palette]. */
 object Ui {
+    /** Motion tokens: 180 to 240 ms, fast-out. */
+    const val MOTION_FAST = 180L
+    const val MOTION_BASE = 220L
+    const val MOTION_SLOW = 240L
+
     fun rounded(
         density: Float,
         fill: Int,
@@ -81,6 +94,10 @@ object Ui {
             intArrayOf(p.backgroundTop, p.backgroundMid, p.backgroundBottom)
         )
 
+    /** Sheets and dialogs: rounded top surface with a hairline top border. */
+    fun sheetBackground(p: Palette, density: Float): GradientDrawable =
+        gradient(density, p.cardTop, p.sheetFill, p.cardStroke, 1f, 24f)
+
     /** Soft coloured shadow on API 28+. Older phones just get plain elevation. */
     fun glow(view: View, color: Int?) {
         if (Build.VERSION.SDK_INT >= 28 && color != null) {
@@ -103,12 +120,65 @@ object Ui {
         button.setTextColor(p.buttonText)
     }
 
-    /** Styles a quiet secondary button (outlined input fill) with press ripple. */
+    /** Styles a quiet secondary button (surface fill + hairline border) with press ripple. */
     fun quietButton(button: Button, p: Palette, density: Float, radiusDp: Float = 14f) {
         button.stateListAnimator = null
-        val shape = gradient(density, p.inputBarFill, p.inputFill, p.inputBarStroke, 1.3f, radiusDp)
-        button.background = pressable(shape, 0x33FFFFFF)
+        val shape = gradient(density, p.inputBarFill, p.inputFill, p.inputBarStroke, 1f, radiusDp)
+        button.background = pressable(shape, 0x22FFFFFF)
         button.setTextColor(p.textPrimary)
+    }
+
+    /** Styles a destructive text button (quiet surface, red text). */
+    fun dangerButton(button: Button, p: Palette, density: Float, radiusDp: Float = 14f) {
+        quietButton(button, p, density, radiusDp)
+        button.setTextColor(p.errorText)
+    }
+
+    /** 40dp touch target, 24dp line icon, circular ripple on press. */
+    fun iconButton(button: ImageButton, p: Palette, density: Float, tint: Int = p.textPrimary) {
+        button.stateListAnimator = null
+        button.background = RippleDrawable(
+            ColorStateList.valueOf(withAlpha(p.textPrimary, 0.14f)),
+            null,
+            rounded(density, Color.WHITE, null, 0f, 20f)
+        )
+        button.imageTintList = ColorStateList.valueOf(tint)
+        button.setPaddingRelative((8 * density).toInt(), (8 * density).toInt(), (8 * density).toInt(), (8 * density).toInt())
+        button.scaleType = ImageView.ScaleType.CENTER_INSIDE
+    }
+
+    /** Tinted circular icon button with a filled surface (send, active mic). */
+    fun filledIconButton(button: ImageButton, p: Palette, density: Float, top: Int, bottom: Int, tint: Int, radiusDp: Float = 22f) {
+        button.stateListAnimator = null
+        val shape = gradient(density, top, bottom, null, 0f, radiusDp)
+        button.background = RippleDrawable(ColorStateList.valueOf(0x40FFFFFF), shape, null)
+        button.imageTintList = ColorStateList.valueOf(tint)
+        button.setPaddingRelative((8 * density).toInt(), (8 * density).toInt(), (8 * density).toInt(), (8 * density).toInt())
+        button.scaleType = ImageView.ScaleType.CENTER_INSIDE
+    }
+
+    /** Mode segmented control: selected segment gets the accent fill, the other a quiet label. */
+    fun segmentButton(button: Button, active: Boolean, p: Palette, density: Float) {
+        button.stateListAnimator = null
+        if (active) {
+            val shape = gradient(density, p.accentTop, p.accentBottom, null, 0f, 10f)
+            button.background = RippleDrawable(ColorStateList.valueOf(0x33FFFFFF), shape, null)
+            button.setTextColor(p.accentText)
+            elevate(button, density, 1.5f, p.glow)
+        } else {
+            button.background = RippleDrawable(
+                ColorStateList.valueOf(withAlpha(p.textPrimary, 0.08f)),
+                null,
+                null
+            )
+            button.setTextColor(p.textSecondary)
+            button.elevation = 0f
+        }
+    }
+
+    fun withAlpha(color: Int, alpha: Float): Int {
+        val a = (alpha.coerceIn(0f, 1f) * 255f).toInt()
+        return (a shl 24) or (color and 0x00FFFFFF)
     }
 
     /**
@@ -162,17 +232,24 @@ object Ui {
 
     private fun styleChildren(v: View, p: Palette) {
         when (v) {
+            is ImageButton -> {
+                val density = v.resources.displayMetrics.density
+                if (v.id == R.id.doneButton) {
+                    iconButton(v, p, density)
+                } else {
+                    iconButton(v, p, density)
+                }
+            }
             is Button -> {
                 val density = v.resources.displayMetrics.density
-                if (v.id == R.id.doneButton || v.id == R.id.clearCustomButton) {
-                    quietButton(v, p, density, 12f)
-                } else {
-                    primaryButton(v, p, density, 12f)
+                when (v.id) {
+                    R.id.doneButton, R.id.clearCustomButton -> quietButton(v, p, density, 12f)
+                    else -> primaryButton(v, p, density, 12f)
                 }
             }
             is EditText -> {
                 val density = v.resources.displayMetrics.density
-                v.background = gradient(density, p.inputFill, p.inputFill, p.inputStroke, 1.3f, 12f)
+                v.background = gradient(density, p.inputFill, p.inputFill, p.inputStroke, 1f, 12f)
                 v.setTextColor(p.inputText)
                 v.setHintTextColor(p.inputHint)
             }
@@ -180,8 +257,8 @@ object Ui {
                 v.setTextColor(when (v.id) {
                     R.id.settingsHelp, R.id.settingsHelp2, R.id.builtinStatus, R.id.urlText,
                     R.id.filesHelp, R.id.filesStatus, R.id.scheduledHelp, R.id.scheduledStatus,
-                    R.id.aboutText, R.id.memoryHelp,
-                    R.id.memoryEmpty, R.id.settingsHelp -> p.textSecondary
+                    R.id.aboutText, R.id.memoryHelp, R.id.screenControlHelp, R.id.memoryEmpty ->
+                        p.textSecondary
                     else -> p.textPrimary
                 })
             }
@@ -189,5 +266,77 @@ object Ui {
                 for (i in 0 until v.childCount) styleChildren(v.getChildAt(i), p)
             }
         }
+    }
+
+    /** Simple bottom sheet: rounded top surface, hairline border, drag handle, slide-in motion. */
+    fun bottomSheet(
+        activity: Activity,
+        p: Palette,
+        title: String,
+        message: String,
+        actionLabel: String = "Close",
+        onAction: (() -> Unit)? = null
+    ) {
+        val density = activity.resources.displayMetrics.density
+        val d = Dialog(activity)
+        d.requestWindowFeature(android.view.Window.FEATURE_NO_TITLE)
+        val content = LinearLayout(activity).apply {
+            orientation = LinearLayout.VERTICAL
+            background = sheetBackground(p, density)
+            setPadding((24 * density).toInt(), (12 * density).toInt(), (24 * density).toInt(), (24 * density).toInt())
+            clipToOutline = true
+        }
+        val handle = View(activity).apply {
+            background = rounded(density, withAlpha(p.textSecondary, 0.45f), null, 0f, 2f)
+        }
+        content.addView(handle, LinearLayout.LayoutParams((36 * density).toInt(), (4 * density).toInt()).apply {
+            gravity = Gravity.CENTER_HORIZONTAL
+            bottomMargin = (20 * density).toInt()
+        })
+        val titleView = TextView(activity).apply {
+            text = title
+            textSize = 17f
+            setTypeface(typeface, android.graphics.Typeface.BOLD)
+            setTextColor(p.textPrimary)
+        }
+        content.addView(titleView)
+        val bodyView = TextView(activity).apply {
+            text = message
+            textSize = 15f
+            setTextColor(p.textSecondary)
+            setLineSpacing((4 * density), 1f)
+            setPadding(0, (8 * density).toInt(), 0, (20 * density).toInt())
+        }
+        content.addView(bodyView)
+        val action = Button(activity).apply {
+            text = actionLabel
+            isAllCaps = false
+            textSize = 15f
+            minHeight = (48 * density).toInt()
+            setOnClickListener {
+                d.dismiss()
+                onAction?.invoke()
+            }
+        }
+        primaryButton(action, p, density, 14f)
+        content.addView(action, LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT))
+
+        d.setContentView(content)
+        d.window?.apply {
+            setBackgroundDrawable(ColorDrawable(Color.TRANSPARENT))
+            setLayout(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT)
+            setGravity(Gravity.BOTTOM)
+            attributes = attributes.apply {
+                dimAmount = 0.55f
+                windowAnimations = android.R.style.Animation_Dialog
+            }
+        }
+        d.setOnShowListener {
+            val w = d.window ?: return@setOnShowListener
+            w.decorView.alpha = 0f
+            w.decorView.translationY = 48f * density
+            w.decorView.animate().alpha(1f).translationY(0f).setDuration(MOTION_BASE).setInterpolator(DecelerateInterpolator()).start()
+        }
+        d.show()
     }
 }

@@ -35,22 +35,26 @@ class ScheduledActivity : AppCompatActivity() {
         title.setTextColor(palette.textPrimary)
         help.setTextColor(palette.textSecondary)
         status.setTextColor(palette.textSecondary)
+        Ui.iconButton(findViewById(R.id.scheduledBackButton), palette, resources.displayMetrics.density)
+        findViewById<android.view.View>(R.id.scheduledBackButton).setOnClickListener { finish() }
         render("")
     }
 
     private fun render(message: String) {
         list.removeAllViews()
         val jobs = (db as JobStore).activeJobs()
-        help.text = if (jobs.isEmpty()) "No scheduled jobs yet." else "Newest first. Tap Cancel to remove a job."
+        help.text = if (jobs.isEmpty()) "Jobs run in the background and wait for you here." else "Newest first. Tap Cancel to remove a job."
         status.text = message
         status.visibility = if (message.isBlank()) View.GONE else View.VISIBLE
         val density = resources.displayMetrics.density
         if (jobs.isEmpty()) {
             val empty = TextView(this)
-            empty.text = "No scheduled jobs."
+            empty.text = "No scheduled jobs yet. Ask Rook to do something later or on a schedule."
             empty.textSize = 15f
             empty.setTextColor(palette.textSecondary)
-            empty.setPadding(0, (24 * density).toInt(), 0, 0)
+            empty.gravity = android.view.Gravity.CENTER_HORIZONTAL
+            empty.setLineSpacing((3 * density), 1f)
+            empty.setPadding((16 * density).toInt(), (32 * density).toInt(), (16 * density).toInt(), 0)
             list.addView(empty)
             return
         }
@@ -62,14 +66,16 @@ class ScheduledActivity : AppCompatActivity() {
             val next = row.findViewById<TextView>(R.id.scheduledNextText)
             val cancel = row.findViewById<Button>(R.id.scheduledCancelButton)
             card.background = Ui.cardBackground(density, palette.cardTop, palette.cardBottom, palette.cardStroke, 20f)
-            Ui.elevate(card, density, 3f, palette.glow)
+            Ui.elevate(card, density, 1f, null)
+            val icon = (card.getChildAt(0) as? LinearLayout)?.getChildAt(0) as? android.widget.ImageView
+            icon?.imageTintList = android.content.res.ColorStateList.valueOf(palette.accentTop)
             jobText.text = job.what
             jobText.setTextColor(palette.textOnCard)
             val repeat = if (job.periodic) "  Repeats every ${job.intervalMinutes} minutes." else ""
             next.text = "Runs next: ${JobText.formatNextLong(job.nextRunAt)}.${if (job.periodic) "\n" + repeat.trim() else ""}"
             next.setTextColor(palette.textSecondary)
             cancel.stateListAnimator = null
-            Ui.quietButton(cancel, palette, density, 12f)
+            Ui.dangerButton(cancel, palette, density, 12f)
             cancel.setOnClickListener {
                 try {
                     WorkManager.getInstance(this).cancelUniqueWork(job.uniqueName)

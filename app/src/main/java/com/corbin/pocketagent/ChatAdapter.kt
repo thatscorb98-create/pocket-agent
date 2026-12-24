@@ -80,6 +80,10 @@ class ChatAdapter : RecyclerView.Adapter<RecyclerView.ViewHolder>() {
     private fun isImageName(name: String): Boolean =
         name.substringAfterLast('.', "").lowercase() in setOf("png", "jpg", "jpeg", "webp", "gif", "bmp")
 
+    private fun tint(v: ImageView, color: Int) {
+        v.imageTintList = android.content.res.ColorStateList.valueOf(color)
+    }
+
     override fun onBindViewHolder(holder: RecyclerView.ViewHolder, position: Int) {
         val density = holder.itemView.resources.displayMetrics.density
         val item = items[position]
@@ -88,51 +92,62 @@ class ChatAdapter : RecyclerView.Adapter<RecyclerView.ViewHolder>() {
         if (animateLast && position == items.size - 1 && item !is UiItem.Welcome) {
             animateLast = false
             holder.itemView.alpha = 0f
-            holder.itemView.translationY = 14f * density
-            holder.itemView.animate().alpha(1f).translationY(0f).setDuration(240).start()
+            holder.itemView.translationY = 12f * density
+            holder.itemView.animate().alpha(1f).translationY(0f).setDuration(Ui.MOTION_SLOW).start()
         }
         when (item) {
             is UiItem.User -> {
                 val card = holder.itemView.findViewById<LinearLayout>(R.id.card)
-                card.background = Ui.cardBackground(density, palette.userTop, palette.userBottom, palette.userStroke, 20f)
-                Ui.elevate(card, density, 4f, palette.glow)
+                card.background = Ui.cardBackground(density, palette.userTop, palette.userBottom, palette.userStroke, 22f)
+                Ui.elevate(card, density, 2f, palette.glow)
                 val tv = holder.itemView.findViewById<TextView>(R.id.messageText)
                 tv.text = if (item.attachName != null) "${item.text}\n[Attached: ${item.attachName}]".trim() else item.text
                 tv.setTextColor(palette.textOnUser)
             }
             is UiItem.Agent -> {
                 val card = holder.itemView.findViewById<LinearLayout>(R.id.card)
-                card.background = Ui.cardBackground(density, palette.cardTop, palette.cardBottom, palette.cardStroke, 20f)
-                Ui.elevate(card, density, 3f, palette.glow)
+                card.background = Ui.cardBackground(density, palette.cardTop, palette.cardBottom, palette.cardStroke, 22f)
+                Ui.elevate(card, density, 1f, null)
                 val tv = holder.itemView.findViewById<TextView>(R.id.messageText)
                 tv.text = item.text
                 tv.setTextColor(if (item.isError) palette.errorText else palette.textOnCard)
             }
             is UiItem.Step -> {
                 val card = holder.itemView.findViewById<LinearLayout>(R.id.card)
-                card.background = Ui.gradient(density, palette.stepFill, palette.stepFill, palette.stepStroke, 1f, 12f)
-                Ui.elevate(card, density, 1f, null)
+                card.background = null
+                card.elevation = 0f
+                val icon = holder.itemView.findViewById<ImageView>(R.id.stepIcon)
                 val tv = holder.itemView.findViewById<TextView>(R.id.stepText)
-                val prefix = when (item.state) {
-                    StepState.RUNNING -> "\u25B8 "
-                    StepState.DONE -> "\u2713 "
-                    StepState.FAILED -> "\u2717 "
+                when (item.state) {
+                    StepState.RUNNING -> {
+                        icon.setImageResource(R.drawable.ic_chevron_right)
+                        tint(icon, palette.textSecondary)
+                    }
+                    StepState.DONE -> {
+                        icon.setImageResource(R.drawable.ic_check)
+                        tint(icon, palette.successText)
+                    }
+                    StepState.FAILED -> {
+                        icon.setImageResource(R.drawable.ic_close)
+                        tint(icon, palette.errorText)
+                    }
                 }
-                tv.text = prefix + item.label
+                tv.text = item.label
                 tv.setTextColor(palette.stepText)
                 tv.visibility = if (item.label.isBlank()) View.GONE else View.VISIBLE
+                card.visibility = if (item.label.isBlank()) View.GONE else View.VISIBLE
             }
             is UiItem.Ask -> {
                 val card = holder.itemView.findViewById<LinearLayout>(R.id.card)
                 card.background = Ui.cardBackground(density, palette.cardTop, palette.cardBottom, palette.cardStroke, 20f)
-                Ui.elevate(card, density, 3f, palette.glow)
+                Ui.elevate(card, density, 1f, null)
                 val question = holder.itemView.findViewById<TextView>(R.id.askQuestion)
                 question.text = item.question
                 question.setTextColor(palette.textOnCard)
                 val input = holder.itemView.findViewById<EditText>(R.id.askInput)
                 val button = holder.itemView.findViewById<Button>(R.id.askButton)
                 val answer = holder.itemView.findViewById<TextView>(R.id.askAnswer)
-                input.background = Ui.gradient(density, palette.inputFill, palette.inputFill, palette.inputStroke, 1.3f, 12f)
+                input.background = Ui.gradient(density, palette.inputFill, palette.inputFill, palette.inputStroke, 1f, 12f)
                 input.setTextColor(palette.inputText)
                 input.setHintTextColor(palette.inputHint)
                 Ui.primaryButton(button, palette, density, 12f)
@@ -156,7 +171,7 @@ class ChatAdapter : RecyclerView.Adapter<RecyclerView.ViewHolder>() {
             is UiItem.PhoneSetup -> {
                 val card = holder.itemView.findViewById<LinearLayout>(R.id.card)
                 card.background = Ui.cardBackground(density, palette.cardTop, palette.cardBottom, palette.cardStroke, 20f)
-                Ui.elevate(card, density, 3f, palette.glow)
+                Ui.elevate(card, density, 1f, null)
                 val tv = holder.itemView.findViewById<TextView>(R.id.phoneSetupText)
                 tv.text = item.text
                 tv.setTextColor(palette.textOnCard)
@@ -167,7 +182,7 @@ class ChatAdapter : RecyclerView.Adapter<RecyclerView.ViewHolder>() {
             is UiItem.FileOffer -> {
                 val card = holder.itemView.findViewById<LinearLayout>(R.id.fileOfferCard)
                 card.background = Ui.cardBackground(density, palette.cardTop, palette.cardBottom, palette.cardStroke, 20f)
-                Ui.elevate(card, density, 4f, palette.glow)
+                Ui.elevate(card, density, 1f, null)
                 val tv = holder.itemView.findViewById<TextView>(R.id.fileOfferText)
                 val image = holder.itemView.findViewById<ImageView>(R.id.fileOfferImage)
                 val open = holder.itemView.findViewById<Button>(R.id.fileOfferOpen)
@@ -181,7 +196,7 @@ class ChatAdapter : RecyclerView.Adapter<RecyclerView.ViewHolder>() {
                         image.visibility = View.VISIBLE
                         image.clipToOutline = true
                         image.outlineProvider = android.view.ViewOutlineProvider.BACKGROUND
-                        image.background = Ui.rounded(density, palette.stepFill, palette.stepStroke, 1f, 16f)
+                        image.background = Ui.rounded(density, palette.stepFill, palette.cardStroke, 1f, 16f)
                     } else {
                         image.visibility = View.GONE
                     }
@@ -193,7 +208,6 @@ class ChatAdapter : RecyclerView.Adapter<RecyclerView.ViewHolder>() {
                 tv.setTextColor(palette.textOnCard)
                 open.text = "View"
                 Ui.primaryButton(open, palette, density, 12f)
-                Ui.elevate(open, density, 2f, palette.glow)
                 Ui.quietButton(share, palette, density, 12f)
                 val openIt = { onOpenFile?.invoke(item.name) }
                 card.setOnClickListener { openIt() }
@@ -202,15 +216,18 @@ class ChatAdapter : RecyclerView.Adapter<RecyclerView.ViewHolder>() {
             }
             is UiItem.Welcome -> {
                 val card = holder.itemView.findViewById<LinearLayout>(R.id.welcomeCard)
-                card.background = Ui.cardBackground(density, palette.cardTop, palette.cardBottom, palette.cardStroke, 24f)
-                Ui.elevate(card, density, 6f, palette.glow)
+                card.background = Ui.cardBackground(density, palette.cardTop, palette.cardBottom, palette.cardStroke, 20f)
+                Ui.elevate(card, density, 1f, null)
                 val icon = holder.itemView.findViewById<ImageView>(R.id.welcomeIcon)
-                icon.setColorFilter(palette.accentTop)
+                icon.setImageResource(R.drawable.ic_rook_line)
+                icon.setPaddingRelative((8 * density).toInt(), (8 * density).toInt(), (8 * density).toInt(), (8 * density).toInt())
+                icon.background = Ui.rounded(density, palette.badgeFill, palette.cardStroke, 1f, 12f)
+                tint(icon, palette.accentTop)
                 val title = holder.itemView.findViewById<TextView>(R.id.welcomeTitle)
                 title.setTextColor(palette.textOnCard)
                 val body = holder.itemView.findViewById<TextView>(R.id.welcomeText)
                 body.text = item.text
-                body.setTextColor(palette.textOnCard)
+                body.setTextColor(palette.textSecondary)
                 val tips = listOf(
                     R.id.welcomeP1 to "Open example.com and tell me its title",
                     R.id.welcomeP2 to "Make a one-page PDF about chess openings",
@@ -219,19 +236,19 @@ class ChatAdapter : RecyclerView.Adapter<RecyclerView.ViewHolder>() {
                 for ((id, text) in tips) {
                     val b = holder.itemView.findViewById<Button>(id)
                     b.text = text
-                    Ui.quietButton(b, palette, density, 14f)
+                    Ui.quietButton(b, palette, density, 12f)
                     b.setOnClickListener { onSuggestion?.invoke(text) }
                 }
             }
             UiItem.Typing -> {
                 val card = holder.itemView.findViewById<LinearLayout>(R.id.typingCard)
-                card.background = Ui.cardBackground(density, palette.stepFill, palette.stepFill, palette.stepStroke, 18f)
-                Ui.elevate(card, density, 2f, null)
+                card.background = Ui.cardBackground(density, palette.cardTop, palette.cardBottom, palette.cardStroke, 18f)
+                Ui.elevate(card, density, 1f, null)
                 val dots = holder.itemView.findViewById<TypingDotsView>(R.id.typingDots)
-                dots.setDotColor(palette.stepText)
+                dots.setDotColor(palette.textSecondary)
                 val tv = holder.itemView.findViewById<TextView>(R.id.typingText)
                 tv.text = if (palette.showIncognitoBadge) "Abliterated is thinking" else "Rook is thinking"
-                tv.setTextColor(palette.stepText)
+                tv.setTextColor(palette.textSecondary)
             }
         }
     }

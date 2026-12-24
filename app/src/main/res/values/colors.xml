@@ -1,7 +1,7 @@
 <?xml version="1.0" encoding="utf-8"?>
 <resources>
-    <color name="normal_bg">#070C16</color>
-    <color name="accent_blue">#2F7BFF</color>
-    <color name="text_primary">#FFFFFF</color>
-    <color name="text_secondary">#9FB3D1</color>
+    <color name="normal_bg">#05070C</color>
+    <color name="accent_blue">#0A84FF</color>
+    <color name="text_primary">#F5F7FB</color>
+    <color name="text_secondary">#8A9AB3</color>
 </resources>

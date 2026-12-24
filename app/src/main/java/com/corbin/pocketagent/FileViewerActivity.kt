@@ -24,6 +24,7 @@ import android.view.View
 import android.view.ViewGroup
 import android.widget.Button
 import android.widget.FrameLayout
+import android.widget.ImageButton
 import android.widget.HorizontalScrollView
 import android.widget.ImageView
 import android.widget.LinearLayout
@@ -67,9 +68,12 @@ class FileViewerActivity : AppCompatActivity() {
         root.background = Ui.screenBackground(palette)
         title.setTextColor(palette.textPrimary)
         content.setBackgroundColor(Color.TRANSPARENT)
-
-        findViewById<Button>(R.id.viewerBackButton).setOnClickListener { finish() }
-        val share = findViewById<Button>(R.id.viewerShareButton)
+        findViewById<View>(R.id.viewerDivider).setBackgroundColor(palette.divider)
+        val density = resources.displayMetrics.density
+        Ui.iconButton(findViewById<ImageButton>(R.id.viewerBackButton), palette, density)
+        findViewById<View>(R.id.viewerBackButton).setOnClickListener { finish() }
+        val share = findViewById<ImageButton>(R.id.viewerShareButton)
+        Ui.iconButton(share, palette, density)
         share.setOnClickListener {
             val f = shownFile ?: return@setOnClickListener
             val r = FileIntents.share(this, f)
@@ -142,13 +146,13 @@ class FileViewerActivity : AppCompatActivity() {
         for (block in blocks) {
             when (block.kind) {
                 MdKind.CODE -> box.addView(codeView(block.spans.joinToString("") { it.text }))
-                MdKind.BULLET -> box.addView(blockText("•  ", block.spans, 16f, palette.textPrimary, 8))
-                MdKind.NUMBERED -> box.addView(blockText("${block.ordinal}.  ", block.spans, 16f, palette.textPrimary, 8))
-                MdKind.H1 -> box.addView(blockText("", block.spans, 25f, palette.textPrimary, 16, bold = true, topPad = 12))
-                MdKind.H2 -> box.addView(blockText("", block.spans, 20f, palette.textPrimary, 13, bold = true, topPad = 12))
-                MdKind.H3 -> box.addView(blockText("", block.spans, 17f, palette.textPrimary, 10, bold = true, topPad = 10))
+                MdKind.BULLET -> box.addView(blockText("•  ", block.spans, 15f, palette.textPrimary, 8))
+                MdKind.NUMBERED -> box.addView(blockText("${block.ordinal}.  ", block.spans, 15f, palette.textPrimary, 8))
+                MdKind.H1 -> box.addView(blockText("", block.spans, 17f, palette.textPrimary, 16, bold = true, topPad = 12))
+                MdKind.H2 -> box.addView(blockText("", block.spans, 15f, palette.textPrimary, 12, bold = true, topPad = 12))
+                MdKind.H3 -> box.addView(blockText("", block.spans, 15f, palette.textPrimary, 8, bold = true, topPad = 10))
                 MdKind.QUOTE -> box.addView(blockText("", block.spans, 15f, palette.textSecondary, 8, italicAll = true))
-                MdKind.PARAGRAPH -> box.addView(blockText("", block.spans, 16f, palette.textPrimary, 6))
+                MdKind.PARAGRAPH -> box.addView(blockText("", block.spans, 15f, palette.textPrimary, 6))
             }
         }
         addScroll(box)
@@ -217,7 +221,7 @@ class FileViewerActivity : AppCompatActivity() {
         val tv = TextView(this)
         tv.text = text
         tv.typeface = Typeface.MONOSPACE
-        tv.setTextSize(TypedValue.COMPLEX_UNIT_SP, 13.5f)
+        tv.setTextSize(TypedValue.COMPLEX_UNIT_SP, 13f)
         tv.setTextColor(palette.stepText)
         tv.setLineSpacing(0f, 1.15f)
         tv.setTextIsSelectable(true)
@@ -262,24 +266,24 @@ class FileViewerActivity : AppCompatActivity() {
             tv.text = ssb
             when (block.kind) {
                 DocxKind.TITLE -> {
-                    tv.setTextSize(TypedValue.COMPLEX_UNIT_SP, 25f)
+                    tv.setTextSize(TypedValue.COMPLEX_UNIT_SP, 17f)
                     tv.setTextColor(palette.textPrimary)
                     tv.setTypeface(Typeface.DEFAULT, Typeface.BOLD)
                     tv.setPadding(0, dp(4), 0, dp(14))
                 }
                 DocxKind.HEADING -> {
-                    tv.setTextSize(TypedValue.COMPLEX_UNIT_SP, 20f)
+                    tv.setTextSize(TypedValue.COMPLEX_UNIT_SP, 15f)
                     tv.setTextColor(palette.textPrimary)
                     tv.setTypeface(Typeface.DEFAULT, Typeface.BOLD)
                     tv.setPadding(0, dp(12), 0, dp(8))
                 }
                 DocxKind.LIST -> {
-                    tv.setTextSize(TypedValue.COMPLEX_UNIT_SP, 16f)
+                    tv.setTextSize(TypedValue.COMPLEX_UNIT_SP, 15f)
                     tv.setTextColor(palette.textPrimary)
                     tv.setPadding(dp(6), 0, 0, dp(7))
                 }
                 DocxKind.PARAGRAPH -> {
-                    tv.setTextSize(TypedValue.COMPLEX_UNIT_SP, 16f)
+                    tv.setTextSize(TypedValue.COMPLEX_UNIT_SP, 15f)
                     tv.setTextColor(palette.textPrimary)
                     tv.setPadding(0, 0, 0, dp(9))
                 }
@@ -308,7 +312,7 @@ class FileViewerActivity : AppCompatActivity() {
                 val value = row.getOrNull(c).orEmpty()
                 val cell = TextView(this)
                 cell.text = value
-                cell.setTextSize(TypedValue.COMPLEX_UNIT_SP, if (isHeader) 14f else 14.5f)
+                cell.setTextSize(TypedValue.COMPLEX_UNIT_SP, 13f)
                 cell.setLineSpacing(0f, 1.12f)
                 cell.maxWidth = dp(230)
                 cell.minWidth = dp(96)
@@ -342,7 +346,7 @@ class FileViewerActivity : AppCompatActivity() {
     private fun renderText(file: File) {
         val raw = file.readBytes()
         val text = if (raw.size > 2 * 1024 * 1024) String(raw, 0, 2 * 1024 * 1024, Charsets.UTF_8) + "\n\n[File cut at 2 MB for preview.]" else String(raw, Charsets.UTF_8)
-        val tv = simpleText(text.ifEmpty { "This file is empty." }, 15f, palette.textPrimary)
+        val tv = simpleText(text.ifEmpty { "This file is empty." }, 13f, palette.textPrimary)
         tv.typeface = Typeface.MONOSPACE
         tv.setPadding(dp(18), dp(16), dp(18), dp(28))
         addScroll(tv)
@@ -369,6 +373,8 @@ class FileViewerActivity : AppCompatActivity() {
         zoom.setBackgroundColor(Color.BLACK)
         zoom.setImageBitmap(bmp)
         content.setBackgroundColor(Color.BLACK)
+        findViewById<View>(R.id.viewerRoot).setBackgroundColor(Color.BLACK)
+        findViewById<View>(R.id.viewerDivider).setBackgroundColor(0xFF1A1A1A.toInt())
         content.addView(zoom, FrameLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.MATCH_PARENT))
     }
 

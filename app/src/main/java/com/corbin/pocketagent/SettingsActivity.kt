@@ -22,14 +22,32 @@ class SettingsActivity : AppCompatActivity() {
             else -> Mode.NORMAL
         }
         val root = findViewById<android.view.View>(R.id.settingsRoot)
+        val p = Palettes.forMode(mode)
+        val d = resources.displayMetrics.density
         Ui.applyEdgeToEdge(this, root, root)
-        Ui.styleScreen(root, Palettes.forMode(mode))
+        Ui.styleScreen(root, p)
+
+        Ui.iconButton(findViewById(R.id.settingsBackButton), p, d)
+        findViewById<android.view.View>(R.id.settingsBackButton).setOnClickListener { finish() }
+        val cardIds = listOf(R.id.settingsCardBuiltin, R.id.settingsCardCustom, R.id.settingsCardHands, R.id.settingsCardMemory)
+        for (id in cardIds) {
+            findViewById<android.view.View>(id).background = Ui.cardBackground(d, p.cardTop, p.cardBottom, p.cardStroke, 20f)
+        }
+        val iconIds = listOf(R.id.settingsIconBuiltin, R.id.settingsIconCustom, R.id.settingsIconHands, R.id.settingsIconMemory)
+        for (id in iconIds) {
+            val iv = findViewById<android.widget.ImageView>(id)
+            iv.imageTintList = android.content.res.ColorStateList.valueOf(p.accentTop)
+        }
+        val titleIds = listOf(R.id.settingsTitleBuiltin, R.id.settingsTitleCustom, R.id.settingsTitleHands, R.id.settingsTitleMemory)
+        for (id in titleIds) findViewById<TextView>(id).setTextColor(p.textPrimary)
+        val labelIds = listOf(R.id.settingsLabelUrl, R.id.settingsLabelKey, R.id.settingsLabelModel, R.id.settingsHelpMemory)
+        for (id in labelIds) findViewById<TextView>(id).setTextColor(if (id == R.id.settingsHelpMemory) p.textSecondary else p.textPrimary)
 
         val builtinStatus = findViewById<TextView>(R.id.builtinStatus)
         builtinStatus.text = BuiltInKeys.statusLine() +
             if (BuiltInKeys.hasAny()) "" else "\nNormal mode will say so on the chat screen."
         findViewById<TextView>(R.id.aboutText).text =
-            "Rook 1.1.0 \u00B7 package com.corbin.pocketagent\nSame package id as Fixer, so updates install in place. Built in the cloud by GitHub Actions."
+            "Rook 1.1.1 \u00B7 package com.corbin.pocketagent\nSame package id, so updates install in place and keep your chats. Built in the cloud by GitHub Actions."
 
         val baseUrl = findViewById<EditText>(R.id.customBaseUrl)
         val key = findViewById<EditText>(R.id.customKey)

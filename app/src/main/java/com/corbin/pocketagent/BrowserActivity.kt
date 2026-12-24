@@ -16,7 +16,7 @@ import android.webkit.WebSettings
 import android.webkit.WebStorage
 import android.webkit.WebView
 import android.webkit.WebViewClient
-import android.widget.Button
+import android.widget.ImageButton
 import android.widget.TextView
 import androidx.activity.OnBackPressedCallback
 import androidx.appcompat.app.AppCompatActivity
@@ -71,7 +71,9 @@ class BrowserActivity : AppCompatActivity(), WebHost {
         webView = findViewById(R.id.webView)
         urlText = findViewById(R.id.urlText)
         urlText.setTextColor(p.textSecondary)
-        findViewById<Button>(R.id.doneButton).setOnClickListener { finish() }
+        val done = findViewById<ImageButton>(R.id.doneButton)
+        Ui.iconButton(done, p, resources.displayMetrics.density)
+        done.setOnClickListener { finish() }
 
         val initial = intent.getStringExtra("url")?.trim().orEmpty()
         val startUrl = if (initial.startsWith("http://") || initial.startsWith("https://")) initial else "https://$initial"

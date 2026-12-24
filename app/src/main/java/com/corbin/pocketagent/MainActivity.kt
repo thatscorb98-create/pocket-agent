@@ -29,12 +29,12 @@ import android.view.inputmethod.EditorInfo
 import android.widget.Button
 import android.widget.EditText
 import android.widget.FrameLayout
+import android.widget.ImageButton
 import android.widget.ImageView
 import android.widget.LinearLayout
 import android.widget.TextView
 import android.widget.Toast
 import androidx.activity.result.contract.ActivityResultContracts
-import androidx.appcompat.app.AlertDialog
 import androidx.appcompat.app.AppCompatActivity
 import androidx.core.content.ContextCompat
 import androidx.core.content.FileProvider
@@ -59,18 +59,19 @@ class MainActivity : AppCompatActivity() {
     private lateinit var chatList: RecyclerView
     private lateinit var adapter: ChatAdapter
     private lateinit var input: EditText
-    private lateinit var sendButton: Button
-    private lateinit var attachButton: Button
+    private lateinit var sendButton: ImageButton
+    private lateinit var attachButton: ImageButton
     private lateinit var attachStatus: TextView
-    private lateinit var settingsButton: Button
-    private lateinit var speakerButton: Button
-    private lateinit var micButton: Button
+    private lateinit var settingsButton: ImageButton
+    private lateinit var speakerButton: ImageButton
+    private lateinit var micButton: ImageButton
     private lateinit var voiceStatus: TextView
     private lateinit var stopButton: Button
     private lateinit var normalButton: Button
     private lateinit var abliteratedButton: Button
-    private lateinit var scheduledButton: Button
-    private lateinit var filesButton: Button
+    private lateinit var scheduledButton: ImageButton
+    private lateinit var filesButton: ImageButton
+    private lateinit var modeSwitch: View
     private lateinit var modePill: TextView
     private lateinit var incognitoBadge: TextView
     private lateinit var titleText: TextView
@@ -222,6 +223,7 @@ class MainActivity : AppCompatActivity() {
         abliteratedButton = findViewById(R.id.abliteratedModeButton)
         scheduledButton = findViewById(R.id.scheduledButton)
         filesButton = findViewById(R.id.filesButton)
+        modeSwitch = findViewById(R.id.modeSwitch)
         modePill = findViewById(R.id.modePill)
         incognitoBadge = findViewById(R.id.incognitoBadge)
         titleText = findViewById(R.id.titleText)
@@ -234,14 +236,7 @@ class MainActivity : AppCompatActivity() {
 
         normalButton.stateListAnimator = null
         abliteratedButton.stateListAnimator = null
-        scheduledButton.stateListAnimator = null
-        filesButton.stateListAnimator = null
-        settingsButton.stateListAnimator = null
-        speakerButton.stateListAnimator = null
-        micButton.stateListAnimator = null
         stopButton.stateListAnimator = null
-        sendButton.stateListAnimator = null
-        attachButton.stateListAnimator = null
         openTaskContinue.stateListAnimator = null
 
         val docsDir = getExternalFilesDir(android.os.Environment.DIRECTORY_DOCUMENTS) ?: File(filesDir, "documents")
@@ -408,6 +403,17 @@ class MainActivity : AppCompatActivity() {
             Ui.glow(inputBar, if (hasFocus) Palettes.forMode(store.mode).glow else null)
             if (hasFocus) scrollToBottom()
         }
+        incognitoBadge.setOnClickListener {
+            if (store.isIncognito()) {
+                Ui.bottomSheet(
+                    this,
+                    Palettes.forMode(store.mode),
+                    "Incognito session",
+                    "Nothing from this chat is saved. Chat, temporary files and browser data are deleted when you leave Abliterated mode or close the app.",
+                    "Got it"
+                )
+            }
+        }
 
         // Restore the saved Normal chat. In-memory only for incognito.
         val saved = memory.recentMessages(40)
@@ -562,14 +568,18 @@ class MainActivity : AppCompatActivity() {
             val wantNormal = mode == Mode.NORMAL
             val normalNow = pm.getComponentEnabledSetting(normal)
             val redNow = pm.getComponentEnabledSetting(red)
+            // DEFAULT (0) means "use the manifest value": Normal is enabled by default, red is disabled.
+            val normalOn = normalNow == PackageManager.COMPONENT_ENABLED_STATE_ENABLED ||
+                normalNow == PackageManager.COMPONENT_ENABLED_STATE_DEFAULT
+            val redOn = redNow == PackageManager.COMPONENT_ENABLED_STATE_ENABLED
             val desiredOn = PackageManager.COMPONENT_ENABLED_STATE_ENABLED
             val desiredOff = PackageManager.COMPONENT_ENABLED_STATE_DISABLED
             if (wantNormal) {
-                if (normalNow != desiredOn) pm.setComponentEnabledSetting(normal, desiredOn, PackageManager.DONT_KILL_APP)
-                if (redNow != desiredOff) pm.setComponentEnabledSetting(red, desiredOff, PackageManager.DONT_KILL_APP)
+                if (!normalOn) pm.setComponentEnabledSetting(normal, desiredOn, PackageManager.DONT_KILL_APP)
+                if (redOn) pm.setComponentEnabledSetting(red, desiredOff, PackageManager.DONT_KILL_APP)
             } else {
-                if (redNow != desiredOn) pm.setComponentEnabledSetting(red, desiredOn, PackageManager.DONT_KILL_APP)
-                if (normalNow != desiredOff) pm.setComponentEnabledSetting(normal, desiredOff, PackageManager.DONT_KILL_APP)
+                if (!redOn) pm.setComponentEnabledSetting(red, desiredOn, PackageManager.DONT_KILL_APP)
+                if (normalOn) pm.setComponentEnabledSetting(normal, desiredOff, PackageManager.DONT_KILL_APP)
             }
         } catch (e: Exception) {
             // Launcher switching is cosmetic. Chat never depends on it.
@@ -584,15 +594,13 @@ class MainActivity : AppCompatActivity() {
         }
         if (newMode == Mode.ABLITERATED && abliteratedEndpoint() == null) {
             // Abliterated mode stays off. Never fall back to the normal model.
-            AlertDialog.Builder(this)
-                .setTitle("Abliterated mode is off")
-                .setMessage(
-                    "Abliterated mode needs its built-in model key or a custom endpoint in Settings. " +
-                        "It will not fall back to the normal model."
-                )
-                .setPositiveButton("Open Settings") { _, _ -> openSettings() }
-                .setNegativeButton("Cancel", null)
-                .show()
+            Ui.bottomSheet(
+                this,
+                Palettes.forMode(store.mode),
+                "Abliterated mode is off",
+                "Abliterated mode needs its built-in model key or a custom endpoint in Settings. It will not fall back to the normal model.",
+                "Open Settings"
+            ) { openSettings() }
             return
         }
         val leavingAbliterated = store.isIncognito()
@@ -608,7 +616,7 @@ class MainActivity : AppCompatActivity() {
             store.items().add(UiItem.Agent("Left Abliterated mode. Temporary files made there were deleted."))
         }
         if (store.mode == Mode.ABLITERATED && store.items().isEmpty()) {
-            store.items().add(UiItem.Agent(incognitoNotice))
+            store.items().add(UiItem.Welcome(greeting))
         }
         pendingAttachments = emptyList()
         pendingPrompt = ""
@@ -654,7 +662,7 @@ class MainActivity : AppCompatActivity() {
         )
         applyModeNow()
         root.post {
-            overlay.animate().alpha(0f).setDuration(300).withEndAction {
+            overlay.animate().alpha(0f).setDuration(Ui.MOTION_BASE).withEndAction {
                 root.removeView(overlay)
                 snapshot.recycle()
             }.start()
@@ -673,26 +681,25 @@ class MainActivity : AppCompatActivity() {
         titleText.setTextColor(p.textPrimary)
 
         modePill.text = p.pillText
-        modePill.background = Ui.gradient(d, p.accentTop, p.accentBottom, null, 0f, 12f)
+        modePill.background = Ui.gradient(d, p.accentTop, p.accentBottom, null, 0f, 8f)
         modePill.setTextColor(p.accentText)
-        Ui.elevate(modePill, d, 3f, p.glow)
 
         incognitoBadge.visibility = if (p.showIncognitoBadge) View.VISIBLE else View.GONE
-        incognitoBadge.background = Ui.gradient(d, p.inputBarFill, p.inputFill, p.cardStroke, 1.5f, 10f)
+        incognitoBadge.background = Ui.rounded(d, p.badgeFill, p.cardStroke, 1f, 8f)
         incognitoBadge.setTextColor(p.textPrimary)
 
-        Ui.quietButton(settingsButton, p, d, 12f)
-        Ui.quietButton(scheduledButton, p, d, 14f)
-        Ui.quietButton(filesButton, p, d, 14f)
+        Ui.iconButton(settingsButton, p, d)
+        Ui.iconButton(scheduledButton, p, d)
+        Ui.iconButton(filesButton, p, d)
 
-        styleModeButton(normalButton, store.mode == Mode.NORMAL, p, d)
-        styleModeButton(abliteratedButton, store.mode == Mode.ABLITERATED, p, d)
+        modeSwitch.background = Ui.rounded(d, p.trackFill, p.inputBarStroke, 1f, 14f)
+        Ui.segmentButton(normalButton, store.mode == Mode.NORMAL, p, d)
+        Ui.segmentButton(abliteratedButton, store.mode == Mode.ABLITERATED, p, d)
 
         divider.setBackgroundColor(p.divider)
 
         openTaskText.setTextColor(p.textSecondary)
-        openTaskContinue.background = Ui.rounded(d, p.inputFill, p.inputStroke, 1.5f, 10f)
-        openTaskContinue.setTextColor(p.textPrimary)
+        Ui.quietButton(openTaskContinue, p, d, 10f)
 
         // Notice line: plain warning when the build has no key, incognito reminder in abliterated mode.
         when {
@@ -712,12 +719,12 @@ class MainActivity : AppCompatActivity() {
             }
         }
 
-        Ui.quietButton(attachButton, p, d, 14f)
+        Ui.iconButton(attachButton, p, d, p.textSecondary)
         attachStatus.setTextColor(p.textSecondary)
         styleVoiceControls(p, d)
 
-        inputBar.background = Ui.gradient(d, p.inputBarFill, p.inputFill, p.inputBarStroke, 1.3f, 26f)
-        Ui.elevate(inputBar, d, 8f, p.glow)
+        inputBar.background = Ui.gradient(d, p.inputBarFill, p.inputFill, p.inputBarStroke, 1f, 26f)
+        Ui.elevate(inputBar, d, 8f, if (input.hasFocus()) p.glow else null)
         input.setBackgroundColor(Color.TRANSPARENT)
         input.setTextColor(p.inputText)
         input.setHintTextColor(p.inputHint)
@@ -731,24 +738,11 @@ class MainActivity : AppCompatActivity() {
         scrollToBottom()
     }
 
-    private fun styleModeButton(button: Button, active: Boolean, p: Palette, d: Float) {
-        if (active) {
-            val shape = Ui.gradient(d, p.accentTop, p.accentBottom, null, 0f, 14f)
-            button.background = Ui.pressable(shape, 0x44FFFFFF)
-            button.setTextColor(p.accentText)
-            Ui.elevate(button, d, 5f, p.glow)
-        } else {
-            Ui.quietButton(button, p, d, 14f)
-            button.setTextColor(p.textSecondary)
-            button.elevation = 0f
-        }
-    }
-
     private fun styleVoiceControls(p: Palette, d: Float) {
-        Ui.quietButton(speakerButton, p, d, 12f)
-        Ui.quietButton(micButton, p, d, 14f)
-        micButton.text = if (listening) "Listening" else "Mic"
-        if (listening) Ui.primaryButton(micButton, p, d, 14f)
+        val voiceOn = VoicePrefs.speakerEnabled(this)
+        Ui.iconButton(speakerButton, p, d, if (voiceOn) p.accentTop else p.textSecondary)
+        Ui.iconButton(micButton, p, d, p.textSecondary)
+        if (listening) Ui.filledIconButton(micButton, p, d, p.accentTop, p.accentBottom, p.accentText)
         voiceStatus.setTextColor(if (voiceStatusError) p.errorText else p.textSecondary)
         stopButton.background = Ui.rounded(d, 0xFFD91E1E.toInt(), null, 0f, 18f)
         stopButton.setTextColor(0xFFFFFFFF.toInt())
@@ -759,11 +753,13 @@ class MainActivity : AppCompatActivity() {
         val p = Palettes.forMode(store.mode)
         val d = resources.displayMetrics.density
         sendButton.isEnabled = !busy
-        val shape = if (busy) Ui.rounded(d, p.buttonDisabled, null, 0f, 16f)
-        else Ui.gradient(d, p.accentTop, p.accentBottom, null, 0f, 16f)
-        sendButton.background = Ui.pressable(shape, 0x44FFFFFF)
-        sendButton.setTextColor(p.buttonText)
-        Ui.elevate(sendButton, d, if (busy) 0f else 4f, if (!busy) p.glow else null)
+        sendButton.alpha = if (busy) 0.55f else 1f
+        if (busy) {
+            Ui.filledIconButton(sendButton, p, d, p.buttonDisabled, p.buttonDisabled, p.inputHint)
+        } else {
+            Ui.filledIconButton(sendButton, p, d, p.accentTop, p.accentBottom, p.buttonText)
+            Ui.elevate(sendButton, d, 3f, p.glow)
+        }
     }
 
     private fun updateAttachStatus() {
@@ -1148,20 +1144,19 @@ class MainActivity : AppCompatActivity() {
     private fun setListeningUi(on: Boolean) {
         val p = Palettes.forMode(store.mode)
         val d = resources.displayMetrics.density
-        micButton.text = if (on) "Listening" else "Mic"
         if (on) {
-            micButton.background = Ui.rounded(d, p.accentFill, null, 0f, 12f)
-            micButton.setTextColor(p.accentText)
-            Ui.glow(micButton, p.glow)
+            Ui.filledIconButton(micButton, p, d, p.accentTop, p.accentBottom, p.accentText)
+            micButton.contentDescription = "Listening. Release to send."
         } else {
-            micButton.background = Ui.rounded(d, p.inputFill, p.inputStroke, 1.5f, 12f)
-            micButton.setTextColor(p.textPrimary)
-            Ui.glow(micButton, null)
+            Ui.iconButton(micButton, p, d, p.textSecondary)
+            micButton.contentDescription = "Hold to speak"
         }
     }
 
     private fun updateSpeakerButton() {
-        speakerButton.text = if (VoicePrefs.speakerEnabled(this)) "Voice on" else "Voice off"
+        val on = VoicePrefs.speakerEnabled(this)
+        speakerButton.setImageResource(if (on) R.drawable.ic_volume else R.drawable.ic_volume_off)
+        speakerButton.contentDescription = if (on) "Voice on" else "Voice off"
     }
 
     private fun setVoiceStatus(msg: String, error: Boolean) {

@@ -3,181 +3,343 @@
     android:id="@+id/settingsRoot"
     android:layout_width="match_parent"
     android:layout_height="match_parent"
+    android:clipToPadding="false"
     android:fillViewport="true">
 
     <LinearLayout
         android:layout_width="match_parent"
         android:layout_height="wrap_content"
         android:orientation="vertical"
-        android:padding="18dp">
+        android:paddingStart="16dp"
+        android:paddingTop="8dp"
+        android:paddingEnd="16dp"
+        android:paddingBottom="24dp">
 
-        <TextView
-            android:layout_width="wrap_content"
-            android:layout_height="wrap_content"
-            android:fontFamily="sans-serif-medium"
-            android:text="Rook settings"
-            android:textSize="22sp"
-            android:textStyle="bold" />
+        <LinearLayout
+            android:layout_width="match_parent"
+            android:layout_height="56dp"
+            android:gravity="center_vertical"
+            android:orientation="horizontal">
 
-        <TextView
-            android:id="@+id/builtinStatus"
+            <ImageButton
+                android:id="@+id/settingsBackButton"
+                android:layout_width="40dp"
+                android:layout_height="40dp"
+                android:layout_marginStart="-8dp"
+                android:background="@android:color/transparent"
+                android:contentDescription="Back"
+                android:src="@drawable/ic_arrow_back" />
+
+            <TextView
+                android:layout_width="wrap_content"
+                android:layout_height="wrap_content"
+                android:layout_marginStart="8dp"
+                android:fontFamily="sans-serif-medium"
+                android:text="Settings"
+                android:textSize="17sp"
+                android:textStyle="bold" />
+        </LinearLayout>
+
+        <!-- Built-in models card -->
+        <LinearLayout
+            android:id="@+id/settingsCardBuiltin"
             android:layout_width="match_parent"
             android:layout_height="wrap_content"
-            android:layout_marginTop="10dp"
-            android:textSize="13sp" />
+            android:layout_marginTop="8dp"
+            android:orientation="vertical"
+            android:padding="16dp">
 
-        <TextView
-            android:id="@+id/settingsHelp"
+            <LinearLayout
+                android:layout_width="match_parent"
+                android:layout_height="wrap_content"
+                android:gravity="center_vertical"
+                android:orientation="horizontal">
+
+                <ImageView
+                    android:id="@+id/settingsIconBuiltin"
+                    android:layout_width="24dp"
+                    android:layout_height="24dp"
+                    android:contentDescription="Models"
+                    android:src="@drawable/ic_rook_line" />
+
+                <TextView
+                    android:id="@+id/settingsTitleBuiltin"
+                    android:layout_width="wrap_content"
+                    android:layout_height="wrap_content"
+                    android:layout_marginStart="12dp"
+                    android:fontFamily="sans-serif-medium"
+                    android:text="Built-in models"
+                    android:textSize="17sp"
+                    android:textStyle="bold" />
+            </LinearLayout>
+
+            <TextView
+                android:id="@+id/builtinStatus"
+                android:layout_width="match_parent"
+                android:layout_height="wrap_content"
+                android:layout_marginTop="12dp"
+                android:lineSpacingExtra="3dp"
+                android:textSize="15sp" />
+
+            <TextView
+                android:id="@+id/settingsHelp"
+                android:layout_width="match_parent"
+                android:layout_height="wrap_content"
+                android:layout_marginTop="4dp"
+                android:lineSpacingExtra="3dp"
+                android:text="Normal and Abliterated both use built-in keys. Nothing to set up. The custom endpoint below is optional and only overrides Abliterated mode."
+                android:textSize="13sp" />
+        </LinearLayout>
+
+        <!-- Custom endpoint card -->
+        <LinearLayout
+            android:id="@+id/settingsCardCustom"
             android:layout_width="match_parent"
             android:layout_height="wrap_content"
-            android:layout_marginTop="4dp"
-            android:text="Normal and Abliterated both use built-in keys. Nothing to set up. The custom endpoint below is optional and only overrides Abliterated mode."
-            android:textSize="13sp" />
+            android:layout_marginTop="12dp"
+            android:orientation="vertical"
+            android:padding="16dp">
 
-        <TextView
-            android:layout_width="wrap_content"
-            android:layout_height="wrap_content"
-            android:layout_marginTop="22dp"
-            android:fontFamily="sans-serif-medium"
-            android:text="Optional custom endpoint"
-            android:textSize="15sp"
-            android:textStyle="bold" />
+            <LinearLayout
+                android:layout_width="match_parent"
+                android:layout_height="wrap_content"
+                android:gravity="center_vertical"
+                android:orientation="horizontal">
 
-        <TextView
-            android:id="@+id/settingsHelp2"
+                <ImageView
+                    android:id="@+id/settingsIconCustom"
+                    android:layout_width="24dp"
+                    android:layout_height="24dp"
+                    android:contentDescription="Custom endpoint"
+                    android:src="@drawable/ic_settings" />
+
+                <TextView
+                    android:id="@+id/settingsTitleCustom"
+                    android:layout_width="wrap_content"
+                    android:layout_height="wrap_content"
+                    android:layout_marginStart="12dp"
+                    android:fontFamily="sans-serif-medium"
+                    android:text="Custom endpoint"
+                    android:textSize="17sp"
+                    android:textStyle="bold" />
+            </LinearLayout>
+
+            <TextView
+                android:id="@+id/settingsHelp2"
+                android:layout_width="match_parent"
+                android:layout_height="wrap_content"
+                android:layout_marginTop="4dp"
+                android:lineSpacingExtra="3dp"
+                android:text="Optional. Any OpenAI-compatible chat server. Fill all three fields to override the built-in Abliterated model. Kept on this phone only."
+                android:textSize="13sp" />
+
+            <TextView
+                android:id="@+id/settingsLabelUrl"
+                style="@style/SettingsLabel"
+                android:layout_width="wrap_content"
+                android:layout_height="wrap_content"
+                android:layout_marginTop="16dp"
+                android:text="Base URL" />
+
+            <EditText
+                android:id="@+id/customBaseUrl"
+                style="@style/SettingsInput"
+                android:layout_width="match_parent"
+                android:layout_height="wrap_content"
+                android:hint="https://your-host/v1"
+                android:inputType="textUri"
+                android:importantForAutofill="no" />
+
+            <TextView
+                android:id="@+id/settingsLabelKey"
+                style="@style/SettingsLabel"
+                android:layout_width="wrap_content"
+                android:layout_height="wrap_content"
+                android:layout_marginTop="12dp"
+                android:text="API key" />
+
+            <EditText
+                android:id="@+id/customKey"
+                style="@style/SettingsInput"
+                android:layout_width="match_parent"
+                android:layout_height="wrap_content"
+                android:hint="Paste custom key"
+                android:inputType="textPassword"
+                android:importantForAutofill="no" />
+
+            <TextView
+                android:id="@+id/settingsLabelModel"
+                style="@style/SettingsLabel"
+                android:layout_width="wrap_content"
+                android:layout_height="wrap_content"
+                android:layout_marginTop="12dp"
+                android:text="Model id" />
+
+            <EditText
+                android:id="@+id/customModel"
+                style="@style/SettingsInput"
+                android:layout_width="match_parent"
+                android:layout_height="wrap_content"
+                android:hint="model id on that server"
+                android:inputType="textNoSuggestions"
+                android:importantForAutofill="no" />
+
+            <Button
+                android:id="@+id/saveButton"
+                android:layout_width="match_parent"
+                android:layout_height="wrap_content"
+                android:layout_marginTop="16dp"
+                android:minHeight="48dp"
+                android:paddingTop="12dp"
+                android:paddingBottom="12dp"
+                android:stateListAnimator="@null"
+                android:text="Save custom endpoint"
+                android:textAllCaps="false"
+                android:textSize="15sp" />
+
+            <Button
+                android:id="@+id/clearCustomButton"
+                android:layout_width="match_parent"
+                android:layout_height="wrap_content"
+                android:layout_marginTop="8dp"
+                android:minHeight="44dp"
+                android:paddingTop="10dp"
+                android:paddingBottom="10dp"
+                android:stateListAnimator="@null"
+                android:text="Clear custom endpoint"
+                android:textAllCaps="false"
+                android:textSize="15sp" />
+        </LinearLayout>
+
+        <!-- Screen control card -->
+        <LinearLayout
+            android:id="@+id/settingsCardHands"
             android:layout_width="match_parent"
             android:layout_height="wrap_content"
-            android:layout_marginTop="4dp"
-            android:text="Any OpenAI-compatible chat server. Fill all three fields to override the built-in Abliterated model. Kept on this phone only."
-            android:textSize="13sp" />
+            android:layout_marginTop="12dp"
+            android:orientation="vertical"
+            android:padding="16dp">
 
-        <TextView
-            style="@style/SettingsLabel"
-            android:layout_width="wrap_content"
-            android:layout_height="wrap_content"
-            android:layout_marginTop="14dp"
-            android:text="Base URL" />
+            <LinearLayout
+                android:layout_width="match_parent"
+                android:layout_height="wrap_content"
+                android:gravity="center_vertical"
+                android:orientation="horizontal">
 
-        <EditText
-            android:id="@+id/customBaseUrl"
-            style="@style/SettingsInput"
+                <ImageView
+                    android:id="@+id/settingsIconHands"
+                    android:layout_width="24dp"
+                    android:layout_height="24dp"
+                    android:contentDescription="Screen control"
+                    android:src="@drawable/ic_eye" />
+
+                <TextView
+                    android:id="@+id/settingsTitleHands"
+                    android:layout_width="wrap_content"
+                    android:layout_height="wrap_content"
+                    android:layout_marginStart="12dp"
+                    android:fontFamily="sans-serif-medium"
+                    android:text="Screen control"
+                    android:textSize="17sp"
+                    android:textStyle="bold" />
+            </LinearLayout>
+
+            <TextView
+                android:id="@+id/screenControlStatus"
+                android:layout_width="match_parent"
+                android:layout_height="wrap_content"
+                android:layout_marginTop="12dp"
+                android:lineSpacingExtra="3dp"
+                android:textSize="15sp" />
+
+            <TextView
+                android:id="@+id/screenControlHelp"
+                android:layout_width="match_parent"
+                android:layout_height="wrap_content"
+                android:layout_marginTop="4dp"
+                android:lineSpacingExtra="3dp"
+                android:text="Screen control stays OFF until you turn on Rook Screen Control in Accessibility settings. Rook never turns it on itself. When on, Rook can read the screen and tap for you, with a red STOP button and a 60 second cap per job. It stops on password, banking and payment screens."
+                android:textSize="13sp" />
+
+            <Button
+                android:id="@+id/screenControlButton"
+                android:layout_width="match_parent"
+                android:layout_height="wrap_content"
+                android:layout_marginTop="12dp"
+                android:minHeight="48dp"
+                android:paddingTop="12dp"
+                android:paddingBottom="12dp"
+                android:stateListAnimator="@null"
+                android:text="Open Accessibility settings"
+                android:textAllCaps="false"
+                android:textSize="15sp" />
+        </LinearLayout>
+
+        <!-- Memory card -->
+        <LinearLayout
+            android:id="@+id/settingsCardMemory"
             android:layout_width="match_parent"
             android:layout_height="wrap_content"
-            android:hint="https://your-host/v1"
-            android:inputType="textUri"
-            android:importantForAutofill="no" />
+            android:layout_marginTop="12dp"
+            android:gravity="center_vertical"
+            android:orientation="horizontal"
+            android:padding="16dp">
 
-        <TextView
-            style="@style/SettingsLabel"
-            android:layout_width="wrap_content"
-            android:layout_height="wrap_content"
-            android:layout_marginTop="10dp"
-            android:text="API key" />
+            <ImageView
+                android:id="@+id/settingsIconMemory"
+                android:layout_width="24dp"
+                android:layout_height="24dp"
+                android:contentDescription="Memory"
+                android:src="@drawable/ic_check" />
 
-        <EditText
-            android:id="@+id/customKey"
-            style="@style/SettingsInput"
-            android:layout_width="match_parent"
-            android:layout_height="wrap_content"
-            android:hint="Paste custom key"
-            android:inputType="textPassword"
-            android:importantForAutofill="no" />
+            <LinearLayout
+                android:layout_width="0dp"
+                android:layout_height="wrap_content"
+                android:layout_marginStart="12dp"
+                android:layout_weight="1"
+                android:orientation="vertical">
 
-        <TextView
-            style="@style/SettingsLabel"
-            android:layout_width="wrap_content"
-            android:layout_height="wrap_content"
-            android:layout_marginTop="10dp"
-            android:text="Model id" />
+                <TextView
+                    android:id="@+id/settingsTitleMemory"
+                    android:layout_width="wrap_content"
+                    android:layout_height="wrap_content"
+                    android:fontFamily="sans-serif-medium"
+                    android:text="What I remember"
+                    android:textSize="15sp"
+                    android:textStyle="bold" />
 
-        <EditText
-            android:id="@+id/customModel"
-            style="@style/SettingsInput"
-            android:layout_width="match_parent"
-            android:layout_height="wrap_content"
-            android:hint="model id on that server"
-            android:inputType="textNoSuggestions"
-            android:importantForAutofill="no" />
+                <TextView
+                    android:id="@+id/settingsHelpMemory"
+                    android:layout_width="match_parent"
+                    android:layout_height="wrap_content"
+                    android:layout_marginTop="2dp"
+                    android:text="Facts kept on this phone. Never in Abliterated."
+                    android:textSize="13sp" />
+            </LinearLayout>
 
-        <Button
-            android:id="@+id/saveButton"
-            android:layout_width="match_parent"
-            android:layout_height="wrap_content"
-            android:layout_marginTop="22dp"
-            android:minHeight="48dp"
-            android:paddingTop="12dp"
-            android:paddingBottom="12dp"
-            android:text="Save custom endpoint"
-            android:textAllCaps="false"
-            android:textSize="16sp" />
-
-        <Button
-            android:id="@+id/clearCustomButton"
-            android:layout_width="match_parent"
-            android:layout_height="wrap_content"
-            android:layout_marginTop="10dp"
-            android:minHeight="44dp"
-            android:paddingTop="10dp"
-            android:paddingBottom="10dp"
-            android:text="Clear custom endpoint"
-            android:textAllCaps="false"
-            android:textSize="14sp" />
-
-        <TextView
-            android:layout_width="wrap_content"
-            android:layout_height="wrap_content"
-            android:layout_marginTop="22dp"
-            android:fontFamily="sans-serif-medium"
-            android:text="Screen control (phone hands)"
-            android:textSize="15sp"
-            android:textStyle="bold" />
-
-        <TextView
-            android:id="@+id/screenControlStatus"
-            android:layout_width="match_parent"
-            android:layout_height="wrap_content"
-            android:layout_marginTop="6dp"
-            android:textSize="14sp" />
-
-        <TextView
-            android:id="@+id/screenControlHelp"
-            android:layout_width="match_parent"
-            android:layout_height="wrap_content"
-            android:layout_marginTop="4dp"
-            android:text="Screen control stays OFF until you turn on Rook Screen Control in Accessibility settings. Rook never turns it on itself. When on, Rook can read the screen and tap for you, with a red STOP button and a 60 second cap per job. It stops on password, banking and payment screens."
-            android:textSize="13sp" />
-
-        <Button
-            android:id="@+id/screenControlButton"
-            android:layout_width="match_parent"
-            android:layout_height="wrap_content"
-            android:layout_marginTop="10dp"
-            android:minHeight="48dp"
-            android:paddingTop="12dp"
-            android:paddingBottom="12dp"
-            android:text="Open Accessibility settings"
-            android:textAllCaps="false"
-            android:textSize="16sp" />
-
-        <Button
-            android:id="@+id/memoryButton"
-            android:layout_width="match_parent"
-            android:layout_height="wrap_content"
-            android:layout_marginTop="22dp"
-            android:minHeight="48dp"
-            android:paddingTop="12dp"
-            android:paddingBottom="12dp"
-            android:text="What I remember"
-            android:textAllCaps="false"
-            android:textSize="16sp" />
+            <Button
+                android:id="@+id/memoryButton"
+                android:layout_width="wrap_content"
+                android:layout_height="wrap_content"
+                android:minHeight="36dp"
+                android:minWidth="0dp"
+                android:paddingStart="12dp"
+                android:paddingTop="7dp"
+                android:paddingEnd="12dp"
+                android:paddingBottom="7dp"
+                android:stateListAnimator="@null"
+                android:text="Open"
+                android:textAllCaps="false"
+                android:textSize="13sp" />
+        </LinearLayout>
 
         <TextView
             android:id="@+id/aboutText"
             android:layout_width="match_parent"
             android:layout_height="wrap_content"
-            android:layout_marginTop="24dp"
+            android:layout_marginTop="20dp"
             android:lineSpacingExtra="3dp"
-            android:text="Rook 1.1.0 · package com.corbin.pocketagent"
-            android:textSize="12sp" />
+            android:text="Rook 1.1.1 \u00B7 package com.corbin.pocketagent"
+            android:textSize="13sp" />
     </LinearLayout>
 </ScrollView>
