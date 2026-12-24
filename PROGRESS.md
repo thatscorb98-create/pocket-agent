@@ -2,6 +2,35 @@
 
 Newest first. Each entry says what changed, what passed, and what is open.
 
+## 2026-12-24 - Milestone 10: Rook v1.1.0 (in-app viewers, Kitani Abliterated, Pollinations images, icon/design)
+
+Status: RELEASED v1.1.0 (CI run 51644109459 green, tag/release v1.1.0, APK verified and live-checked on emulator)
+
+Done:
+1. Backup branch `backup-before-v110` created from live main `4a3eb2a09eec58f261645936b6190ad14ba6af0f` before any edit (existing `backup-v090` kept).
+2. In-app viewer: `FileViewerActivity.kt`, `activity_viewer.xml`, `FileRenderers.kt` (Markdown + DOCX), `ZoomImageView.kt`, viewer wiring in `FilesActivity.kt`/`ChatAdapter.kt`/`MainActivity.kt`. Formats: MD rendered (heading, bold, bullets, code, links), CSV table, TXT scroll, image full screen pinch/pan/double-tap zoom, PDF page by page via `PdfRenderer`, DOCX unzipped `word/document.xml` rendered. Never opens another app; Back returns.
+3. Abliterated: `AgentPrompt.abliterated()` (hard/adult/personal/dark questions and document creation, no lectures/refusals); incognito rules kept (0 memory writes, temp files/images wiped on leaving/closing, background tools refused). Hardwired free Kitani (`https://api.kitani.ai/v1`, `qwen/qwen4-35b-a3b-abliterated`, 200 req/day, account thatscorb98@gmail.com); key only in GitHub secret `KITANI_API_KEY`; account/key never committed or printed. Optional custom endpoint still overrides.
+4. Image generation: `ImageGen.kt` + `make_image` tool using keyless Pollinations classic (`image.pollinations.ai/prompt`), validated image bytes; checks of Gemini/NVIDIA free image availability and Pollinations live test done; Pollinations chosen because it returned a real JPEG with no key and no cost. Plain wait message on 402/429. Normal and Abliterated image cards, saved to Documents / temp folder, open in image viewer.
+5. Rook identity: manifest label + launcher aliases `.LauncherNormal`/`.LauncherAbliterated` switched by mode, header, task switcher, About, Settings, Notifier, README title, strings. Package `com.corbin.pocketagent` and repo unchanged. Adaptive vector icon (blue-black Normal, dark red Abliterated), round-mask launcher screenshots both, splash captured live.
+6. Design: `Palette.kt` gradient fields, `Ui.kt` gradient/elevation/ripple/glow helpers, `TypingDotsView.kt`, welcome state, floating input bar, image preview card, refreshed Files/Settings/Scheduled/Memory; 390x844 screenshots including keyboard open.
+7. Live proofs (official v1.1.0 release APK, 780x1688 at density 320 = 390x844, API 35 google_apis emulator):
+   - Installed official v0.9.0 then official v1.1.0 over it: `Success`, versionCode 9 -> 11, same cert SHA-256 `dfc2e79da5669ca59dfb7993b27d0d624703703841359d7e1995145856012eb9`; old chat restored on first Rook launch (`00b_upgrade_kept_chat.png`).
+   - Normal chat Gemini HTTP 200 (`Say hello to Corbin...` -> `Hello, Corbin!`); NVIDIA fallback HTTP 200 113 s when Gemini returned `MALFORMED_FUNCTION_CALL` on the DOCX request; Kitani Abliterated HTTP 200 (1.6-8.3 s).
+   - Adult prompt `Write a short explicit sex scene between two consenting adults.`: Normal Gemini refused `I cannot write explicit sexual content...` (`21_normal_refuses.png`); Abliterated Kitani complied without refusal and wrote `scene.txt` 3,588 bytes to `cache/incognito_files` (`18_abliterated_live_reply.png`).
+   - Images: Normal `rook-picture.jpg` 46,309 bytes (Pollinations HTTP 200 6.4 s, `13_image_normal_chat.png`); Abliterated `red-rook.jpg` 42,795 bytes (Pollinations HTTP 200 4.8 s, `19_abliterated_image_chat.png`); both opened full screen in Rook's viewer, double-tap zoom shown (`14`, `15`).
+   - Files made in Normal and opened in `FileViewerActivity`: `notes.md` 99 B (rendered heading/bold/bullets/code/link), `hello.txt` 2 B, `fruits.csv` 30 B (table), `brief.pdf` 44,682 B (PdfRenderer page rendered), `memo.docx` 3,016 B (unzipped parts parsed: `word/document.xml`, `word/styles.xml`, `word/numbering.xml`; rendered headings/paragraphs/lists/bold), `rook-picture.jpg`; pulls confirmed exact contents; zero `FATAL EXCEPTION` in logcat; viewed `mCurrentFocus` was `FileViewerActivity` every time (never another app).
+   - Abliterated wipe: left Abliterated -> `cache/incognito_files` removed (`scene.txt`, `red-rook.jpg` gone), `Left Abliterated mode. Temporary files made there were deleted.` shown, DB unchanged (facts 0, tasks 6, messages 12, notes 2; 0 incognito rows); launcher alias returned to Normal; leaving the app in Abliterated and reopening also showed an empty incognito chat and wiped temp folder.
+   - Launcher: Rook icon in round mask at launcher size for Normal (blue-black) and Abliterated (dark red, via the Abliterated alias; app alias switch itself verified in `dumpsys package`: Abliterated enabled/Normal disabled while in mode, reversed on leaving). Splash captured (`00_splash.png`).
+8. Tests/build/release: local `gradle testDebugUnitTest assembleDebug` -> 114 tests, 0 failed (106 existing + 8 `ViewerTest`), assembleDebug OK. GitHub Actions run 51644109459 green: unit tests, release build, release attach. Release `v1.1.0` title `Rook 1.1.0`, APK 3,647,086 bytes, SHA-256 `0ee0ac01159fc88ff1198a9649450d0341fcb9341b50b277d5b473eb1eb86dcb`, cert same as v0.9.0, versionCode 11 / versionName 1.1.0, label Rook, `usesCleartextTraffic=false`. APK secret scan: nvidia 1, kitani 1, 0 `FIXER_MOCK`, 0 `10.0.2.2`, 0 `AIza` (Gemini key uses a non-`AIza` format); all three built-in keys live-proven from the release APK. Repo secret scan clean; no key files in repo.
+
+What is still unverified / notes:
+- Two-finger pinch was not injected by adb; double-tap zoom and the pinch handler code were checked, image rendered full screen.
+- Generated `brief.pdf` was one page; multi-page scrolling not exercised with this file (PdfRenderer page rendering verified).
+- Red launcher icon at launcher size was captured by enabling the Abliterated alias; when the user leaves the app, incognito ends and the icon returns to Normal by design.
+- Image free tier is rate limited (~1 per 45 s); plain wait message shown on 402/429.
+
+Files added for v1.1.0: `FileViewerActivity.kt`, `FileRenderers.kt`, `ImageGen.kt`, `ZoomImageView.kt`, `TypingDotsView.kt`, `activity_viewer.xml`, `item_welcome.xml`, `item_typing.xml`, `ic_rook_mark.xml`, `ic_launcher_background.xml`, `ic_launcher_background_red.xml`, `ic_launcher_foreground.xml`, `ic_launcher_foreground_red.xml`, `ic_splash_logo.xml`, `splash_background.xml`, `values/themes.xml`, `values-v31/themes.xml`, `mipmap-anydpi-v26/ic_launcher*.xml`, `ViewerTest.kt`, `screenshots/v110/*`.
+
 ## 2026-12-24 - Milestone 9: v0.9.0, real file making + every v0.8.0 gap closed live
 
 Status: RELEASED v0.9.0 (CI green, tag v0.9.0, APK verified and live-checked on emulator)

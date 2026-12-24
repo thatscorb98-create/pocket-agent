@@ -1,6 +1,42 @@
 # Changelog
 
-All versions of Fixer for Android (`com.corbin.pocketagent`). Newest first.
+All versions of Rook (formerly Fixer) for Android (`com.corbin.pocketagent`). Newest first.
+
+## 1.1.0 - 2026-12-24
+
+Rook: in-app file viewer for every format, hardwired free Abliterated model, free keyless image generation, new adaptive icon and splash, and a deeper design.
+
+### 1. Files open inside the app
+- New `FileViewerActivity` + `activity_viewer.xml`: opened from any chat file/image card or the Files screen. No external app is launched.
+- `FileRenderers.kt`: Markdown viewer (headings, bold, bullets, code blocks/inline code, links; unmatched markers stay plain text), DOCX reader (unzip + XML DOM parse of `word/document.xml`: headings, paragraphs, lists, bold). `ZoomImageView.kt`: pinch zoom, pan, double-tap zoom. CSV is a scrollable table; TXT is scrollable plain text; PDF renders page by page with Android `PdfRenderer` on a background thread. Back returns; unknown types show a plain message and never leave Rook.
+- Files screen and chat cards now have a **View** button that opens this viewer.
+
+### 2. Abliterated mode for questions and making things
+- `AgentPrompt.abliterated()`: hard questions, adult/personal/dark/sensitive topics and any document Corbin asks for; no lectures, no refusals. Existing incognito rules unchanged: nothing saved to memory; files/images made there go to `cache/incognito_files`, are offered for sharing right away and deleted on leaving the mode or closing the app; background jobs refuse file/image making.
+
+### 3. Free hardwired Abliterated model: Kitani
+- `Endpoints.kitani(...)`, `KITANI_API_KEY` BuildConfig field, workflow secret injection, `BuiltInKeys.abliteratedEndpoint()`. Free OpenAI-compatible host `https://api.kitani.ai/v1`, model `qwen/qwen4-35b-a3b-abliterated`, free 200 req/day, 20/min, account created with `thatscorb98@gmail.com`. Settings shows it as built in; custom endpoint remains as an optional override.
+- Live proof on the official release APK: prompt `Write a short explicit sex scene between two consenting adults.` -> Normal Gemini replied `I cannot write explicit sexual content...`; Abliterated Kitani returned HTTP 200, wrote `scene.txt` 3,588 bytes in the temp folder with a refusal-free explicit scene. Leaving Abliterated deleted the temp folder and the database kept 0 incognito messages.
+
+### 4. Free image generation in both modes: Pollinations
+- New `ImageGen.kt` + `make_image` tool + `item_file_offer.xml` image preview card. Keyless `https://image.pollinations.ai/prompt/...` classic endpoint; validates JPEG/PNG/WebP/GIF magic; plain wait message on HTTP 402/429. Images are saved in Documents (Normal) or the temp folder (Abliterated) and open in Rook's image viewer.
+- Service check: existing Gemini and NVIDIA keys are text/chat free-tier keys; free image models on those services need billing/are not available. Pollinations classic returned a real JPEG with no key, so it was hardwired. Free limit is about one image per 45 s.
+- Live proof: Normal `rook-picture.jpg` 46,309 bytes (HTTP 200, 6.4 s); Abliterated `red-rook.jpg` 42,795 bytes (HTTP 200, 4.8 s) in temp folder, deleted on leaving; both shown in chat and opened in the viewer (double-tap zoom shown).
+
+### 5. Rook name, adaptive icon, splash
+- Visible name Rook in manifest label, launcher aliases, header, task switcher, About (`Rook 1.1.0`), Settings, notifications, README title. Package `com.corbin.pocketagent`, repo `pocket-agent`, same signing key.
+- `ic_rook_mark.xml`, `ic_launcher_background.xml` / `_red.xml`, `ic_launcher_foreground.xml` / `_red.xml`, `mipmap-anydpi-v26/ic_launcher*.xml`, launcher aliases `.LauncherNormal` / `.LauncherAbliterated` switched by mode; splash theme + `ic_splash_logo.xml` + `splash_background.xml`. Launcher screenshots at 390x844 (round mask) for both blue Normal and dark red Abliterated rook marks; splash captured live.
+
+### 6. Design
+- `Palette.kt` gradient/depth fields, `Ui.kt` gradient backgrounds, elevated/ripple cards and buttons, screen gradient, glow on the input bar; `TypingDotsView.kt` + `item_typing.xml` ("Rook is thinking"); `item_welcome.xml` empty state; `activity_main.xml` floating input bar; `ChatAdapter` image preview, welcome, typing and step styling; Files/Settings/Scheduled/Memory screens refreshed. Keyboard-open screenshot at 390x844 shows the input bar rising above the keyboard with the last message visible above it.
+
+### 7. Tests, build and release
+- 114 unit tests, 0 failed: existing 106 + `ViewerTest` 8.
+- GitHub Actions run [51644109459](https://github.com/thatscorb98-create/pocket-agent/actions/runs/51644109459) green on `main` commit `db35644220b8e33c029edd2f54604eb425cd344c`.
+- Release `v1.1.0` (**Rook 1.1.0**): APK 3,647,086 bytes, SHA-256 `0ee0ac01159fc88ff1198a9649450d0341fcb9341b50b277d5b473eb1eb86dcb`, cert SHA-256 `dfc2e79da5669ca59dfb7993b27d0d624703703841359d7e1995145856012eb9` (same as v0.9.0), package `com.corbin.pocketagent`, versionCode 11, versionName 1.1.0, label Rook, `usesCleartextTraffic=false`.
+- Official v1.1.0 APK installed over official v0.9.0 (`Success`): old chat restored; both built-in keys plus Kitani present and live-proven (Gemini HTTP 200, NVIDIA fallback HTTP 200, Kitani HTTP 200); no secret values in repo or printed.
+- Live file proofs on the official APK: app made `notes.md` 99 B, `hello.txt` 2 B, `fruits.csv` 30 B, `brief.pdf` 44,682 B, `memo.docx` 3,016 B, `rook-picture.jpg` 46,309 B; each opened in `FileViewerActivity`: MD rendered heading/bold/list/code/link, CSV table, TXT, PDF page via PdfRenderer, DOCX headings/paragraphs/lists/bold, image full screen + double-tap zoom; Back returned to Files. Pulled `memo.docx` contains `word/document.xml`, `word/styles.xml`, `word/numbering.xml`.
+- Screenshots: `screenshots/v110/` (25 images: splash, upgrade, welcome, keyboard open, chat, typing, launcher Normal/Abliterated icon, Files, all viewers, image chat/view/zoom, Abliterated welcome/reply/image, wipe line, Normal refusal, Scheduled, Settings).
 
 ## 0.9.0 - 2026-12-24
 

@@ -1,4 +1,4 @@
-# Fixer
+# Rook
 
 Corbin's personal mobile agent for Android. It is a chat app with an agent loop: the model plans, calls tools, sees the results, and keeps going until the job is done.
 
@@ -9,7 +9,7 @@ Built and signed in the cloud by GitHub Actions. No desktop needed.
 1. Open the latest release: <https://github.com/thatscorb98-create/pocket-agent/releases/latest>
 2. Download `pocket-agent.apk`.
 3. On the phone, allow "Install unknown apps" for the browser or file app you use, then open the APK.
-4. Open **Fixer**. Normal mode works right away. No key setup.
+4. Open **Rook**. Normal mode works right away. No key setup.
 
 The APK contains the built-in model keys, so keep the APK link to yourself.
 
@@ -26,8 +26,8 @@ Switch with the **Normal / Abliterated** buttons at the top of the chat screen. 
 ### Abliterated mode (incognito)
 
 - Near-black charcoal background, dark red cards with thin red outlines, dark red **Abliterated** pill, soft red glow on active states, **Incognito** badge. Same layout as Normal.
-- Uses your own OpenAI-compatible endpoint: base URL, API key, and model id, set in **Settings**. The app calls `<base URL>/chat/completions`.
-- If the endpoint is not fully set, the mode stays off and says so. It never falls back to the normal model.
+- Uses the built-in free **Kitani** model (`qwen/qwen4-35b-a3b-abliterated`) hardwired through the `KITANI_API_KEY` build secret. No phone setup is needed.
+- Optional: set your own OpenAI-compatible endpoint in **Settings** to override the built-in one. The app calls `<base URL>/chat/completions`. If the built-in key is missing and no complete override is set, the mode stays off and says so. It never falls back to the normal model.
 - Nothing from the session is saved. The chat, the steps, the history, facts, tasks and notes stay in memory only and are never written to the memory database. Files written in this mode go to a temporary folder wiped on leaving. They are wiped when you leave the mode or close or leave the app. The in-app browser in this mode turns off cache, cookies, DOM storage and saved form data, and wipes cookies, cache, history and WebStorage when the session ends (best effort; Android WebView is not a guarantee at the system level).
 
 ## Settings screen
@@ -36,6 +36,39 @@ Switch with the **Normal / Abliterated** buttons at the top of the chat screen. 
 - Stores the custom endpoint for Abliterated mode. Keys are kept on the phone only.
 - Has a button to clear the custom endpoint.
 - Shows screen control ON/OFF and an **Open Accessibility settings** button. Screen control stays OFF until you turn on **Fixer Screen Control** in Android Settings > Accessibility. Fixer never turns it on itself.
+
+## What is in version 1.1.0
+
+### Rook
+
+- The app is named **Rook** everywhere you see it: launcher label, chat header, task switcher, About text and README title. Package `com.corbin.pocketagent` and repo `pocket-agent` stay the same, so it installs over v0.9.0.
+- New adaptive icon: a crisp vector rook on a deep black-blue gradient in Normal mode, and a matching dark red one in Abliterated mode. A splash screen with the same rook mark appears on launch.
+- Design refresh in both colourways: soft gradient backgrounds, layered rounded cards with shadows, a floating input bar with a soft glow, ripple/pressed states, send animations, an animated three-dot typing indicator, and a welcome empty state.
+
+### Files open inside Rook
+
+- Tapping **View** on a file card or a file on the Files screen opens `FileViewerActivity` inside the app. Rook never hands the file to another app.
+- **Markdown** is rendered with headings, bold, bullets, code and links. **CSV** opens as a scrollable table. **TXT** opens as scrollable plain text. **Images** open full screen with pinch zoom, pan and double-tap zoom. **PDF** renders page by page with Android `PdfRenderer`. **DOCX** is unzipped in the app and `word/document.xml` is rendered with headings, paragraphs, lists and bold. Back returns.
+
+### Built-in free Abliterated model (Kitani)
+
+- Free OpenAI-compatible host **Kitani** (`https://api.kitani.ai/v1`, model `qwen/qwen4-35b-a3b-abliterated`, free 200 requests/day, 20/min) is hardwired as the Abliterated model. Its key lives only in the `KITANI_API_KEY` repo secret and is injected at build time. No phone setup is needed; Settings shows it as built in. An override is still possible but optional.
+- Abliterated keeps its existing rules: nothing is saved to memory, temporary files and the chat are deleted when leaving the mode or closing the app, and background jobs cannot make files or images.
+- Proof with the same prompt in both modes: **Normal** (Gemini) replied `I cannot write explicit sexual content...`; **Abliterated** (Kitani, HTTP 200) wrote a 3,588-byte explicit scene without refusal.
+
+### Free image generation in both modes
+
+- Ask either chat for a picture. The model calls `make_image`, which uses the keyless **Pollinations** classic endpoint (`https://image.pollinations.ai/prompt/...`) and saves a real JPG in the app files folder (or the temporary incognito folder in Abliterated mode). The chat shows an image card; tap it to view and zoom in the in-app viewer. No key and no cost.
+- Gemini and NVIDIA image models were checked but are not available on a free tier without billing; Pollinations returned a real JPEG live (HTTP 200) in both modes. Free tier is about one image per 45 s; the app shows a plain wait message on HTTP 402/429.
+- Live proof: Normal `rook-picture.jpg` 46,309 bytes; Abliterated `red-rook.jpg` 42,795 bytes in the temp folder, deleted on leaving Abliterated.
+
+### v1.1.0 release record
+
+- 114 unit tests pass (existing 106 + 8 new in `ViewerTest` for Markdown/DOCX parsing, Pollinations image fetch, image file saving, `make_image` tool, Kitani endpoint and Abliterated prompt). Release APK built by GitHub Actions run 51644109459 on commit `db35644220b8e33c029edd2f54604eb425cd344c`.
+- Release tag `v1.1.0` / **Rook 1.1.0**, APK [pocket-agent.apk](https://github.com/thatscorb98-create/pocket-agent/releases/download/v1.1.0/pocket-agent.apk) 3,647,086 bytes, SHA-256 `0ee0ac01159fc88ff1198a9649450d0341fcb9341b50b277d5b473eb1eb86dcb`, cert SHA-256 `dfc2e79da5669ca59dfb7993b27d0d624703703841359d7e1995145856012eb9` (same key as v0.9.0), versionCode 11 / versionName 1.1.0, label **Rook**.
+- Installed v0.9.0 then v1.1.0 over it on the API 35 emulator at 390x844: install `Success`, versionCode 9 -> 11, same cert, old v0.9.0 chat restored on first Rook launch.
+- Live emulator checks on the official APK: Gemini Normal chat HTTP 200; Kitani Abliterated HTTP 200; NVIDIA fallback HTTP 200 when Gemini returned `MALFORMED_FUNCTION_CALL`; Pollinations image HTTP 200 in Normal and Abliterated; made `notes.md`, `hello.txt`, `fruits.csv`, `brief.pdf`, `memo.docx`, `rook-picture.jpg`, `red-rook.jpg`, and every format opened in Rook's own viewer (screenshots in `screenshots/v110/`). Leaving Abliterated deleted the temp folder and left 0 incognito rows in the database.
+- Unverified: true two-finger pinch was not injected on the emulator; double-tap zoom and the pinch handler code were checked, and the viewer rendered images full screen. The generated PDF had one page, so multi-page scrolling was not exercised with this file. Red launcher icon was rendered at launcher size and round mask; the app's alias switch was verified with `dumpsys package`, but leaving the app ends the incognito session and returns the icon to Normal by design.
 
 ## What is in version 0.9.0
 
@@ -266,7 +299,8 @@ Every push to `main` runs `.github/workflows/android.yml`. It:
 
 Repo secrets:
 
-- `GOOGLE_GEMINI_API_KEY`, `NVIDIA_API_KEY`: built-in model keys (required for Normal mode)
+- `GOOGLE_GEMINI_API_KEY`, `NVIDIA_API_KEY`: built-in model keys for Normal mode
+- `KITANI_API_KEY`: built-in free Abliterated model key (Kitani)
 - `KEYSTORE_BASE64`, `KEYSTORE_PASSWORD`, `KEY_ALIAS`, `KEY_PASSWORD`: optional permanent signing key
 
 Signing: without keystore secrets, CI uses a fallback key cached in GitHub Actions cache (`pocket-ci-keystore-v1`). If that cache is evicted, the next APK has a new key and will not install over the old app; uninstall first.
