@@ -35,6 +35,50 @@ Switch with the **Normal / Abliterated** buttons at the top of the chat screen. 
 - Shows the built-in key status (present or missing, never the key itself).
 - Stores the custom endpoint for Abliterated mode. Keys are kept on the phone only.
 - Has a button to clear the custom endpoint.
+- Shows screen control ON/OFF and an **Open Accessibility settings** button. Screen control stays OFF until you turn on **Fixer Screen Control** in Android Settings > Accessibility. Fixer never turns it on itself.
+
+## What is in version 0.7.0
+
+### Voice in: hold the Mic and talk
+
+- The **Mic** button in the input row uses Android `SpeechRecognizer` on the phone. No cloud key.
+- Hold it, speak, release: the words become the message and send. While held, the button says **Listening** and the status line shows `Listening... release to send.` (and partial words).
+- First tap asks for microphone permission in one plain line. If you say no, or speech is not available, Fixer shows a plain error line and typing works exactly as before.
+
+### Voice out: hear the answer
+
+- Fixer reads each final answer aloud with Android `TextToSpeech` in a real voice.
+- Short answers only: it reads the first two sentences, then says `The rest is in the chat.` Markdown is stripped first.
+- The **Voice on / Voice off** button in the top bar stops and starts speech and is remembered across restarts.
+- Speech stops when you tap the Mic or send a new message. Tool steps, helper lines and errors never speak.
+
+### Phone hands: screen control behind one switch
+
+Screen control is OFF until you turn on **Fixer Screen Control** in Android Settings > Accessibility. If you ask for a phone task while it is off, Fixer says one plain line and shows a button that opens that exact Accessibility page. It never turns itself on.
+
+| Tool | Arguments | What it does |
+| --- | --- | --- |
+| `read_screen` | none | Returns the visible text on the phone screen, element by element. |
+| `tap_text` | `text` | Taps the element showing that text, then reads the screen again. |
+| `tap_xy` | `x`, `y` | Taps a point, then reads the screen again. |
+| `swipe` | `direction` | Swipes up, down, left or right, then reads the screen again. |
+| `back` | none | Goes back one screen and checks the screen. |
+| `home` | none | Goes to the home screen and checks the screen. |
+| `recents` | none | Opens recent apps and checks the screen. |
+| `open_app` | `name` | Opens an app by name and checks what is showing. |
+
+- Every action is checked. Fixer reads the screen after acting and reports what really changed. A tap that changes nothing is reported as **Nothing changed**, never as done.
+- A big red **STOP** button is on screen while screen control works. Tapping it stops the job. Each phone job has a 60 second cap.
+- Password, card, banking and payment screens are refused with a plain line, and screen control stops for that job.
+- Phone tools write nothing to memory, files, notes or tasks, in either mode. Abliterated mode can use screen control as before.
+- Settings shows screen control ON/OFF and the same button to open Accessibility settings.
+
+### Install audit and release 0.7.0
+
+- v0.6.0 installed over v0.5.0 in the emulator with the same cert: installed, opened, kept memory (`Corbin's install audit word is "cedar"`), both built-in keys inside the APK.
+- v0.7.0 installed over v0.6.0 the same way: installed, opened, kept the same memory and chat.
+- 74 unit tests pass (existing 57 + 17 new for voice and phone). Release APK: 3,262,247 bytes, SHA-256 `bd904d6576a0cb2a727a9dda55da0b9f426ac6358264f0c7a23324c558927595`, versionCode 7, same signing cert as v0.6.0. Secret scans of the APK and repo are clean.
+- Screenshots are in `screenshots/v070/`.
 
 ## What is in version 0.6.0
 

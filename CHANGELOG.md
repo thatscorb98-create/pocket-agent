@@ -2,6 +2,61 @@
 
 All versions of Fixer for Android (`com.corbin.pocketagent`). Newest first.
 
+## 0.7.0 - 2026-12-24
+
+Voice in, voice out, and phone hands behind one switch. Plus the owed install audit.
+
+### Voice in (hold-to-talk)
+- Mic button in the input row. Hold it, speak, release: the recognized words become the message and send. Uses Android `SpeechRecognizer` on the device; no cloud key.
+- Live listening state: button says `Listening`, status line says `Listening... release to send.` and shows partial words. Plain error line if speech is not available, nothing is heard, or the mic is denied; typing works as before.
+- `RECORD_AUDIO` is asked on the first tap, in one plain line (`Fixer needs the microphone to hear you. Allow it in the Android prompt.`). If denied, the status says `Microphone permission is off. Fixer still works with typing.`
+- Emulator proof note: the headless emulator has no microphone. Screenshot `04_mic_listening.png` is the real system `SpeechRecognizer` listening state; it returned error 7 (`SPEECH_TIMEOUT`) because no audio exists. For the spoken-message screenshot only, the debug test build (with the local mock model) supplies the phrase through a debug-only test hook. Release builds skip that branch and always use `SpeechRecognizer` and the phone mic.
+
+### Voice out (TextToSpeech)
+- Reads each final answer aloud with Android `TextToSpeech` (Google TTS engine on the emulator: `tts ready lang=ok`, `speak len=... result=0`).
+- Short answers only: first two sentences, then `The rest is in the chat.` Long single sentences are cut at a word boundary with the same line. Markdown is stripped before speaking.
+- Speaker toggle in the top bar: `Voice on` / `Voice off`, saved in `pocket_voice` prefs and remembered across restarts (verified: off -> force-stop -> reopen still off).
+- Speech stops when the mic is tapped or a new message is sent. Only final answers speak: no tool noise, step lines, helper chatter or errors.
+
+### Phone hands (screen control)
+- New `PhoneAccessibilityService` with `android:canPerformGestures="true"`, `android:canRetrieveWindowContent="true"`, `flagReportViewIds|flagRetrieveInteractiveWindows`, permission `BIND_ACCESSIBILITY_SERVICE`.
+- Tools: `read_screen`, `tap_text(text)`, `tap_xy(x, y)`, `swipe(direction)`, `back`, `home`, `recents`, `open_app(name)`.
+- OFF until Corbin turns on `Fixer Screen Control` in Settings > Accessibility. The app never enables it silently. When a phone task runs while it is off, Fixer says one plain line and shows a card with `Open Accessibility settings` that opens the exact `Settings.ACTION_ACCESSIBILITY_SETTINGS` page. Settings screen also shows ON/OFF status and the same button.
+- Every tap/swipe/global action is checked: it reads the screen again (with one extra settle read for slow transitions) and reports what really changed. A tap that changes nothing is an error result that starts with `Nothing changed`, never done (live emulator proof: tapping the Settings title returned `Nothing changed`).
+- Hard stop: big red `STOP` button visible while a phone job works; tapping it halts screen control and cancels the job (`Stopped by STOP.`). Each phone job has a 60 second cap (`PhoneSession`); later phone calls in the same job get `Error: phone job time cap reached (60 seconds).`
+- Sensitive screens: if any visible text or field looks like password, passcode, PIN, card number, CVV/CVC, security code, bank/banking, payment or similar, the service refuses and the session halts with `Error: This screen looks like a password or payment screen. Fixer will not touch it.` Phone tools write nothing to memory, files, notes or tasks, in either mode (Abliterated unit-tested; no writes).
+- Prompt updated so the model knows the phone tools, the off rule, the `Nothing changed` rule, the sensitive-screen stop rule, and the 60 s/STOP cap.
+
+### Live emulator proofs (390x844, emulator API 35 google_apis)
+- Mic permission asked on first tap (`03_mic_permission.png`); real system `SpeechRecognizer` listening state (`04_mic_listening.png`).
+- Debug build + local mock model: spoken phrase `What is two plus two?` sent from hold-to-talk, answered `Four. Two plus two is four. This third sentence should only be in the chat.`; real Google TTS spoke it (status `Speaking answer aloud...`, log `speak len=52 result=0`) (`05_spoken_message_read_aloud.png`, `05a_spoken_message_answered.png`).
+- Speaker off/on and restart persistence (`01_speaker_off.png`, `02_speaker_on.png`, `13_speaker_off_after_restart.png`).
+- Screen control off: tool returned `Error: Screen control is off...`, card line + `Open Accessibility settings` button shown (`06_phone_off_line_and_button.png`); button opened `com.android.settings/.Settings$AccessibilitySettingsActivity` (`07_accessibility_settings_page.png`); user enabled `Fixer Screen Control` via the Android confirmation dialog (`08_accessibility_detail.png`); app did not enable it silently (`enabled_accessibility_services` stayed null until Allow).
+- Real `open_app(Settings)` + `read_screen`: `RESULT: App: com.android.settings | Screen text (16 elements): - "Profile picture..." ... - "Network & internet" ...` (`09_read_screen_settings.png`).
+- Real `tap_text("Network & internet")`: `Tapped "Network & internet". The screen changed. Now showing: App: com.android.settings. Visible text: Network & internet | Navigate up | Internet | AndroidWifi | SIMs | Hotspot & tethering | Data Saver | Off | VPN | None`; Settings showed the Network & internet page (`10_tap_text_changed_screen.png`, `10b_settings_after_tap_network.png`).
+- Real nothing-changed check: `tap_text("Settings")` on the Settings title returned `Nothing changed. I tapped "Settings", but the screen is the same...` with `ok=false`.
+- STOP during a phone job: STOP visible while the job waited on the model (`11_stop_button_during_job.png`); tapped STOP, job cancelled, chat showed `Stopped by STOP.` and STOP disappeared.
+
+### Install audit (owed from v0.6.0) and v0.7.0 over v0.6.0
+- v0.5.0 -> v0.6.0: v0.5.0 installed and opened; live job `Remember that my install audit word is cedar` saved fact `Corbin's install audit word is "cedar"` (DB facts 1, tasks 1 done, messages 2). `adb install -r` v0.6.0 returned `Success`; v0.6.0 opened (versionCode 6 / 0.6.0), restored the chat and kept the same fact/tasks/messages in `fixer_memory.db`. Both keys are inside v0.5.0 and v0.6.0 (`gemini_exact 1`, `nvidia_exact 1`), same cert SHA-256 `dfc2e79da5669ca59dfb7993b27d0d624703703841359d7e1995145856012eb9`.
+- v0.6.0 -> v0.7.0 official APK: v0.6.0 opened with the cedar chat restored; `adb install -r` v0.7.0 returned `Success`; v0.7.0 opened (versionCode 7 / 0.7.0), restored the cedar chat, and `fixer_memory.db` still had facts `[Corbin's install audit word is "cedar"]`, task 1 done, messages 2 (`18_audit_v070_over_v060_memory_kept.png`). Same cert as v0.5.0/v0.6.0; both keys exact inside v0.7.0.
+- Secret scans: v0.7.0 APK dex has 0 `10.0.2.2`, 0 `FIXER_MOCK`, 0 `DebugRecognitionService`, 0 `AIza...`; built-in keys exact match v0.5.0 (values never printed); `usesCleartextTraffic=false`; repo main tree (57 files) has 0 actual key hits, 0 key-pattern hits, no `test_harness`, `mock_server.py`, `sync.yml` or debug recognizer.
+
+### Regression checks on the rebuilt release APK (real built-in keys)
+- Live answer: `Say hello to Corbin in one short line.` -> Gemini `gemini-3.5-flash-lite` HTTP 200, 5119 ms, `Hello, Corbin!`; Google TTS spoke it (`tts ready lang=ok`, `speak len=14 result=0`) (`14_release_live_answer.png`).
+- Web hands: `Open example.com and tell me the title.` -> `open_url` returned `Title: Example Domain`; final `The page title for example.com is "Example Domain".` (`15_release_web_hands.png`).
+- Memory/tasks/restart: `Remember that my favorite editor is Neovim.` fell back from Gemini 503 to NVIDIA `qwen/qwen4-35b-a3b` HTTP 200, fact saved `Corbin's favorite editor is Neovim.`; force-stop + reopen restored the full chat (`16_release_restart_chat.png`); `What is my favorite editor` answered `Your favorite editor is Neovim.` (Gemini 200, 1690 ms; `17_release_memory_recall.png`).
+- Existing 57 unit tests still pass; new `VoicePhoneTest` adds 17 tests.
+
+### Tests, build and release
+- 74 unit tests pass, 0 failed: AgentParserTest 7, EndpointsTest 6, MemoryTest 10, PalettesTest 2, SessionStoreTest 5, TeamTest 7, ToolsTest 12, VoicePhoneTest 17, WebToolsTest 8.
+- GitHub Actions "Android build" run 51544571991 green on main commit `ec00d32b4beb6609398bcf91297508d229a145f9`; tag `v0.7.0` -> `ec00d32`.
+- Release APK from the public link: 3,262,247 bytes, SHA-256 `bd904d6576a0cb2a727a9dda55da0b9f426ac6358264f0c7a23324c558927595`, content type `application/vnd.android.package-archive`; package `com.corbin.pocketagent`, versionCode 7, versionName 0.7.0, label `Fixer`; permissions include `RECORD_AUDIO`.
+- Signing cert SHA-256 `dfc2e79da5669ca59dfb7993b27d0d624703703841359d7e1995145856012eb9` (same as v0.5.0/v0.6.0).
+
+### Screenshots (screenshots/v070/)
+`01_speaker_off.png`, `02_speaker_on.png`, `03_mic_permission.png`, `04_mic_listening.png`, `05_spoken_message_read_aloud.png`, `05a_spoken_message_answered.png`, `06_phone_off_line_and_button.png`, `07_accessibility_settings_page.png`, `08_accessibility_detail.png`, `09_read_screen_settings.png`, `10_tap_text_changed_screen.png`, `10b_settings_after_tap_network.png`, `11_stop_button_during_job.png`, `13_speaker_off_after_restart.png`, `14_release_live_answer.png`, `15_release_web_hands.png`, `16_release_restart_chat.png`, `17_release_memory_recall.png`, `18_audit_v070_over_v060_memory_kept.png`.
+
 ## 0.6.0 - 2026-12-24
 
 Closes the v0.5.0 unverified list and adds agent-to-agent handoff.

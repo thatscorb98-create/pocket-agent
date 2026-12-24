@@ -2,6 +2,37 @@
 
 Newest first. Each entry says what changed, what passed, and what is open.
 
+## 2026-12-24 - Milestone 7: v0.7.0, voice in, voice out, phone hands + install audit
+
+Status: BUILT, SIGNED, PUBLISHED on release v0.7.0.
+
+Done:
+
+1. Voice in (`Voice.kt`, `MainActivity.kt`, `AndroidManifest.xml`, `activity_main.xml`): mic button in the input row, hold to listen, release to send via Android `SpeechRecognizer`; live `Listening` state and partial words; plain error lines for no speech service, no match/timeout, busy, or mic denied. `RECORD_AUDIO` requested on first tap with one plain line; typing still works if denied. Emulator has no microphone: real `SpeechRecognizer` showed `04_mic_listening.png` and returned error 7 (`SPEECH_TIMEOUT`); the spoken-message run used the debug test build's test hook (gated to `BuildConfig.DEBUG && MOCK_BASE_URL`, absent from release) to supply `What is two plus two?` through the same hold/release/UI/send path.
+2. Voice out (`Voice.kt`, `MainActivity.kt`): `TextToSpeech` wrapper, Google TTS on the emulator (`tts ready lang=ok`, `speak len=52 result=0`, `speak len=14 result=0`); reads only final answers, first two sentences plus `The rest is in the chat.`; `Voice on/off` toggle in top bar saved in `pocket_voice` prefs and remembered across restart (`13_speaker_off_after_restart.png`); stops on mic tap or new send; no helper/step/tool speech.
+3. Phone hands (`PhoneAccessibilityService.kt`, `Phone.kt`, accessibility XML, `Tools.kt`, `Agent.kt`, `ChatAdapter.kt`, `Session.kt`, `item_phone_setup.xml`, `SettingsActivity.kt`): `read_screen`, `tap_text`, `tap_xy`, `swipe`, `back`, `home`, `recents`, `open_app`. OFF by default; off result is a plain line plus a card button opening `Settings.ACTION_ACCESSIBILITY_SETTINGS`. Every action snapshots the screen before and after (with a second settle read), reports `Tapped ... screen changed` or `Nothing changed ...` (ok=false). Red STOP button shows while a phone job runs and cancels the job (`Stopped by STOP.`); `PhoneSession` 60 s cap per job; password/card/bank/payment screens refused and session halted; phone tools write no memory/files/notes/tasks in either mode.
+   - Found and fixed during emulator proof: `PhoneBridge.service` was not assigned on connect; added assignment plus a 1.5 s reconnect wait, and a service instance sync in `MainActivity`. Added `canPerformGestures="true"` to the accessibility config (gestures had timed out without it). Added a second settle snapshot before reporting `Nothing changed` because a slow Settings transition made the first post-tap read stale. Added `Stopped by STOP.`/`Stopping` status cleanup in the job `finally`.
+4. Emulator proofs (API 35 google_apis, 390x844; debug build + local mock model for deterministic phone/voice jobs; release APK with real keys for base regression): mic permission dialog (`03_mic_permission.png`), listening (`04_mic_listening.png`), spoken message answered and read aloud (`05_spoken_message_read_aloud.png`, `05a_spoken_message_answered.png`), speaker toggle + restart (`01`, `02`, `13`), off line + button (`06`) opening `Settings$AccessibilitySettingsActivity` (`07`), user-enabled service (`08`), real `open_app` + `read_screen` of Settings (`09`: 16 elements, `Profile picture...`, `Settings`, `Network & internet`...), real `tap_text("Network & internet")` changing to the Network page (`10`, `10b`), real `Nothing changed` on tapping the Settings title (log `END ok=false: tap_text`, UI result), STOP visible during a waiting job (`11`) and STOP cancellation. Logcat captured all tool CALL/RESULT lines.
+5. Install audit (owed from v0.6.0): v0.5.0 installed; live job saved fact `Corbin's install audit word is "cedar"` (DB facts 1, tasks 1 done, messages 2); v0.6.0 installed over v0.5.0 `Success`, opened, versionCode 6 / 0.6.0, same fact/tasks/messages restored. Official v0.6.0 reopened with cedar chat; official v0.7.0 installed over v0.6.0 `Success`, opened, versionCode 7 / 0.7.0, cedar fact/task/messages kept (`18_audit_v070_over_v060_memory_kept.png`). Cert SHA-256 for v0.5.0, v0.6.0, v0.7.0 all `dfc2e79da5669ca59dfb7993b27d0d624703703841359d7e1995145856012eb9`. Both keys exact in all three (`gemini_exact 1`, `nvidia_exact 1`). Secret scans: v0.7.0 dex has 0 `10.0.2.2`, 0 `FIXER_MOCK`, 0 `DebugRecognitionService`, 0 `AIza`; main repo tree 57 files has 0 actual key hits, 0 key-pattern hits, no test_harness/mock_server/sync.yml/debug recognizer; release manifest `usesCleartextTraffic=false`; accessibility service has `canPerformGestures=true` and `BIND_ACCESSIBILITY_SERVICE`.
+6. Base app regression on rebuilt release APK (real built-in keys): live hello Gemini 200 5119 ms `Hello, Corbin!` + TTS; web hands `open_url` example.com returned `Example Domain` and final title; remember job saved `Corbin's favorite editor is Neovim.` (Gemini 503 -> NVIDIA `qwen/qwen4-35b-a3b` 200 23516 ms + 21467 ms); force-stop + reopen restored chat; recall answered `Your favorite editor is Neovim.` (Gemini 200 1690 ms).
+7. Tests: `gradle testDebugUnitTest assembleRelease` -> 74 tests, 0 failed (existing 57 + `VoicePhoneTest` 17: speech trimming/markdown, sensitive-screen rules, 60 s cap/stop, all 8 phone tools routing/validation, nothing-changed/off/sensitive failure mapping, unknown tool list, incognito phone writes nothing).
+
+What passed (cloud):
+- Sync workflow run 51544476289 green: main moved to `ec00d32b4beb6609398bcf91297508d229a145f9`.
+- GitHub Actions "Android build" run 51544571991 green on `ec00d32`; tag `v0.7.0` -> `ec00d32`; release `Fixer 0.7.0` with `pocket-agent.apk` (3,262,247 bytes, `application/vnd.android.package-archive`, SHA-256 `bd904d6576a0cb2a727a9dda55da0b9f426ac6358264f0c7a23324c558927595`).
+- `aapt2` badging: package `com.corbin.pocketagent`, versionCode 7, versionName 0.7.0, label "Fixer"; permissions INTERNET, POST_NOTIFICATIONS, RECORD_AUDIO.
+
+Files added/changed for v0.7.0:
+- Added: `app/src/main/java/com/corbin/pocketagent/Voice.kt`, `Phone.kt`, `PhoneAccessibilityService.kt`, `app/src/main/res/xml/accessibility_service_config.xml`, `app/src/main/res/layout/item_phone_setup.xml`, `app/src/test/java/com/corbin/pocketagent/VoicePhoneTest.kt`.
+- Changed: `MainActivity.kt`, `Tools.kt`, `Agent.kt`, `Session.kt`, `ChatAdapter.kt`, `SettingsActivity.kt`, `AndroidManifest.xml`, `activity_main.xml`, `activity_settings.xml`, `strings.xml`, `app/build.gradle.kts`, `CHANGELOG.md`, `PROGRESS.md`, `README.md`.
+
+Not verified yet (needs a real phone):
+- Real microphone speech recognition on a physical phone (emulator has no mic; speak path and debug test hook verified, system SpeechRecognizer listening/error state verified).
+- OEM accessibility service behavior and real hand gestures on Corbin's phone; enabling/disabling in OEM Settings may look different.
+- A real password/card/banking screen in an app (sensitive rules covered by unit tests; refused path wired into every phone action, no live bank screen test).
+- Abliterated phone job on the emulator (unit test proves phone tools write nothing to memory/tasks/messages/notes in incognito).
+- Sharing/notify/ask/team live flows were not re-run on v0.7.0; existing 57 unit tests and code untouched for those paths still pass, and v0.6.0 live proofs stand.
+
 ## 2026-12-24 - Milestone 6: v0.6.0, unverified list closed + agent team
 
 Status: BUILT, SIGNED, PUBLISHED on release v0.6.0.
