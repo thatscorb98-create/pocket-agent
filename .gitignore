@@ -18,3 +18,5 @@ local-secrets.properties
 /gradlew
 /gradlew.bat
 /gradle/
+
+.kotlin/

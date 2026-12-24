@@ -2,44 +2,61 @@
 
 Newest first. Each entry says what changed, what passed, and what is open.
 
-## 2026-12-24 - Milestone 1: skeleton, chat, model call, agent loop + open_url
+## 2026-12-24 - Milestone 2: built-in keys, two modes, approved colourways (v0.2.0)
 
-Status: BUILT and SIGNED. APK published on release v0.1.0.
+Status: BUILT, SIGNED, PUBLISHED on release v0.2.0.
 
 Done:
 
-1. Public repo `thatscorb98-create/pocket-agent` created.
-2. Android app skeleton: Kotlin, Android Views, minSdk 26, targetSdk 35, compileSdk 35, AGP 8.7.3, Kotlin 2.0.21, Gradle 8.9.
-3. Chat screen: cream cards, navy outlines, user right / Pocket left, compact live step list, input + Send.
-4. Settings screen on the phone for Gemini / NVIDIA keys (SharedPreferences, private to the app; allowBackup=false).
-5. Real model calls: Gemini `generateContent` (x-goog-api-key header) and NVIDIA `chat/completions` (Bearer header).
-6. Agent loop with one tool, `open_url`, through the in-app WebView browser.
-7. GitHub Actions builds the release APK and attaches it to release v0.1.0.
+1. Built-in keys: `app/build.gradle.kts` reads `GOOGLE_GEMINI_API_KEY` and `NVIDIA_API_KEY` from the build environment and writes them into `BuildConfig`. The workflow passes them from repo secrets to the build step only. Nothing is printed (the check step prints present/MISSING only). No key is in the repo.
+2. No setup: Normal mode uses the built-in endpoint (Gemini first, then NVIDIA). If the build had no key, the chat screen shows a plain notice and the agent refuses with a plain message.
+3. Settings screen now only holds the custom OpenAI-compatible endpoint for Abliterated mode (base URL, API key, model id) plus a built-in key status line. Clear button removes it.
+4. Abliterated mode: dark red theme + "Abliterated" pill + "Incognito" badge. Needs a complete custom endpoint and otherwise stays off with a dialog (never falls back to the normal model). Its session lives in a separate in-memory bucket; leaving the mode wipes it; leaving the app (or closing) wipes it; opening the in-app browser or Settings from inside the app does not count as leaving.
+5. Colourways: Normal = 0xFF070C16 background, white cards (0xFFFFFFFF) with blue-grey stroke 0xFF8C9FBC, soft blue sent bubble 0xFF3E77D8, electric-blue pill 0xFF2F7BFF. Abliterated = 0xFF101012 charcoal, dark red cards 0xFF2A1216 with red stroke 0xFFB3262E, dark red pill 0xFF9E1C24, red glow 0xFFE03131. Shapes are built in code (`Ui.rounded`), so one mode switch restyles everything. The switch cross-fades a snapshot of the old screen into the new colours (300 ms).
+6. In-app browser in Abliterated mode: cache off (LOAD_NO_CACHE), cookies refused, DOM storage off, database off, saved form data off, and cache/history/form data cleared on close.
+7. Kept from 0.1.0: chat screen layout, live step list, agent loop, open_url tool, release workflow, stable CI signing key.
+8. Unit tests added: AgentParserTest (7), EndpointsTest (5), SessionStoreTest (5), PalettesTest (2) = 19 tests.
 
-What passed:
+What passed (local, JDK 17 + Android SDK 35):
 
-- Local release build with JDK 17 + Android SDK 35: `BUILD SUCCESSFUL`.
-- `apksigner verify` on the built APK: verified (APK Signature Scheme v2).
-- `aapt2 dump badging`: package com.corbin.pocketagent, versionName 0.1.0, minSdk 26, targetSdk 35, launchable MainActivity.
-- Endpoint check without keys: Gemini generateContent URL answers 403 (needs key), NVIDIA chat/completions URL answers 400 "model field is required" (endpoint is live).
-- GitHub Actions run 2 (commit 0336c13): all steps success, APK artifact uploaded, APK attached to release v0.1.0.
-- Release asset downloaded from the public URL (3,146,207 bytes) and verified with apksigner: signer CN=Pocket CI, cert SHA-256 dfc2e79da5669ca59dfb7993b27d0d624703703841359d7e1995145856012eb9.
+- `gradle testDebugUnitTest assembleRelease` with dummy build keys: BUILD SUCCESSFUL, 19 tests, 0 failed.
+- BuildConfig generated for the dummy build contained both dummy keys; both dummy key values were found inside the built APK, proving injection works. Dummy keys were not in any repo file.
+- APK badging: com.corbin.pocketagent, versionCode 2, versionName 0.2.0.
+- Incognito wipe rules are proven by unit tests (separate bucket, wipe on leaving the mode, wipe on app leave, normal chat kept). The app never writes chat, steps, or history to SharedPreferences or files.
 
-Not verified yet (needs a real phone and a real key):
+What passed (cloud, run on commit 2a8ff29, all steps green):
 
-- Installing the APK on Android and opening the chat screen.
-- A live model reply in the chat (no API key was available in the workspace).
-- The open_url loop end to end on a device.
+- Key check step: success. Unit tests: success. Release build: success. APK attached to release v0.2.0.
+- Release APK downloaded from the public URL: 3,154,291 bytes, versionCode 2, versionName 0.2.0, signed with the same CI key as 0.1.0 (cert SHA-256 dfc2e79da5669ca59dfb7993b27d0d624703703841359d7e1995145856012eb9), so it installs over 0.1.0.
+- Release APK `BuildConfig` fields checked with `dexdump` (values masked, not printed): GOOGLE_GEMINI_API_KEY present (53 chars), NVIDIA_API_KEY present (70 chars). Both real secrets reached the build.
+
+Mistakes found and fixed during this milestone:
+
+- The old workflow (hardcoded release tag v0.1.0) ran on intermediate pushes and overwrote the v0.1.0 APK with a 0.2.0 build. Fix: workflow now derives the tag from `versionName`. A temporary `repair-v010` job rebuilt the v0.1.0 APK from tag v0.1.0 with the same CI key and restored the v0.1.0 asset; the job was then removed. Lesson: push workflow changes last, or never hardcode a tag.
+- Release notes for v0.1.0 were briefly replaced by a placeholder by mistake; they were restored.
+
+Not verified yet (needs a real phone):
+
+- Installing v0.2.0 over 0.1.0 on the phone.
+- A live Normal-mode reply with the built-in keys (keys were checked in the APK, but no model call was made from the phone or workspace).
+- How the colourways, fade, pills, and red glow actually look at 390x844.
+- Switching modes, the "Abliterated is off" dialog, incognito wipe when leaving the app, and the open_url loop in Abliterated mode.
 
 Known limits:
 
-- Signing: CI uses a fallback key cached in GitHub Actions cache (key `pocket-ci-keystore-v1`) because no repo secrets are set yet. If the cache is evicted, the next build is signed with a new key and will not install over the old app. Add `KEYSTORE_BASE64`, `KEYSTORE_PASSWORD`, `KEY_ALIAS`, `KEY_PASSWORD` repo secrets to pin a permanent key.
-- CI originally failed at android-actions/setup-android@v3 on the ubuntu-26.04 runner (license prompt). Fixed by calling sdkmanager directly.
-- The local test build (out/pocket-agent-v0.1.0.apk, cert 3f1641c7...) is not the published file. The published file is the CI build.
-- Chat history for follow-up turns keeps only user + final assistant text. Tool exchanges stay inside one run.
+- Glow uses `outlineSpotShadowColor`, which works on Android 9 (API 28) and later. On Android 8.x the mode still works, but the glow is a plain fill.
+- WebView incognito is best effort (its own settings only). Android system-level storage is not controlled.
+- Built-in keys sit inside the APK (that is the point of hard-wired keys), so share the APK link only with Corbin.
 
 Next:
 
-1. Corbin installs the APK, adds a key in Settings, and tries: "Open example.com and tell me what the page says."
-2. Tool layer: read/write files, clipboard, notifications, wait, ask-user, screenshot + vision, browser form filling.
-3. SSI / SSDI / SNAP run with approval gates before any submit.
+1. Corbin installs v0.2.0, checks Normal mode reply + look, checks Abliterated mode off state, and adds his custom endpoint when he has it.
+2. Then the tool layer (files, clipboard, notifications, wait, ask-user, screenshot + vision, form filling), then SSI/SSDI/SNAP with approval gates.
+
+## 2026-12-24 - Milestone 1: skeleton, chat, model call, agent loop + open_url
+
+Status: BUILT and SIGNED. APK published on release v0.1.0 (later overwritten once by mistake during milestone 2 and repaired from tag v0.1.0).
+
+- Public repo created; Kotlin Android app (minSdk 26, targetSdk 35); chat screen; phone Settings for keys; Gemini + NVIDIA model calls; agent loop with `open_url`; GitHub Actions build with stable CI signing key.
+- Verified: local build, apksigner, badging, endpoints reachable, release APK downloaded and verified.
+- Not verified: install and live model call on a phone.

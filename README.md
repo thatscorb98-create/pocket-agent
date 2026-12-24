@@ -9,55 +9,69 @@ Built and signed in the cloud by GitHub Actions. No desktop needed.
 1. Open the latest release: <https://github.com/thatscorb98-create/pocket-agent/releases/latest>
 2. Download `pocket-agent.apk`.
 3. On the phone, allow "Install unknown apps" for the browser or file app you use, then open the APK.
-4. Open **Pocket**.
+4. Open **Pocket**. Normal mode works right away. No key setup.
 
-## Add your model keys (on the phone only)
+The APK contains the built-in model keys, so keep the APK link to yourself.
 
-1. Tap **Settings** in the app.
-2. Pick **Google Gemini** or **NVIDIA**.
-3. Paste the API key. Change the model name only if you want another one.
-4. Tap **Save**.
+## The two modes
 
-Keys are stored only in the app's private storage on the phone. They are never in this repo. `*.jks`, `local.properties` and `keystore.properties` are git-ignored.
+Switch with the **Normal / Abliterated** buttons at the top of the chat screen. The colours fade from one mode to the other.
 
-Default models:
+### Normal mode
 
-- Gemini: `gemini-2.5-flash` (free tier)
-- NVIDIA: `meta/llama-3.3-70b-instruct` (free endpoints; change in Settings if needed)
+- Dark iMessage feel: deep black-blue background, soft blue sent bubbles, white cards with thin blue-grey borders, white text, hairline dividers, a small electric-blue pill at the top.
+- Uses the built-in model. Keys are injected at build time from repo secrets (`GOOGLE_GEMINI_API_KEY`, `NVIDIA_API_KEY`). Gemini goes first (default `gemini-2.5-flash`), then NVIDIA (default `meta/llama-3.3-70b-instruct`).
+- If a build has no key, the chat screen says so plainly. It does not fail silently.
 
-## What is in this version (0.1.0)
+### Abliterated mode (incognito)
 
-- One chat screen: cream cards, navy outlines, your messages on the right, Pocket's on the left, compact live step list while the agent works.
-- Real model calls to Gemini or NVIDIA (text) with the key from the phone's Settings screen.
-- Agent loop: the model can ask for a tool, the app runs it, the result goes back to the model, and the loop ends when the model gives its final answer. Step cap is set in Settings (default 8).
-- One working tool: `open_url`. It opens a page in the app's own browser, returns the page title and visible text to the model, and leaves the browser open so you can watch. Press **Back to chat** when you want to return.
+- Near-black charcoal background, dark red cards with thin red outlines, dark red **Abliterated** pill, soft red glow on active states, **Incognito** badge. Same layout as Normal.
+- Uses your own OpenAI-compatible endpoint: base URL, API key, and model id, set in **Settings**. The app calls `<base URL>/chat/completions`.
+- If the endpoint is not fully set, the mode stays off and says so. It never falls back to the normal model.
+- Nothing from the session is saved. The chat, the steps, and the history are in memory only. They are wiped when you leave the mode or close or leave the app. The in-app browser in this mode turns off cache, cookies, DOM storage, and saved form data (best effort; Android WebView is not a guarantee at the system level).
+
+## Settings screen
+
+- Shows the built-in key status (present or missing, never the key itself).
+- Stores the custom endpoint for Abliterated mode. Keys are kept on the phone only.
+- Has a button to clear the custom endpoint.
+
+## What is in version 0.2.0
+
+- Built-in model keys, no setup.
+- Two modes with the colourways above and a colour fade on switch.
+- Chat screen, live step list, agent loop, and the `open_url` browser tool from 0.1.0.
+- Settings screen for the custom endpoint only.
+- Unit tests: reply parser, endpoint rules, incognito wipe rules, palette colours.
 
 ## Not built yet
 
 - Tool layer: read/write files, clipboard, notifications, wait, screenshots + vision, ask-the-user (password, SSN, submit approval), and form filling in the browser.
 - Vision model calls (screenshots).
-- Form-filling tools (click, type, select) in the in-app browser.
 - The SSI / SSDI / SNAP run.
 
 ## Build in the cloud
 
-Every push to `main` runs `.github/workflows/android.yml`. It builds `app-release.apk`, uploads it as the `pocket-agent-apk` artifact, and attaches it to release `v0.1.0` as `pocket-agent.apk`.
+Every push to `main` runs `.github/workflows/android.yml`. It:
 
-Signing: the workflow uses repo secrets when they are set. Without secrets it uses a fallback CI key that is cached in GitHub Actions cache. If that cache is evicted, the next APK has a new key and will not install over the old app; uninstall first.
+1. checks that the key secrets are present (never prints values),
+2. runs the unit tests,
+3. builds `app-release.apk` with the keys injected into `BuildConfig`,
+4. uploads `pocket-agent.apk` as the `pocket-agent-apk` artifact and attaches it to the release for the version in `app/build.gradle.kts`.
 
-Optional repo secrets for a permanent signing key:
+Repo secrets:
 
-- `KEYSTORE_BASE64`: base64 of the `.jks` file
-- `KEYSTORE_PASSWORD`
-- `KEY_ALIAS` (default `pocket`)
-- `KEY_PASSWORD` (default same as store password)
+- `GOOGLE_GEMINI_API_KEY`, `NVIDIA_API_KEY`: built-in model keys (required for Normal mode)
+- `KEYSTORE_BASE64`, `KEYSTORE_PASSWORD`, `KEY_ALIAS`, `KEY_PASSWORD`: optional permanent signing key
+
+Signing: without keystore secrets, CI uses a fallback key cached in GitHub Actions cache (`pocket-ci-keystore-v1`). If that cache is evicted, the next APK has a new key and will not install over the old app; uninstall first.
 
 ## Build locally
 
 Needs JDK 17 and Android SDK 35 with build-tools 35.0.0.
 
 ```bash
-gradle assembleRelease --no-daemon
+GOOGLE_GEMINI_API_KEY=... NVIDIA_API_KEY=... gradle testDebugUnitTest assembleRelease --no-daemon
 ```
 
 Set `KEYSTORE_FILE`, `KEYSTORE_PASSWORD`, `KEY_ALIAS`, `KEY_PASSWORD` to sign with your own key. Otherwise the release build uses the debug key.
