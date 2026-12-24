@@ -4,8 +4,11 @@ import android.annotation.SuppressLint
 import android.os.Bundle
 import android.os.Handler
 import android.os.Looper
+import android.view.View
+import android.webkit.CookieManager
 import android.webkit.WebResourceError
 import android.webkit.WebResourceRequest
+import android.webkit.WebSettings
 import android.webkit.WebView
 import android.webkit.WebViewClient
 import android.widget.Button
@@ -21,22 +24,45 @@ class BrowserActivity : AppCompatActivity() {
     private val handler = Handler(Looper.getMainLooper())
     private var targetUrl = ""
     private var delivered = false
+    private var incognito = false
 
     @SuppressLint("SetJavaScriptEnabled")
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
         setContentView(R.layout.activity_browser)
 
+        val mode = when (intent.getStringExtra("mode")) {
+            Mode.ABLITERATED.name -> Mode.ABLITERATED
+            else -> Mode.NORMAL
+        }
+        incognito = mode == Mode.ABLITERATED
+        val p = Palettes.forMode(mode)
+        val root = findViewById<View>(R.id.browserRoot)
+        Ui.styleScreen(root, p)
+        findViewById<View>(R.id.browserDivider).setBackgroundColor(p.divider)
+
         webView = findViewById(R.id.webView)
         urlText = findViewById(R.id.urlText)
+        urlText.setTextColor(p.textSecondary)
         findViewById<Button>(R.id.doneButton).setOnClickListener { finish() }
 
         val raw = intent.getStringExtra("url")?.trim().orEmpty()
         targetUrl = if (raw.startsWith("http://") || raw.startsWith("https://")) raw else "https://$raw"
         urlText.text = targetUrl
 
+        webView.setBackgroundColor(p.background)
         webView.settings.javaScriptEnabled = true
-        webView.settings.domStorageEnabled = true
+        if (incognito) {
+            // Best effort incognito browser: no cache, no cookies, no DOM storage, no saved form data.
+            webView.settings.cacheMode = WebSettings.LOAD_NO_CACHE
+            webView.settings.domStorageEnabled = false
+            webView.settings.databaseEnabled = false
+            webView.settings.saveFormData = false
+            CookieManager.getInstance().setAcceptCookie(false)
+        } else {
+            webView.settings.domStorageEnabled = true
+            CookieManager.getInstance().setAcceptCookie(true)
+        }
         webView.settings.loadWithOverviewMode = true
         webView.settings.useWideViewPort = true
 
@@ -85,6 +111,12 @@ class BrowserActivity : AppCompatActivity() {
 
     override fun onDestroy() {
         handler.removeCallbacksAndMessages(null)
+        if (incognito) {
+            webView.clearCache(true)
+            webView.clearHistory()
+            webView.clearFormData()
+            CookieManager.getInstance().setAcceptCookie(true)
+        }
         if (!delivered) {
             delivered = true
             BrowserBridge.deliver(PageInfo(targetUrl, "", "", "The browser was closed before the page finished loading."))
