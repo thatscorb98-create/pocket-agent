@@ -41,16 +41,16 @@ Default models:
 
 ## Build in the cloud
 
-Every push to `main` runs `.github/workflows/android.yml`, which builds `app-release.apk` and uploads it as the `pocket-agent-apk` artifact (Actions tab -> run -> Artifacts). Release APKs are attached to GitHub Releases from the build.
+Every push to `main` runs `.github/workflows/android.yml`. It builds `app-release.apk`, uploads it as the `pocket-agent-apk` artifact, and attaches it to release `v0.1.0` as `pocket-agent.apk`.
 
-Optional repo secrets for a stable signing key (so new APKs install over old ones):
+Signing: the workflow uses repo secrets when they are set. Without secrets it uses a fallback CI key that is cached in GitHub Actions cache. If that cache is evicted, the next APK has a new key and will not install over the old app; uninstall first.
+
+Optional repo secrets for a permanent signing key:
 
 - `KEYSTORE_BASE64`: base64 of the `.jks` file
 - `KEYSTORE_PASSWORD`
 - `KEY_ALIAS` (default `pocket`)
 - `KEY_PASSWORD` (default same as store password)
-
-Without those, the workflow signs with a temporary key, so the APK installs fresh but does not update an older install.
 
 ## Build locally
 
