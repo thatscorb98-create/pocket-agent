@@ -11,11 +11,13 @@ import org.json.JSONObject
 import java.io.IOException
 import java.util.concurrent.TimeUnit
 
-data class ChatMessage(val role: String, val content: String)
-
 class ModelException(message: String) : Exception(message)
 
-/** Calls the free model APIs: Google Gemini (generateContent) or NVIDIA (OpenAI-compatible chat). */
+/**
+ * Calls the model endpoints:
+ * - Gemini generateContent
+ * - any OpenAI-compatible /chat/completions endpoint (built-in NVIDIA, or Corbin's custom endpoint)
+ */
 class ModelClient {
     private val http = OkHttpClient.Builder()
         .connectTimeout(20, TimeUnit.SECONDS)
@@ -23,20 +25,17 @@ class ModelClient {
         .writeTimeout(30, TimeUnit.SECONDS)
         .build()
 
-    suspend fun chat(settings: AppSettings, system: String, messages: List<ChatMessage>): String {
+    suspend fun chat(endpoint: Endpoint, system: String, messages: List<ChatMessage>): String {
         return withContext(Dispatchers.IO) {
-            when (settings.provider) {
-                "nvidia" -> callNvidia(settings, system, messages)
-                else -> callGemini(settings, system, messages)
+            when (endpoint.provider) {
+                "gemini" -> callGemini(endpoint, system, messages)
+                else -> callOpenAiCompatible(endpoint, system, messages)
             }
         }
     }
 
-    private fun callGemini(settings: AppSettings, system: String, messages: List<ChatMessage>): String {
-        val key = settings.geminiKey.trim()
-        if (key.isBlank()) throw ModelException("Gemini API key is empty. Add it in Settings.")
-        val model = settings.geminiModel.trim().ifBlank { AppSettings.DEFAULT_GEMINI_MODEL }
-
+    private fun callGemini(endpoint: Endpoint, system: String, messages: List<ChatMessage>): String {
+        if (endpoint.key.isBlank()) throw ModelException("Gemini API key is empty.")
         val contents = JSONArray()
         for (m in messages) {
             val role = if (m.role == "assistant") "model" else "user"
@@ -54,10 +53,9 @@ class ModelClient {
                 JSONObject().put("temperature", 0.4).put("maxOutputTokens", 1500)
             )
 
-        val url = "https://generativelanguage.googleapis.com/v1beta/models/$model:generateContent"
         val request = Request.Builder()
-            .url(url)
-            .header("x-goog-api-key", key)
+            .url(Endpoints.geminiUrl(endpoint.baseUrl, endpoint.model))
+            .header("x-goog-api-key", endpoint.key)
             .post(body.toString().toRequestBody(JSON))
             .build()
 
@@ -99,11 +97,9 @@ class ModelClient {
         return answer
     }
 
-    private fun callNvidia(settings: AppSettings, system: String, messages: List<ChatMessage>): String {
-        val key = settings.nvidiaKey.trim()
-        if (key.isBlank()) throw ModelException("NVIDIA API key is empty. Add it in Settings.")
-        val model = settings.nvidiaModel.trim().ifBlank { AppSettings.DEFAULT_NVIDIA_MODEL }
-
+    private fun callOpenAiCompatible(endpoint: Endpoint, system: String, messages: List<ChatMessage>): String {
+        val name = endpoint.displayName
+        if (endpoint.key.isBlank()) throw ModelException("$name API key is empty.")
         val msgArray = JSONArray()
         msgArray.put(JSONObject().put("role", "system").put("content", system))
         for (m in messages) {
@@ -111,15 +107,15 @@ class ModelClient {
             msgArray.put(JSONObject().put("role", role).put("content", m.content))
         }
         val body = JSONObject()
-            .put("model", model)
+            .put("model", endpoint.model)
             .put("messages", msgArray)
             .put("temperature", 0.4)
             .put("max_tokens", 1500)
             .put("stream", false)
 
         val request = Request.Builder()
-            .url("https://integrate.api.nvidia.com/v1/chat/completions")
-            .header("Authorization", "Bearer $key")
+            .url(Endpoints.chatCompletionsUrl(endpoint.baseUrl))
+            .header("Authorization", "Bearer ${endpoint.key}")
             .post(body.toString().toRequestBody(JSON))
             .build()
 
@@ -127,23 +123,23 @@ class ModelClient {
             http.newCall(request).execute().use { resp ->
                 val raw = resp.body?.string().orEmpty()
                 if (!resp.isSuccessful) {
-                    throw ModelException("NVIDIA error ${resp.code}: ${extractError(raw).take(300)}")
+                    throw ModelException("$name error ${resp.code}: ${extractError(raw).take(300)}")
                 }
                 raw
             }
         } catch (e: IOException) {
-            throw ModelException("Network error talking to NVIDIA: ${e.message}")
+            throw ModelException("Network error talking to $name: ${e.message}")
         }
 
         val json = try {
             JSONObject(text)
         } catch (e: Exception) {
-            throw ModelException("NVIDIA returned an unreadable reply.")
+            throw ModelException("$name returned an unreadable reply.")
         }
         val content = json.optJSONArray("choices")?.optJSONObject(0)
             ?.optJSONObject("message")?.optString("content", "")?.trim().orEmpty()
         if (content.isEmpty()) {
-            throw ModelException("NVIDIA gave an empty answer: ${extractError(text).take(200)}")
+            throw ModelException("$name gave an empty answer: ${extractError(text).take(200)}")
         }
         return content
     }
