@@ -110,6 +110,6 @@ jobs:
             gh release create "$TAG" out/pocket-agent.apk \
               --repo "$GITHUB_REPOSITORY" \
               --target "$GITHUB_SHA" \
-              --title "Pocket Agent $VERSION" \
+              --title "Fixer $VERSION" \
               --notes "Built by GitHub Actions from commit $GITHUB_SHA. See README.md and PROGRESS.md."
           fi
