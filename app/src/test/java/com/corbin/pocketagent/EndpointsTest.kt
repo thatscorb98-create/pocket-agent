@@ -22,7 +22,7 @@ class EndpointsTest {
         assertNotNull(ep)
         assertEquals("nvidia", ep!!.provider)
         assertEquals("https://integrate.api.nvidia.com/v1", ep.baseUrl)
-        assertEquals("meta/llama-3.3-70b-instruct", ep.model)
+        assertEquals("qwen/qwen4-35b-a3b", ep.model)
     }
 
     @Test

@@ -41,6 +41,7 @@ How to reply:
 - When the task is finished, or when no tool is needed, reply in plain text with no JSON. State exactly what you did and what you found, and include the values the page showed.
 - Never invent a result. If you could not do something, say so plainly.
 - Memory notes below are what you already know about Corbin. Use them, do not repeat them back unless asked.
+- IMPORTANT: Do not use the function calling API. Reply with plain text only, or one plain JSON object for a tool call, exactly as described above.
 """.trim()
 
     fun withMemory(block: String): String =
