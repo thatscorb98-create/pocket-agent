@@ -1,0 +1,49 @@
+package com.corbin.pocketagent
+
+enum class Mode { NORMAL, ABLITERATED }
+
+sealed class UiItem {
+    data class User(val text: String) : UiItem()
+    data class Agent(val text: String, val isError: Boolean = false) : UiItem()
+    data class Step(val label: String, val state: StepState) : UiItem()
+}
+
+enum class StepState { RUNNING, DONE, FAILED }
+
+data class ChatMessage(val role: String, val content: String)
+
+/**
+ * In-memory session state for both modes.
+ * Normal mode keeps its chat while the app stays open.
+ * Abliterated (incognito) mode keeps nothing after you leave the mode or close the app.
+ * Nothing here is ever written to disk.
+ */
+class SessionStore {
+    var mode: Mode = Mode.NORMAL
+        private set
+
+    private val normalItems = mutableListOf<UiItem>()
+    private val normalHistory = mutableListOf<ChatMessage>()
+    private val incognitoItems = mutableListOf<UiItem>()
+    private val incognitoHistory = mutableListOf<ChatMessage>()
+
+    fun items(): MutableList<UiItem> = if (mode == Mode.NORMAL) normalItems else incognitoItems
+    fun history(): MutableList<ChatMessage> = if (mode == Mode.NORMAL) normalHistory else incognitoHistory
+    fun isIncognito(): Boolean = mode == Mode.ABLITERATED
+
+    /** Switch mode. Leaving abliterated wipes its chat, steps and history. */
+    fun enterMode(newMode: Mode) {
+        if (mode == Mode.ABLITERATED && newMode != Mode.ABLITERATED) wipeIncognito()
+        mode = newMode
+    }
+
+    /** Call when the app goes to the background or closes: the incognito session is dropped. */
+    fun onAppLeft() {
+        wipeIncognito()
+    }
+
+    fun wipeIncognito() {
+        incognitoItems.clear()
+        incognitoHistory.clear()
+    }
+}
