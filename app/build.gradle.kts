@@ -11,8 +11,16 @@ android {
         applicationId = "com.corbin.pocketagent"
         minSdk = 26
         targetSdk = 35
-        versionCode = 1
-        versionName = "0.1.0"
+        versionCode = 2
+        versionName = "0.2.0"
+
+        // Built-in model keys come from the build environment only (GitHub Actions secrets).
+        // They are never in the repo and never printed in logs.
+        fun esc(s: String) = s.trim().replace("\\", "\\\\").replace("\"", "\\\"").replace("\n", "")
+        val geminiKey = esc(System.getenv("GOOGLE_GEMINI_API_KEY") ?: "")
+        val nvidiaKey = esc(System.getenv("NVIDIA_API_KEY") ?: "")
+        buildConfigField("String", "GOOGLE_GEMINI_API_KEY", "\"$geminiKey\"")
+        buildConfigField("String", "NVIDIA_API_KEY", "\"$nvidiaKey\"")
     }
 
     // Release signing key comes from the environment only. Never from the repo.
@@ -50,6 +58,9 @@ android {
     buildFeatures {
         buildConfig = true
     }
+    testOptions {
+        unitTests.isReturnDefaultValues = true
+    }
 }
 
 dependencies {
@@ -59,4 +70,7 @@ dependencies {
     implementation("androidx.lifecycle:lifecycle-runtime-ktx:2.8.7")
     implementation("org.jetbrains.kotlinx:kotlinx-coroutines-android:1.8.1")
     implementation("com.squareup.okhttp3:okhttp:4.12.0")
+
+    testImplementation("junit:junit:4.13.2")
+    testImplementation("org.json:json:20240303")
 }
