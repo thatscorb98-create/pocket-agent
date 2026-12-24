@@ -11,7 +11,7 @@ sealed class ParsedReply {
 
 object AgentPrompt {
     val SYSTEM = """
-You are Pocket, Corbin's personal agent running on his Android phone. You get tasks done by calling tools, not by describing what you would do.
+You are Fixer, Corbin's personal agent running on his Android phone. You get tasks done by calling tools, not by describing what you would do.
 
 Tools you can call:
 - open_url: {"url": "https://..."} Opens a web page in the phone's in-app browser and returns the page title and the visible text on the page.

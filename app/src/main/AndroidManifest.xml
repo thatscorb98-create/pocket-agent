@@ -23,12 +23,14 @@
         <activity
             android:name=".SettingsActivity"
             android:exported="false"
-            android:label="Settings" />
+            android:label="Settings"
+            android:windowSoftInputMode="adjustResize" />
 
         <activity
             android:name=".BrowserActivity"
             android:exported="false"
-            android:label="Pocket Browser"
-            android:configChanges="orientation|screenSize|keyboardHidden" />
+            android:label="Fixer Browser"
+            android:configChanges="orientation|screenSize|keyboardHidden"
+            android:windowSoftInputMode="adjustResize" />
     </application>
 </manifest>

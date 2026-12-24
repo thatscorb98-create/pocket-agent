@@ -2,6 +2,39 @@
 
 Newest first. Each entry says what changed, what passed, and what is open.
 
+## 2026-12-24 - Milestone 3: renamed Fixer, edge-to-edge insets, keyboard, tidy chat screen (v0.3.0)
+
+Status: BUILT AND TESTED LOCALLY. Cloud release pending.
+
+Done:
+
+1. Renamed the visible app to **Fixer**: launcher label (`app_name`), chat header, greeting and input hint, Settings title, browser label, agent prompt, README title, release title. Package id `com.corbin.pocketagent`, repo `pocket-agent` and APK file name `pocket-agent.apk` stay the same, so v0.3.0 installs over v0.2.0.
+2. Edge-to-edge insets on every screen (`Ui.applyEdgeToEdge`): status bar, nav bar, display cutout and keyboard insets are applied as padding to the content of MainActivity, SettingsActivity and BrowserActivity. Status/nav bar icons stay light. No colours, fade, pills or glow were changed.
+3. Keyboard: `adjustResize` on MainActivity, Settings and Browser, plus IME insets. The input row and Send button rise above the open keyboard, the message list shrinks and scrolls to the newest message (also scrolls when the input gets focus).
+4. Chat screen tidy: input row padding end 16dp (was 12dp), Send min width 80dp and 20dp side padding, 10dp gap, compact header spacing.
+5. Version bumped to 0.3.0 (versionCode 3).
+
+What passed (local, JDK 17 + Android SDK 35 + AOSP API 35 emulator):
+
+- `gradle testDebugUnitTest assembleRelease` with dummy build keys: BUILD SUCCESSFUL, 19 tests, 0 failed (AgentParserTest 7, EndpointsTest 5, SessionStoreTest 5, PalettesTest 2). Incognito wipe is proven by SessionStoreTest (leaving the mode and leaving the app).
+- Emulator (Android 15, API 35, 720x1280 @ 320dpi AVD resized with `wm size`):
+  - 390x844: status bar 48px; header title top at 77px (24dp status bar + 14dp padding); input row bottom 1568px, nav bar starts 1592px (12dp clear); Send button 32px (16dp) from the right edge.
+  - 390x844 with keyboard open (`mInputShown=true`, IME frame starts at 1028px): input row and Send bottom at 1004px (12dp clear above the keyboard); message list shrank from 1456px to 892px; sent a message and the newest messages stayed visible above the keyboard.
+  - 360x640: same checks passed; with keyboard open the input row and Send sit above the keyboard (input bottom 634px) and the greeting list shrinks to fit.
+  - Tablet 800x1280dp: header below the status bar; input row bottom 1211px with taskbar top at 1220px; nothing clipped.
+- Emulator screenshots: 390x844 normal, 390x844 keyboard open, 390x844 sent with keyboard open, 360x640 normal, 360x640 keyboard open, tablet normal.
+- No key in any repo file (secret pattern scan clean).
+
+Not verified yet (needs a real phone):
+
+- Install v0.3.0 over v0.2.0 on Corbin's phone and check the header below the status bar, keyboard rise and mode colours there.
+- Live look of Abliterated mode after the inset change (colours untouched).
+- Settings and Browser screens were updated to use the same inset helper, but were not screenshot-checked in the emulator.
+
+Cloud (to update after the release run):
+
+- GitHub Actions run, release APK v0.3.0 signature (same cert as v0.2.0) and built-in key check pending.
+
 ## 2026-12-24 - Milestone 2: built-in keys, two modes, approved colourways (v0.2.0)
 
 Status: BUILT, SIGNED, PUBLISHED on release v0.2.0.

@@ -38,6 +38,7 @@ class BrowserActivity : AppCompatActivity() {
         incognito = mode == Mode.ABLITERATED
         val p = Palettes.forMode(mode)
         val root = findViewById<View>(R.id.browserRoot)
+        Ui.applyEdgeToEdge(this, root, root)
         Ui.styleScreen(root, p)
         findViewById<View>(R.id.browserDivider).setBackgroundColor(p.divider)
 

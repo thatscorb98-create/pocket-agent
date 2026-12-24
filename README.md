@@ -1,4 +1,4 @@
-# Pocket Agent
+# Fixer
 
 Corbin's personal mobile agent for Android. It is a chat app with an agent loop: the model plans, calls tools, sees the results, and keeps going until the job is done.
 
@@ -9,7 +9,7 @@ Built and signed in the cloud by GitHub Actions. No desktop needed.
 1. Open the latest release: <https://github.com/thatscorb98-create/pocket-agent/releases/latest>
 2. Download `pocket-agent.apk`.
 3. On the phone, allow "Install unknown apps" for the browser or file app you use, then open the APK.
-4. Open **Pocket**. Normal mode works right away. No key setup.
+4. Open **Fixer**. Normal mode works right away. No key setup.
 
 The APK contains the built-in model keys, so keep the APK link to yourself.
 
@@ -36,11 +36,14 @@ Switch with the **Normal / Abliterated** buttons at the top of the chat screen. 
 - Stores the custom endpoint for Abliterated mode. Keys are kept on the phone only.
 - Has a button to clear the custom endpoint.
 
-## What is in version 0.2.0
+## What is in version 0.3.0
 
-- Built-in model keys, no setup.
-- Two modes with the colourways above and a colour fade on switch.
-- Chat screen, live step list, agent loop, and the `open_url` browser tool from 0.1.0.
+- Renamed to **Fixer** everywhere you see it (launcher, chat header, task switcher, Settings, browser). Package id and repo stay the same, so it installs over 0.2.0.
+- Edge-to-edge layout on every screen: the header sits below the status bar and clock, the input row sits above the nav bar, and nothing is clipped by the display cutout, from small phones to tablets.
+- The message box and Send button rise above the open keyboard (adjustResize + keyboard insets), and the chat scrolls to the newest message.
+- Cleaner input row: Send has room at the right edge, less wasted header space.
+- Built-in model keys, two modes with the colourways above and a colour fade on switch.
+- Chat screen, live step list, agent loop, and the `open_url` browser tool.
 - Settings screen for the custom endpoint only.
 - Unit tests: reply parser, endpoint rules, incognito wipe rules, palette colours.
 

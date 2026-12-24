@@ -21,6 +21,7 @@ class SettingsActivity : AppCompatActivity() {
             else -> Mode.NORMAL
         }
         val root = findViewById<android.view.View>(R.id.settingsRoot)
+        Ui.applyEdgeToEdge(this, root, root)
         Ui.styleScreen(root, Palettes.forMode(mode))
 
         val builtinStatus = findViewById<TextView>(R.id.builtinStatus)

@@ -45,7 +45,7 @@ class MainActivity : AppCompatActivity() {
     private var internalNavigation = false
 
     private val greeting =
-        "Hi Corbin. I'm Pocket. Ask me something, or give me a job that needs the browser. " +
+        "Hi Corbin. I'm Fixer. Ask me something, or give me a job that needs the browser. " +
             "For example: \"Open example.com and tell me what the page says.\""
     private val incognitoNotice =
         "Incognito session. Nothing from this chat is saved. It is wiped when you leave this mode or close the app."
@@ -79,6 +79,10 @@ class MainActivity : AppCompatActivity() {
         chatList.layoutManager = LinearLayoutManager(this)
         chatList.adapter = adapter
 
+        // Pad the whole screen for the status bar, nav bar, cutout and keyboard.
+        // When the keyboard opens the inset grows, so the input row and Send button rise with it.
+        Ui.applyEdgeToEdge(this, root, contentView) { scrollToBottom() }
+
         BrowserBridge.launch = { url ->
             internalNavigation = true
             browserLauncher.launch(
@@ -100,6 +104,7 @@ class MainActivity : AppCompatActivity() {
         }
         input.setOnFocusChangeListener { _, hasFocus ->
             Ui.glow(input, if (hasFocus) Palettes.forMode(store.mode).glow else null)
+            if (hasFocus) scrollToBottom()
         }
 
         store.items().add(UiItem.Agent(greeting))
@@ -254,7 +259,7 @@ class MainActivity : AppCompatActivity() {
         input.background = Ui.rounded(d, p.inputFill, p.inputStroke, 1.5f, 16f)
         input.setTextColor(p.inputText)
         input.setHintTextColor(p.inputHint)
-        input.hint = if (store.isIncognito()) "Incognito: ask the custom model..." else "Ask Pocket to do something..."
+        input.hint = if (store.isIncognito()) "Incognito: ask the custom model..." else "Ask Fixer to do something..."
         Ui.glow(input, if (input.hasFocus()) p.glow else null)
 
         refreshSendState()
@@ -364,6 +369,10 @@ class MainActivity : AppCompatActivity() {
 
     private fun scrollToBottom() {
         val count = adapter.itemCount
-        if (count > 0) chatList.post { chatList.scrollToPosition(count - 1) }
+        if (count > 0) {
+            chatList.post {
+                chatList.scrollToPosition(count - 1)
+            }
+        }
     }
 }
