@@ -36,8 +36,22 @@ jobs:
           path: ~/.pocket-ci.jks
           key: pocket-ci-keystore-v1
 
+      - name: Check injected keys are present (values hidden)
+        env:
+          GOOGLE_GEMINI_API_KEY: ${{ secrets.GOOGLE_GEMINI_API_KEY }}
+          NVIDIA_API_KEY: ${{ secrets.NVIDIA_API_KEY }}
+        run: |
+          if [ -n "$GOOGLE_GEMINI_API_KEY" ]; then echo "GOOGLE_GEMINI_API_KEY: present"; else echo "GOOGLE_GEMINI_API_KEY: MISSING"; fi
+          if [ -n "$NVIDIA_API_KEY" ]; then echo "NVIDIA_API_KEY: present"; else echo "NVIDIA_API_KEY: MISSING"; fi
+
+      - name: Run unit tests
+        run: gradle testDebugUnitTest --no-daemon
+
       - name: Build release APK
         env:
+          # Built-in model keys, injected into BuildConfig at build time. Never printed.
+          GOOGLE_GEMINI_API_KEY: ${{ secrets.GOOGLE_GEMINI_API_KEY }}
+          NVIDIA_API_KEY: ${{ secrets.NVIDIA_API_KEY }}
           KEYSTORE_BASE64: ${{ secrets.KEYSTORE_BASE64 }}
           SECRET_STORE_PASSWORD: ${{ secrets.KEYSTORE_PASSWORD }}
           SECRET_KEY_ALIAS: ${{ secrets.KEY_ALIAS }}
@@ -81,8 +95,21 @@ jobs:
           name: pocket-agent-apk
           path: out/pocket-agent.apk
 
-      - name: Attach APK to release v0.1.0
+      - name: Attach APK to release for this version
         if: github.ref == 'refs/heads/main'
         env:
           GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
-        run: gh release upload v0.1.0 out/pocket-agent.apk --clobber --repo "$GITHUB_REPOSITORY"
+        run: |
+          set -e
+          VERSION="$(grep -m1 'versionName' app/build.gradle.kts | sed -E 's/.*versionName *= *"([^"]+)".*/\1/')"
+          TAG="v$VERSION"
+          echo "Release tag: $TAG"
+          if gh release view "$TAG" --repo "$GITHUB_REPOSITORY" > /dev/null 2>&1; then
+            gh release upload "$TAG" out/pocket-agent.apk --clobber --repo "$GITHUB_REPOSITORY"
+          else
+            gh release create "$TAG" out/pocket-agent.apk \
+              --repo "$GITHUB_REPOSITORY" \
+              --target "$GITHUB_SHA" \
+              --title "Pocket Agent $VERSION" \
+              --notes "Built by GitHub Actions from commit $GITHUB_SHA. See README.md and PROGRESS.md."
+          fi
