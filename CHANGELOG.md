@@ -44,8 +44,15 @@ Scheduled jobs that run with the app closed, and a share target that reads image
 - Signing cert SHA-256 `dfc2e79da5669ca59dfb7993b27d0d624703703841359d7e1995145856012eb9` (same as v0.5.0-v0.7.0).
 - Secret scans: release APK dex has 0 `10.0.2.2`, 0 `FIXER_MOCK`, 0 `DebugRecognition`, 0 `sharehelper`, 0 `mock_server`, 0 `AIza...`; both built-in keys present once and match v0.7.0 (values never printed); manifest `usesCleartextTraffic=false`, share target and `BootReceiver` present; main repo tree 64 files has 0 actual key hits, no `test_harness`, `screenshots`, `sync.yml` or share helper.
 
+### Regression checks on the official release APK (real built-in keys)
+- Live answer: `Say hello to Corbin in one short line.` -> `Hello, Corbin!`; Google TTS spoke it (`tts ready lang=ok`, `speak len=14 result=0`) (`12_release_live_answer.png`).
+- Web hands: `Open example.com and tell me the title.` -> `open_url` returned `Title: Example Domain`; final `The title of example.com is "Example Domain".` (`13_release_web_hands.png`).
+- Memory + restart: `Remember that my favorite editor is Neovim.` saved `Corbin's favorite editor is Neovim.`; force-stop + reopen restored the full chat (`14_release_restart_chat.png`); recall answered `Your favorite editor is Neovim.`.
+- Share target on release: screenshot shared from the helper app came in as `[Attached: shared_screenshot.png]`; real Gemini answered about Network & internet / AndroidWifi / T-Mobile (`15_release_shared_screenshot.png`).
+- Ask, notify, phone hands and team flows were not re-run live on v0.8.0; existing 74 unit tests (including VoicePhoneTest, TeamTest, ToolsTest) still pass and those code paths were not changed except for the background-tool block and small readInbox wait improvement.
+
 ### Screenshots (screenshots/v080/)
-`01_schedule_created.png`, `02_job_notification.png`, `03_job_result_in_chat.png`, `04_force_stop_result_line.png`, `05_reboot_job_notification.png`, `06_scheduled_list.png`, `07_scheduled_after_cancel.png`, `08_abliterated_refusal.png`, `09_shared_screenshot_answer.png`, `10_shared_pdf_answer.png`, `11_shared_link_answer.png`.
+`01_schedule_created.png`, `02_job_notification.png`, `03_job_result_in_chat.png`, `04_force_stop_result_line.png`, `05_reboot_job_notification.png`, `06_scheduled_list.png`, `07_scheduled_after_cancel.png`, `08_abliterated_refusal.png`, `09_shared_screenshot_answer.png`, `10_shared_pdf_answer.png`, `11_shared_link_answer.png`, `12_release_live_answer.png`, `13_release_web_hands.png`, `14_release_restart_chat.png`, `15_release_shared_screenshot.png`.
 
 ## 0.7.0 - 2026-12-24
 

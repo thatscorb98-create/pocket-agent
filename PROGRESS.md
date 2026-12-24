@@ -42,7 +42,7 @@ Not verified yet (needs a real phone or more testing):
 - Notification permission denial end-to-end (unit-tested wording and wait-inside-app line; live proof allowed the permission).
 - Periodic job firing in the background after 15+ minutes (list and scheduling proven live; one-time firing proven after kill, force-stop reopen and reboot).
 - Real phone OEM reboot/battery optimization behavior for WorkManager and BootReceiver.
-- Base flows (voice, phone tools, ask, team, files/notify) were not all re-run live on v0.8.0; existing 74 unit tests pass and the code paths were kept. Share/vision, PDF, link, web open_url, TTS and notification were run live.
+- Base flows re-run live on the official v0.8.0 release APK: live hello (`Hello, Corbin!`) + Google TTS (`speak len=14 result=0`), web hands open_url example.com (`Title: Example Domain`), remember Neovim + force-stop/reopen chat restored + recall (`Your favorite editor is Neovim.`), and shared screenshot read by real Gemini (`Network & internet`, `AndroidWifi`, `T-Mobile`). Phone hands, ask, notify and team were not re-run live on v0.8.0; existing 74 unit tests (including VoicePhoneTest, TeamTest, ToolsTest) still pass and those paths were unchanged except background blocking and the readInbox wait improvement.
 
 ## 2026-12-24 - Milestone 7: v0.7.0, voice in, voice out, phone hands + install audit
 
