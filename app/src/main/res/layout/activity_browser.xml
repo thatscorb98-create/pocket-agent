@@ -1,8 +1,8 @@
 <?xml version="1.0" encoding="utf-8"?>
 <LinearLayout xmlns:android="http://schemas.android.com/apk/res/android"
+    android:id="@+id/browserRoot"
     android:layout_width="match_parent"
     android:layout_height="match_parent"
-    android:background="@color/cream_bg"
     android:orientation="vertical">
 
     <LinearLayout
@@ -22,7 +22,6 @@
             android:layout_weight="1"
             android:ellipsize="middle"
             android:singleLine="true"
-            android:textColor="@color/navy"
             android:textSize="13sp" />
 
         <Button
@@ -30,7 +29,6 @@
             android:layout_width="wrap_content"
             android:layout_height="wrap_content"
             android:layout_marginStart="8dp"
-            android:background="@drawable/button_outline"
             android:minHeight="0dp"
             android:minWidth="0dp"
             android:paddingStart="12dp"
@@ -39,16 +37,15 @@
             android:paddingBottom="7dp"
             android:text="Back to chat"
             android:textAllCaps="false"
-            android:textColor="@color/navy"
             android:textSize="13sp" />
     </LinearLayout>
 
     <View
+        android:id="@+id/browserDivider"
         android:layout_width="match_parent"
-        android:layout_height="2dp"
+        android:layout_height="1dp"
         android:layout_marginStart="12dp"
-        android:layout_marginEnd="12dp"
-        android:background="@color/navy" />
+        android:layout_marginEnd="12dp" />
 
     <WebView
         android:id="@+id/webView"
