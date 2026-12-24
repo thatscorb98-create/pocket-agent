@@ -4,7 +4,7 @@ Newest first. Each entry says what changed, what passed, and what is open.
 
 ## 2026-12-24 - Milestone 4: hands and memory (v0.4.0)
 
-Status: BUILT AND TESTED LOCALLY. Cloud release pending.
+Status: BUILT, SIGNED, PUBLISHED on release v0.4.0.
 
 Done:
 
@@ -39,9 +39,13 @@ Not verified yet (needs a real phone):
 - Notification permission dialog on his Android version/ROM, and Ask card with the real keyboard open.
 - Abliterated mode with a real custom endpoint after the new tools; incognito no-write is proven by unit tests, and the temp files folder was not screenshot-checked on the phone.
 
-Cloud (to update after the release run):
+What passed (cloud, run on commit a8c1658, all steps green):
 
-- GitHub Actions run, release APK v0.4.0 signature and built-in key check pending.
+- GitHub Actions "Android build" run 51519392899: key check success, unit tests success, release build success, APK attached to release v0.4.0 (release name "Fixer 0.4.0").
+- Release APK downloaded from the public URL: 3,194,091 bytes, SHA-256 f5164c10350d0e791d27a4b24a0cb44261866a90bf7a381d1333a03df0c67f5b, package com.corbin.pocketagent, versionCode 4, versionName 0.4.0, launcher label "Fixer".
+- Signed with the same CI key as v0.3.0 and v0.2.0 (cert SHA-256 dfc2e79da5669ca59dfb7993b27d0d624703703841359d7e1995145856012eb9), so it installs over v0.3.0.
+- Both built-in keys are in the built APK and match v0.3.0 exactly (values masked, not printed). Secret scan of the main tree is clean: no key in any repo file.
+- Release manifest keeps cleartext off; FileProvider, MemoryActivity and POST_NOTIFICATIONS are present. The local mock server address is not in the release APK.
 
 ## 2026-12-24 - Milestone 3: renamed Fixer, edge-to-edge insets, keyboard, tidy chat screen (v0.3.0)
 
