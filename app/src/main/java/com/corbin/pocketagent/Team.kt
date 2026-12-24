@@ -158,8 +158,13 @@ class AgentTeam(
             val first = withTimeoutOrNull(waitMs.coerceIn(0L, 15_000L)) { ch.receive() }
             if (first != null) {
                 // Let results from helpers that finish together arrive in the same read.
-                delay(150)
-                msgs = listOf(first) + drain()
+                val more = drain()
+                if (more.isEmpty()) {
+                    val second = withTimeoutOrNull(500) { ch.receive() }
+                    msgs = listOf(first) + (if (second != null) listOf(second) + drain() else emptyList())
+                } else {
+                    msgs = listOf(first) + more
+                }
             }
         }
         if (msgs.isEmpty()) return "Inbox is empty."

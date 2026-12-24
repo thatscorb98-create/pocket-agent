@@ -37,6 +37,31 @@ Switch with the **Normal / Abliterated** buttons at the top of the chat screen. 
 - Has a button to clear the custom endpoint.
 - Shows screen control ON/OFF and an **Open Accessibility settings** button. Screen control stays OFF until you turn on **Fixer Screen Control** in Android Settings > Accessibility. Fixer never turns it on itself.
 
+## What is in version 0.8.0
+
+### Runs with the app closed
+
+- Ask Fixer to schedule a job in plain words: `in 20 minutes`, `today 09:00`, `tomorrow 08:30`, `every day 08:00`, `every 2 hours`, `every monday 09:00`. Fixer calls `schedule_job(when, what)`.
+- Jobs are real WorkManager one-time or periodic work, stored in SQLite so they survive an app kill and a reboot. Release builds require at least 15 minutes for a one-time job and at least 15 minutes between repeats.
+- Each job runs on its own in the background: model, web read tools, memory and files, capped at 5 steps and 90 seconds. Screen control, mic, chat, ask, attach/share, notify, team tools and new schedules are blocked in background jobs.
+- At most 5 active jobs. A sixth is refused in one plain line.
+- When a job finishes, Fixer posts an Android notification with a short line and up to two sentences, and saves the full result in the chat for when you next open the app. Tapping the notification jumps to that result.
+- Notification permission is asked in one plain line the first time. If you say no, results wait inside the app and say so.
+- **Scheduled** button on the chat screen opens the list, newest first: job text, when it runs next, and a Cancel button.
+- Abliterated mode never schedules a job and never writes one.
+
+### Reads what you send
+
+- Share a photo, screenshot, PDF, link or text file to Fixer from another app. It lands in the chat as a message with the attachment.
+- Images and screenshots are shrunk to a sensible size and sent inline to Gemini. PDFs are rendered up to 3 pages with `PdfRenderer` and sent the same way. Text, markdown and CSV are read directly. Other file types get a plain `cannot read yet` line. Very large images get a plain one-line refusal.
+- If Gemini cannot read an image/PDF, Fixer falls back only to a model that can take images; otherwise it says plainly it could not read it.
+
+### Other changes in 0.8.0
+
+- 96 unit tests pass (existing 74 + 22 new for jobs and share attachments).
+- `BootReceiver` reschedules active jobs after a reboot or an app update.
+- Release 0.8.0, versionCode 8, same signing cert as v0.5.0-v0.7.0. Screenshots are in `screenshots/v080/`.
+
 ## What is in version 0.7.0
 
 ### Voice in: hold the Mic and talk

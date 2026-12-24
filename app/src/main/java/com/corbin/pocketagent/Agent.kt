@@ -54,6 +54,8 @@ Other tools:
 - attach_files: {} Opens a file picker for Corbin to hand you a text or image file.
 - notify: {"title": "...", "text": "..."} Posts an Android notification on the "Fixer" channel.
 - ask: {"text": "question"} Asks Corbin for something only he can give: his password, a payment, a final yes. It shows a card in the chat and returns his answer. Use ask ONLY for things the app cannot do itself. Never use ask for a file name, a choice you can make, or anything a tool can do.
+- schedule_job: {"when": "in 20 minutes", "what": "Open example.com and tell me its title"} Schedules one plain instruction to run later or on a repeating schedule, even when the app is closed. Plain times: "in 20 minutes", "today 09:00", "every day 08:00". Jobs need at least 15 minutes. At most 5 active jobs. A job runs with web, memory and file tools only: no screen control, no microphone, no chat, 5 steps and 90 seconds. Never use schedule_job in Abliterated mode; Abliterated mode never schedules a job and never writes one.
+- Shared photos, screenshots, PDFs, text, Markdown, CSV and links arrive as your message with an attachment. Read the attached content and answer about it. For an image, describe what is really in it. For a PDF, read the rendered page images. If an attachment cannot be read, say so plainly.
 
 How to reply:
 - To call a tool, reply with ONLY one JSON object and nothing else: {"tool": "type_into", "args": {"field": "Customer name", "text": "Corbin"}}
@@ -70,6 +72,19 @@ How to reply:
 
     fun withMemory(block: String): String =
         if (block.isBlank()) SYSTEM else SYSTEM + "\n\n" + block.trim()
+
+    /** System prompt for a scheduled job running in the background while the app is closed. */
+    fun jobPrompt(what: String, memoryBlock: String = ""): String {
+        val base = withMemory(memoryBlock)
+        return base + "\n\nYou are running one scheduled job in the background. The app may be closed. Do this job now:\n" + what.trim() + "\n\n" +
+            "Rules for scheduled jobs:\n" +
+            "- You have web reading, memory and file tools only. Screen control, the microphone, chat ask cards and helper agents are not allowed.\n" +
+            "- The in-app browser is not open. open_url and read_page fetch and read a page as text. Clicking, typing and uploading are not available; if a page needs those, say so plainly in your final answer.\n" +
+            "- Hard caps: at most 5 tool steps and 90 seconds. Do not loop or retry the same call over and over.\n" +
+            "- Do not schedule another job.\n" +
+            "- Your final plain-text answer is stored in the chat and the first two sentences become a notification. Keep it short and exact. Never invent a result.\n" +
+            "- Memory notes below are what you already know about Corbin. Use them, do not repeat them back unless asked."
+    }
 
     /** System prompt for a helper agent. A helper has the same tools, minus spawning past the depth limit. */
     fun helperPrompt(name: String, brief: String, depth: Int, memoryBlock: String = ""): String {

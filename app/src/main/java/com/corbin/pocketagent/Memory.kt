@@ -101,6 +101,8 @@ class MemoryService(
     private val incognito: () -> Boolean = { false },
     private val clock: () -> Long = { System.currentTimeMillis() }
 ) {
+    fun isIncognito(): Boolean = incognito()
+
     fun remember(text: String, source: String = "chat"): String {
         if (incognito()) return "Not saved: incognito mode writes nothing to memory."
         val clean = text.trim().replace(Regex("\\s+"), " ").take(MAX_FACT_CHARS)

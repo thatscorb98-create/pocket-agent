@@ -6,11 +6,15 @@ import android.content.pm.PackageManager
 import android.graphics.Bitmap
 import android.graphics.BitmapFactory
 import android.graphics.Canvas
+import android.graphics.Color
+import android.graphics.Matrix
+import android.graphics.pdf.PdfRenderer
 import android.net.Uri
 import android.os.Build
 import android.os.Bundle
 import android.os.Handler
 import android.os.Looper
+import android.os.ParcelFileDescriptor
 import android.provider.OpenableColumns
 import android.provider.Settings
 import android.speech.RecognitionListener
@@ -64,6 +68,7 @@ class MainActivity : AppCompatActivity() {
     private lateinit var stopButton: Button
     private lateinit var normalButton: Button
     private lateinit var abliteratedButton: Button
+    private lateinit var scheduledButton: Button
     private lateinit var modePill: TextView
     private lateinit var incognitoBadge: TextView
     private lateinit var titleText: TextView
@@ -75,14 +80,18 @@ class MainActivity : AppCompatActivity() {
 
     private val store = SessionStore()
     private val client = ModelClient()
+    private lateinit var db: MemoryDb
     private lateinit var memory: MemoryService
     private lateinit var fileStore: FileStore
     private var activeTeam: AgentTeam? = null
     private var busy = false
     private var currentStepIndex = -1
     private var internalNavigation = false
-    private var pendingAttachment: Attachment? = null
-    private var pickResult: CompletableDeferred<Attachment?>? = null
+    private var pendingAttachments: List<Attachment> = emptyList()
+    private var pendingPrompt: String = ""
+    private var pickResult: CompletableDeferred<AttachmentPack?>? = null
+    private var openResultId: Long = -1L
+    private var deliveringResults = false
     private var notifPermContinuation: kotlinx.coroutines.CancellableContinuation<Boolean>? = null
     private var loggedMessageCount = 0
     private var ttsSpeaker: TtsSpeaker? = null
@@ -94,6 +103,12 @@ class MainActivity : AppCompatActivity() {
     private var stoppedByUser = false
     private var phoneSetupAdded = false
     private val mainHandler = Handler(Looper.getMainLooper())
+    private val resultPoll = object : Runnable {
+        override fun run() {
+            deliverPendingResults()
+            mainHandler.postDelayed(this, 2500)
+        }
+    }
 
     private val greeting =
         "Hi Corbin. I'm Fixer. Ask me something, or give me a job that needs the browser. " +
@@ -180,7 +195,7 @@ class MainActivity : AppCompatActivity() {
             return@registerForActivityResult
         }
         lifecycleScope.launch {
-            val att = withContext(Dispatchers.IO) { readAttachment(uri) }
+            val att = withContext(Dispatchers.IO) { readAttachmentPack(uri) }
             deferred.complete(att)
         }
     }
@@ -203,6 +218,7 @@ class MainActivity : AppCompatActivity() {
         stopButton = findViewById(R.id.stopButton)
         normalButton = findViewById(R.id.normalModeButton)
         abliteratedButton = findViewById(R.id.abliteratedModeButton)
+        scheduledButton = findViewById(R.id.scheduledButton)
         modePill = findViewById(R.id.modePill)
         incognitoBadge = findViewById(R.id.incognitoBadge)
         titleText = findViewById(R.id.titleText)
@@ -214,6 +230,7 @@ class MainActivity : AppCompatActivity() {
 
         normalButton.stateListAnimator = null
         abliteratedButton.stateListAnimator = null
+        scheduledButton.stateListAnimator = null
         settingsButton.stateListAnimator = null
         speakerButton.stateListAnimator = null
         micButton.stateListAnimator = null
@@ -224,7 +241,9 @@ class MainActivity : AppCompatActivity() {
 
         val docsDir = getExternalFilesDir(android.os.Environment.DIRECTORY_DOCUMENTS) ?: File(filesDir, "documents")
         fileStore = FileStore(docsDir, File(cacheDir, "incognito_files")) { store.isIncognito() }
-        memory = MemoryService(MemoryDb(this), incognito = { store.isIncognito() })
+        db = MemoryDb(this)
+        JobApp.context = applicationContext
+        memory = MemoryService(db, incognito = { store.isIncognito() })
 
         adapter = ChatAdapter()
         chatList.layoutManager = LinearLayoutManager(this)
@@ -252,6 +271,10 @@ class MainActivity : AppCompatActivity() {
                     .putExtra("mode", store.mode.name)
             )
         }
+        JobBridge.scheduleFn = { whenText, what ->
+            JobScheduler(db, WorkManagerOps, fastTest = debugJobFast()).schedule(whenText, what)
+        }
+        JobBridge.permissionFn = { ensureJobNotificationPermission() }
         NotifyBridge.post = { title, text ->
             if (!ensureNotificationPermission()) {
                 "Notification permission was refused, so I could not post a notification."
@@ -264,9 +287,10 @@ class MainActivity : AppCompatActivity() {
             store.items().add(UiItem.Ask(id, question))
             notifyAndScroll()
         }
-        AttachBridge.pick = { pickAttachment() }
+        AttachBridge.pick = { pickAttachments()?.attachments?.firstOrNull() }
 
         settingsButton.setOnClickListener { openSettings() }
+        scheduledButton.setOnClickListener { openScheduled() }
         PhoneBridge.enabledCheck = { PhoneAccessibilityService.isEnabled(this) }
         PhoneBridge.service = PhoneAccessibilityService.instance
         PhoneBridge.onWorkingChanged = { working ->
@@ -320,15 +344,22 @@ class MainActivity : AppCompatActivity() {
         sendButton.setOnClickListener { send() }
         attachButton.setOnClickListener {
             lifecycleScope.launch {
-                val a = pickAttachment()
-                if (a != null) {
-                    pendingAttachment = a
-                    updateAttachStatus()
+                val pack = pickAttachments()
+                if (pack != null) {
+                    if (pack.error != null) {
+                        store.items().add(UiItem.Agent(pack.error, true))
+                        notifyAndScroll()
+                    } else if (pack.attachments.isNotEmpty()) {
+                        pendingAttachments = pack.attachments
+                        pendingPrompt = pack.prompt
+                        updateAttachStatus()
+                    }
                 }
             }
         }
         attachStatus.setOnClickListener {
-            pendingAttachment = null
+            pendingAttachments = emptyList()
+            pendingPrompt = ""
             updateAttachStatus()
         }
         openTaskContinue.setOnClickListener {
@@ -374,6 +405,13 @@ class MainActivity : AppCompatActivity() {
 
         applyMode(animate = false)
         refreshOpenTasks()
+        handleIntent(intent)
+    }
+
+    override fun onNewIntent(intent: Intent) {
+        super.onNewIntent(intent)
+        setIntent(intent)
+        handleIntent(intent)
     }
 
     override fun onResume() {
@@ -382,6 +420,16 @@ class MainActivity : AppCompatActivity() {
         // A chat task may have finished while Settings or the browser was open.
         applyMode(animate = false)
         refreshOpenTasks()
+        val target = openResultId
+        deliverPendingResults(target)
+        if (target > 0) openResultId = -1L
+        mainHandler.removeCallbacks(resultPoll)
+        mainHandler.postDelayed(resultPoll, 1500)
+    }
+
+    override fun onPause() {
+        mainHandler.removeCallbacks(resultPoll)
+        super.onPause()
     }
 
     override fun onStop() {
@@ -408,6 +456,8 @@ class MainActivity : AppCompatActivity() {
         PhoneBridge.onWorkingChanged = null
         PhoneBridge.endJob()
         mainHandler.removeCallbacksAndMessages(null)
+        JobBridge.scheduleFn = null
+        JobBridge.permissionFn = null
         listening = false
         try {
             recognizer?.destroy()
@@ -476,7 +526,8 @@ class MainActivity : AppCompatActivity() {
         if (store.mode == Mode.ABLITERATED && store.items().isEmpty()) {
             store.items().add(UiItem.Agent(incognitoNotice))
         }
-        pendingAttachment = null
+        pendingAttachments = emptyList()
+        pendingPrompt = ""
         updateAttachStatus()
         applyMode(animate = true)
         refreshOpenTasks()
@@ -490,7 +541,8 @@ class MainActivity : AppCompatActivity() {
         BrowserBridge.closeBrowser()
         AskBridge.registry.cancelAll()
         fileStore.wipeTemp()
-        pendingAttachment = null
+        pendingAttachments = emptyList()
+        pendingPrompt = ""
         updateAttachStatus()
         store.onAppLeft()
         currentStepIndex = -1
@@ -549,6 +601,10 @@ class MainActivity : AppCompatActivity() {
 
         styleModeButton(normalButton, store.mode == Mode.NORMAL, p, d)
         styleModeButton(abliteratedButton, store.mode == Mode.ABLITERATED, p, d)
+        scheduledButton.background = Ui.rounded(d, p.inputFill, p.inputStroke, 1f, 14f)
+        scheduledButton.setTextColor(p.textPrimary)
+        scheduledButton.elevation = 0f
+        Ui.glow(scheduledButton, null)
 
         divider.setBackgroundColor(p.divider)
 
@@ -636,12 +692,12 @@ class MainActivity : AppCompatActivity() {
     }
 
     private fun updateAttachStatus() {
-        val a = pendingAttachment
-        if (a == null) {
+        val list = pendingAttachments
+        if (list.isEmpty()) {
             attachStatus.visibility = View.GONE
             attachStatus.text = ""
         } else {
-            attachStatus.text = "Attached: ${a.name} (tap to remove)"
+            attachStatus.text = "Attached: ${list.joinToString(", ") { it.name }} (tap to remove)"
             attachStatus.visibility = View.VISIBLE
         }
     }
@@ -661,42 +717,220 @@ class MainActivity : AppCompatActivity() {
         openTaskBar.visibility = View.VISIBLE
     }
 
-    private suspend fun pickAttachment(): Attachment? {
+    private suspend fun pickAttachments(): AttachmentPack? {
         if (pickResult != null) return null
-        val deferred = CompletableDeferred<Attachment?>()
+        val deferred = CompletableDeferred<AttachmentPack?>()
         pickResult = deferred
-        attachLauncher.launch(arrayOf("text/*", "image/*"))
+        attachLauncher.launch(arrayOf("image/*", "application/pdf", "text/*", "application/octet-stream"))
         val result = withTimeoutOrNull(120_000) { deferred.await() }
         if (pickResult === deferred) pickResult = null
         return result
     }
 
-    private fun readAttachment(uri: Uri): Attachment? {
+    /** Reads a shared or picked file: image, PDF pages, or plain text. Plain errors for the rest. */
+    private fun readAttachmentPack(uri: Uri, mimeHint: String? = null): AttachmentPack {
         return try {
-            var name = "file"
+            var name = "shared file"
             contentResolver.query(uri, arrayOf(OpenableColumns.DISPLAY_NAME), null, null, null)?.use { c ->
-                if (c.moveToFirst()) name = c.getString(0) ?: "file"
+                if (c.moveToFirst()) name = c.getString(0)?.takeIf { it.isNotBlank() } ?: name
             }
-            val mime = contentResolver.getType(uri) ?: "application/octet-stream"
-            if (mime.startsWith("image/")) {
-                val bytes = contentResolver.openInputStream(uri)?.use { it.readBytes() } ?: return null
-                val bmp = BitmapFactory.decodeByteArray(bytes, 0, bytes.size) ?: return null
-                val maxSide = 1280
-                val scaled = if (bmp.width > maxSide || bmp.height > maxSide) {
-                    val ratio = maxSide.toFloat() / maxOf(bmp.width, bmp.height)
-                    Bitmap.createScaledBitmap(bmp, (bmp.width * ratio).toInt(), (bmp.height * ratio).toInt(), true)
-                } else bmp
-                val out = ByteArrayOutputStream()
-                scaled.compress(Bitmap.CompressFormat.JPEG, 80, out)
-                Attachment(name, "image/jpeg", base64 = Base64.encodeToString(out.toByteArray(), Base64.NO_WRAP))
-            } else {
-                val raw = contentResolver.openInputStream(uri)?.use { it.readBytes() } ?: return null
-                val text = raw.take(60000).toByteArray().toString(Charsets.UTF_8).take(8000)
-                Attachment(name, "text/plain", text = text)
+            val mime = contentResolver.getType(uri) ?: mimeHint ?: FileStore.mimeFor(name)
+            when (AttachmentRules.kind(mime, name)) {
+                AttachmentKind.IMAGE -> readImage(uri, name)
+                AttachmentKind.PDF -> readPdf(uri, name)
+                AttachmentKind.TEXT -> readTextFile(uri, name)
+                AttachmentKind.OTHER -> AttachmentPack(error = "I cannot read $name yet. I can read photos, screenshots, PDFs, text, Markdown and CSV files.")
+            }
+        } catch (e: SecurityException) {
+            AttachmentPack(error = "I could not open that file: Android did not give access to it.")
+        } catch (e: OutOfMemoryError) {
+            AttachmentPack(error = AttachmentRules.tooLargeMessage())
+        } catch (e: Exception) {
+            AttachmentPack(error = "I could not read that file: ${e.message ?: "unknown error"}")
+        }
+    }
+
+    private fun readImage(uri: Uri, name: String): AttachmentPack {
+        val raw = contentResolver.openInputStream(uri)?.use { input ->
+            val out = ByteArrayOutputStream()
+            val buf = ByteArray(8192)
+            var total = 0L
+            while (true) {
+                val n = input.read(buf)
+                if (n < 0) break
+                total += n
+                if (total > AttachmentRules.MAX_IMAGE_BYTES) return AttachmentPack(error = AttachmentRules.tooLargeMessage())
+                out.write(buf, 0, n)
+            }
+            out.toByteArray()
+        } ?: return AttachmentPack(error = "I could not read $name.")
+        val bounds = BitmapFactory.Options().apply { inJustDecodeBounds = true }
+        BitmapFactory.decodeByteArray(raw, 0, raw.size, bounds)
+        if (bounds.outWidth <= 0 || bounds.outHeight <= 0) return AttachmentPack(error = "I could not read that image.")
+        val opts = BitmapFactory.Options().apply { inSampleSize = AttachmentRules.sampleSize(bounds.outWidth, bounds.outHeight) }
+        val bmp = BitmapFactory.decodeByteArray(raw, 0, raw.size, opts) ?: return AttachmentPack(error = "I could not read that image.")
+        val (w, h) = AttachmentRules.fit(bmp.width, bmp.height)
+        val scaled = if (bmp.width != w || bmp.height != h) Bitmap.createScaledBitmap(bmp, w, h, true) else bmp
+        val out = ByteArrayOutputStream()
+        scaled.compress(Bitmap.CompressFormat.JPEG, 80, out)
+        if (scaled !== bmp) scaled.recycle()
+        bmp.recycle()
+        return AttachmentPack(
+            listOf(Attachment(name, "image/jpeg", base64 = Base64.encodeToString(out.toByteArray(), Base64.NO_WRAP))),
+            AttachmentKind.IMAGE,
+            AttachmentRules.defaultPrompt(AttachmentKind.IMAGE)
+        )
+    }
+
+    private fun readPdf(uri: Uri, name: String): AttachmentPack {
+        val pfd = contentResolver.openFileDescriptor(uri, "r")
+            ?: return AttachmentPack(error = "I could not open that PDF.")
+        try {
+            PdfRenderer(pfd).use { renderer ->
+                val total = renderer.pageCount
+                if (total <= 0) return AttachmentPack(error = "That PDF has no pages.")
+                val count = minOf(total, AttachmentRules.MAX_PDF_PAGES)
+                val pages = ArrayList<Attachment>()
+                for (i in 0 until count) {
+                    renderer.openPage(i).use { page ->
+                        val scale = minOf(
+                            AttachmentRules.MAX_IMAGE_SIDE.toFloat() / page.width,
+                            AttachmentRules.MAX_IMAGE_SIDE.toFloat() / page.height
+                        ).coerceAtLeast(0.5f)
+                        val w = (page.width * scale).toInt().coerceAtLeast(1)
+                        val h = (page.height * scale).toInt().coerceAtLeast(1)
+                        val bmp = Bitmap.createBitmap(w, h, Bitmap.Config.ARGB_8888)
+                        bmp.eraseColor(Color.WHITE)
+                        page.render(bmp, null, Matrix().apply { setScale(scale, scale) }, PdfRenderer.Page.RENDER_MODE_FOR_DISPLAY)
+                        val out = ByteArrayOutputStream()
+                        bmp.compress(Bitmap.CompressFormat.JPEG, 78, out)
+                        bmp.recycle()
+                        val pageName = if (count > 1) "$name page ${i + 1}" else name
+                        pages.add(Attachment(pageName, "image/jpeg", base64 = Base64.encodeToString(out.toByteArray(), Base64.NO_WRAP)))
+                    }
+                }
+                return AttachmentPack(pages, AttachmentKind.PDF, AttachmentRules.defaultPrompt(AttachmentKind.PDF))
             }
         } catch (e: Exception) {
-            null
+            return AttachmentPack(error = "I could not read that PDF. It may be damaged or password protected.")
+        } finally {
+            runCatching { pfd.close() }
         }
+    }
+
+    private fun readTextFile(uri: Uri, name: String): AttachmentPack {
+        val input = contentResolver.openInputStream(uri) ?: return AttachmentPack(error = "I could not open $name.")
+        val buf = ByteArray(AttachmentRules.MAX_TEXT_BYTES)
+        var n = 0
+        input.use { stream ->
+            while (n < buf.size) {
+                val r = stream.read(buf, n, buf.size - n)
+                if (r < 0) break
+                n += r
+            }
+        }
+        val text = String(buf, 0, n, Charsets.UTF_8).take(AttachmentRules.MAX_TEXT_CHARS)
+        if (text.isBlank()) return AttachmentPack(error = "That file is empty.")
+        return AttachmentPack(
+            listOf(Attachment(name, "text/plain", text = text)),
+            AttachmentKind.TEXT,
+            AttachmentRules.defaultPrompt(AttachmentKind.TEXT)
+        )
+    }
+
+    private fun handleIntent(intent: Intent?) {
+        if (intent == null) return
+        when (intent.action) {
+            Intent.ACTION_SEND -> handleShareIntent(intent)
+            Notifier.ACTION_OPEN_RESULT -> {
+                val id = intent.getLongExtra(Notifier.EXTRA_RESULT_ID, -1L)
+                if (id > 0) {
+                    openResultId = id
+                    lifecycleScope.launch { deliverPendingResults(id) }
+                }
+            }
+        }
+    }
+
+    private fun handleShareIntent(intent: Intent) {
+        val stream: Uri? = if (Build.VERSION.SDK_INT >= 33) {
+            intent.getParcelableExtra(Intent.EXTRA_STREAM, Uri::class.java)
+        } else {
+            @Suppress("DEPRECATION")
+            intent.getParcelableExtra(Intent.EXTRA_STREAM)
+        }
+        val sharedText = intent.getCharSequenceExtra(Intent.EXTRA_TEXT)?.toString()?.trim().orEmpty()
+        if (stream != null) {
+            lifecycleScope.launch {
+                val pack = withContext(Dispatchers.IO) { readAttachmentPack(stream, intent.type) }
+                if (pack.error != null) {
+                    store.items().add(UiItem.Agent(pack.error, true))
+                    notifyAndScroll()
+                } else if (pack.attachments.isNotEmpty()) {
+                    sendInternal(
+                        inputText = sharedText,
+                        attachments = pack.attachments,
+                        defaultPrompt = pack.prompt,
+                        extraPrompt = pack.prompt,
+                        shownOverride = sharedText.takeIf { it.isNotBlank() }
+                    )
+                }
+            }
+        } else if (sharedText.isNotBlank()) {
+            val url = Regex("https?://\\S+").find(sharedText)?.value
+            val attachment = Attachment("shared link", "text/plain", text = sharedText.take(4000))
+            val prompt = if (url != null) "Read this link and tell me what it says." else "Read this and tell me what it says."
+            sendInternal(
+                inputText = sharedText,
+                attachments = listOf(attachment),
+                defaultPrompt = prompt,
+                extraPrompt = prompt,
+                shownOverride = sharedText
+            )
+        }
+    }
+
+    private fun deliverPendingResults(targetId: Long = -1L) {
+        if (store.isIncognito() || deliveringResults) return
+        val pending = db.pendingResults()
+        if (pending.isEmpty()) {
+            if (targetId > 0) {
+                val r = db.result(targetId) ?: return
+                val needle = "Scheduled job: ${r.jobText}"
+                val idx = store.items().indexOfFirst { it is UiItem.Agent && it.text.startsWith(needle) }
+                if (idx >= 0) chatList.post { (chatList.layoutManager as? LinearLayoutManager)?.scrollToPositionWithOffset(idx, 0) }
+            }
+            return
+        }
+        deliveringResults = true
+        var targetIdx = -1
+        try {
+            for (r in pending) {
+                val text = "Scheduled job: ${r.jobText}\n\n${r.resultText}"
+                store.history().add(ChatMessage("assistant", text))
+                memory.saveMessage("assistant", text)
+                store.items().add(UiItem.Agent(text))
+                if (r.id == targetId) targetIdx = store.items().size - 1
+                if (!r.notified) {
+                    store.items().add(UiItem.Agent("Notification permission is off, so this scheduled result waited inside the app.", true))
+                }
+                db.markResultDelivered(r.id)
+                safeLog("JOB RESULT delivered id=${r.id} what=${r.jobText.take(60)}")
+            }
+            adapter.notifyDataSetChanged()
+        } finally {
+            deliveringResults = false
+        }
+        if (targetIdx >= 0) {
+            chatList.post { (chatList.layoutManager as? LinearLayoutManager)?.scrollToPositionWithOffset(targetIdx, 0) }
+        } else {
+            scrollToBottom()
+        }
+    }
+
+    private fun openScheduled() {
+        internalNavigation = true
+        startActivity(Intent(this, ScheduledActivity::class.java).putExtra("mode", store.mode.name))
     }
 
     private fun shareFile(file: File): String {
@@ -902,8 +1136,28 @@ class MainActivity : AppCompatActivity() {
     }
 
     private fun send() {
-        val text = input.text.toString().trim()
-        if (text.isEmpty() || busy) return
+        sendInternal(
+            inputText = input.text.toString().trim(),
+            attachments = pendingAttachments,
+            defaultPrompt = pendingPrompt
+        )
+    }
+
+    private fun sendInternal(
+        inputText: String,
+        attachments: List<Attachment>,
+        defaultPrompt: String,
+        extraPrompt: String = "",
+        shownOverride: String? = null
+    ) {
+        if (busy) return
+        val modelText = listOf(inputText, extraPrompt).filter { it.isNotBlank() }.joinToString("\n\n")
+            .ifBlank { defaultPrompt }
+            .ifBlank { if (attachments.isNotEmpty()) "Tell me about the attached file." else "" }
+        val shownText = shownOverride ?: inputText.ifBlank { defaultPrompt }
+            .ifBlank { if (attachments.isNotEmpty()) "Tell me about the attached file." else "" }
+        if (modelText.isEmpty() && attachments.isEmpty()) return
+        if (modelText.isEmpty()) return
         stopSpeaking()
         val vs = voiceStatus.text?.toString().orEmpty()
         if (vs.startsWith("Heard") || vs.startsWith("Listening") || vs.startsWith("Finishing")) {
@@ -911,11 +1165,23 @@ class MainActivity : AppCompatActivity() {
         }
         phoneSetupAdded = false
         stoppedByUser = false
+        input.setText("")
+        pendingAttachments = emptyList()
+        pendingPrompt = ""
+        updateAttachStatus()
 
-        val endpoints: List<Endpoint> =
-            if (store.mode == Mode.ABLITERATED) listOfNotNull(CustomEndpointStore.endpoint(this)) else BuiltInKeys.normalEndpoints()
-        if (endpoints.isEmpty()) {
-            val msg = if (store.mode == Mode.ABLITERATED) {
+        val activeMode = store.mode
+        val isNormal = activeMode == Mode.NORMAL
+        val attachLabel = if (attachments.isEmpty()) null else attachments.joinToString(", ") { it.name }
+        store.items().add(UiItem.User(shownText, attachLabel))
+        notifyAndScroll()
+        val userMessage = ChatMessage("user", modelText, attachments)
+        store.history().add(userMessage)
+
+        val baseEndpoints: List<Endpoint> =
+            if (activeMode == Mode.ABLITERATED) listOfNotNull(CustomEndpointStore.endpoint(this)) else BuiltInKeys.normalEndpoints()
+        if (baseEndpoints.isEmpty()) {
+            val msg = if (activeMode == Mode.ABLITERATED) {
                 "Abliterated mode needs a custom endpoint (base URL, key, model id). Open Settings to set it."
             } else {
                 "This build has no built-in model key, so I cannot call the model."
@@ -924,23 +1190,21 @@ class MainActivity : AppCompatActivity() {
             notifyAndScroll()
             return
         }
+        val hasImages = attachments.any { it.base64 != null }
+        val isPdf = attachments.any { AttachmentRules.kind(it.mime, it.name) == AttachmentKind.PDF }
+        val endpoints = Endpoints.forAttachments(baseEndpoints, hasImages)
+        if (endpoints.isEmpty()) {
+            val what = if (isPdf) "PDF" else "image"
+            val msg = "I could not read that $what: no model on this phone can take images."
+            store.items().add(UiItem.Agent(msg, true))
+            notifyAndScroll()
+            return
+        }
 
-        val attachment = pendingAttachment
-        pendingAttachment = null
-        updateAttachStatus()
-
-        input.setText("")
-        store.items().add(UiItem.User(text, attachment?.name))
-        notifyAndScroll()
-        val userMessage = ChatMessage("user", text, listOfNotNull(attachment))
-        store.history().add(userMessage)
-
-        val activeMode = store.mode
-        val isNormal = activeMode == Mode.NORMAL
         // Save the task as open BEFORE any model call so it survives a restart.
-        val taskId = if (isNormal) memory.startTask(text) else null
-        if (isNormal) memory.saveMessage("user", text)
-        val system = if (isNormal) AgentPrompt.withMemory(memory.promptBlock(text)) else AgentPrompt.SYSTEM
+        val taskId = if (isNormal) memory.startTask(shownText) else null
+        if (isNormal) memory.saveMessage("user", shownText)
+        val system = if (isNormal) AgentPrompt.withMemory(memory.promptBlock(modelText)) else AgentPrompt.SYSTEM
 
         busy = true
         refreshSendState()
@@ -1079,7 +1343,12 @@ class MainActivity : AppCompatActivity() {
                 }
                 throw e
             } catch (e: Exception) {
-                val err = "Model call failed: ${e.message ?: "unknown error"}"
+                val err = if (hasImages) {
+                    val what = if (isPdf) "PDF" else "image"
+                    "I could not read that $what. ${e.message ?: "The model failed."} No image-capable fallback is available."
+                } else {
+                    "Model call failed: ${e.message ?: "unknown error"}"
+                }
                 if (isNormal) memory.finishTask(taskId, TaskStatus.FAILED, err)
                 if (store.mode == activeMode) {
                     val h = store.history()
@@ -1104,6 +1373,17 @@ class MainActivity : AppCompatActivity() {
                 refreshOpenTasks()
             }
         }
+    }
+
+    private fun debugJobFast(): Boolean = BuildConfig.DEBUG && BuildConfig.MOCK_BASE_URL.isNotBlank()
+
+    private suspend fun ensureJobNotificationPermission(): Boolean {
+        if (Build.VERSION.SDK_INT < 33) return Notifier.canNotify(this)
+        if (ContextCompat.checkSelfPermission(this, Manifest.permission.POST_NOTIFICATIONS) == PackageManager.PERMISSION_GRANTED) return true
+        if (JobPrefs.notifAsked(this)) return false
+        JobPrefs.setNotifAsked(this)
+        setVoiceStatus("Fixer needs notification permission to tell you when a job ends. Allow it in the Android prompt.", false)
+        return ensureNotificationPermission()
     }
 
     private fun safeLog(msg: String) {

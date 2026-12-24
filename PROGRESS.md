@@ -2,6 +2,37 @@
 
 Newest first. Each entry says what changed, what passed, and what is open.
 
+## 2026-12-24 - Milestone 8: v0.8.0, scheduled jobs that run with the app closed + share target reading images/PDFs/text
+
+Status: BUILT, TESTED LOCALLY, PUBLISHING on release v0.8.0.
+
+Done:
+
+1. Scheduled jobs (`Jobs.kt`, `MemoryDb.kt`, `Memory.kt`, `MainActivity.kt`, `Tools.kt`, `Agent.kt`, `Notifier.kt`, `ScheduledActivity.kt`, `BootReceiver.kt`, layouts, manifest, gradle): `schedule_job(when, what)` parses plain time phrases (`in N minutes`, `today HH:mm`, `tomorrow HH:mm`, `every day HH:mm`, `every N minutes/hours`, `every <weekday> HH:mm`). Real WorkManager one-time and periodic work, unique name per job (`fixer-job-<id>`), minimum 15 minutes in release; SQLite VERSION 2 adds `scheduled_jobs` and `job_results`. `JobRules`: 5 active jobs max, background 5 steps / 90 s. `ToolRunner(background=true)` blocks phone tools, mic/chat, schedule_job, ask, attach_files, share_file, notify, team tools. Background web via `BackgroundWeb` (OkHttp GET + HTML-to-text). `JobRunner`/`JobWorker` run the normal model/tool loop, save full result in `job_results`, and post a real notification on channel `fixer_job` when permission allows. Delivery on app open inserts `Scheduled job: <what>` + result; notification tap opens that line. First schedule asks POST_NOTIFICATIONS in one plain line; if denied, jobs still run and results wait in the app with a plain line. Abliterated returns `Not scheduled: Abliterated mode never schedules a job and never writes one.` and writes nothing. `ScheduledActivity` lists active jobs newest first with job text, next run and Cancel.
+   - Reboot bug found live and fixed: WorkManager's `RescheduleReceiver` stayed disabled on Android 15, so `BootReceiver` (`RECEIVE_BOOT_COMPLETED`, exported, BOOT_COMPLETED + MY_PACKAGE_REPLACED) re-enqueues active jobs from SQLite with remaining delay. Verified after reboot: `BOOT rescheduled job id=5 delayMs=7098`, job ran and posted notification.
+2. Share target and attachments (`Attachments.kt`, `MainActivity.kt`, `Endpoints.kt`, manifest): `ACTION_SEND` filter for images, PDF, text and `*/*`; shared content lands in chat as message + attachment. Images capped at 20 MB raw, downscaled longest side 1280, JPEG 80, sent inline to Gemini. PDFs rendered with `PdfRenderer` up to 3 pages to JPEG, labelled per page and sent the same way. Text/md/csv read directly up to 60,000 bytes / 8,000 chars. Other types refused in one plain line. Links shared as text become a `shared link` attachment and go through the normal agent loop. `Endpoint.supportsImages` allows fallback only to image-capable endpoints; NVIDIA `qwen/qwen4-35b-a3b` is not vision, so the app says plainly when an image/PDF cannot be read.
+3. Live emulator proofs (780x1688 at density 320 = 390x844, API 35 google_apis; debug mock build for deterministic jobs, real-key debug build for vision/PDF/link):
+   - Job fired with app process killed: notification shade `Fixer: Open example.com and tell me its title` / `The example.com page title is Example Domain.` (`02_job_notification.png`); tapping notification opened chat at stored result line (`03_job_result_in_chat.png`); DB `delivered=1 notified=1`.
+   - Force-stop: while force-stopped the job did not run (PID none); after reopening the overdue job ran, delivered result and posted notification (`04_force_stop_result_line.png`). Plain Android force-stop behavior noted honestly.
+   - Reboot: job 5 scheduled 09:14:41, clean emulator reboot, boot completed 09:15:15, `BOOT rescheduled job id=5 delayMs=7098`, job ran 09:15:39, notification captured (`05_reboot_job_notification.png`).
+   - Scheduled list: newest daily job on top, older one-time job below (`06_scheduled_list.png`); Cancel removed the older job, status line shown, DB job 6 `active=0` while job 7 stayed `active=1` (`07_scheduled_after_cancel.png`).
+   - Abliterated refusal: chat showed failed `schedule_job` step and `Not scheduled: Abliterated mode never schedules a job and never writes one.` (`08_abliterated_refusal.png`); scheduled_jobs count stayed 7.
+   - Shared screenshot read by real Gemini (`gemini-3.5-flash-lite`, HTTP 200, 5710 ms): described Network & internet, AndroidWifi, T-Mobile, Airplane mode, Hotspot, Data Saver, VPN, Private DNS, Adaptive connectivity (`09_shared_screenshot_answer.png`).
+   - Shared 2-page PDF read by real Gemini (HTTP 200, 2005 ms): `[Attached: fixer_proof.pdf page 1, fixer_proof.pdf page 2]`; answer quoted `Fixer PDF proof page one`, `Project code name: Cedar Harbor`, `14:30 in room 7`, `Page two: approval code is Maple-42.` (`10_shared_pdf_answer.png`).
+   - Shared link `https://example.com` came in as `[Attached: shared link]`; Gemini called `open_url` and gave the real page title and text (`11_shared_link_answer.png`).
+   - Share proof used a local helper app (not committed) to send files with a proper `content://` URI grant; shell `am start` with MediaStore URI was refused by Android and produced the app's plain `I could not open that file: Android did not give access to it.` line, confirming the plain failure path.
+4. Tests: `gradle testDebugUnitTest assembleRelease` with real built-in keys -> 96 tests, 0 failed: AgentParserTest 7, EndpointsTest 6, JobsShareTest 22, MemoryTest 10, PalettesTest 2, SessionStoreTest 5, TeamTest 7, ToolsTest 12, VoicePhoneTest 17, WebToolsTest 8. New checks cover time parsing, 5-job cap, background blocked tools/caps, brief/two-sentence result, notification denied wording, attachment types/caps/sample size/prompt decisions and vision endpoint filtering. Also reduced a timing flake in `AgentTeam.readInbox` (waits up to 500 ms for a second helper message if none is already queued instead of a fixed 150 ms sleep).
+5. Local release APK built with real built-in keys (debug-signed locally, official signed by CI): package `com.corbin.pocketagent`, versionCode 8, versionName 0.8.0.
+
+Not verified yet (needs a real phone or more testing):
+- Real phone sharing from Photos, Files, Chrome and other apps (emulator proof used a local helper app and the system share sheet; real apps may send different URI/mime variants).
+- Very large phone photos (over 20 MB) refusal and downscaling speed on a physical phone; OOM path covered by code only.
+- Text/markdown/CSV direct read and `cannot read yet` refusal were unit-tested but not run live end-to-end on the emulator.
+- Notification permission denial end-to-end (unit-tested wording and wait-inside-app line; live proof allowed the permission).
+- Periodic job firing in the background after 15+ minutes (list and scheduling proven live; one-time firing proven after kill, force-stop reopen and reboot).
+- Real phone OEM reboot/battery optimization behavior for WorkManager and BootReceiver.
+- Base flows (voice, phone tools, ask, team, files/notify) were not all re-run live on v0.8.0; existing 74 unit tests pass and the code paths were kept. Share/vision, PDF, link, web open_url, TTS and notification were run live.
+
 ## 2026-12-24 - Milestone 7: v0.7.0, voice in, voice out, phone hands + install audit
 
 Status: BUILT, SIGNED, PUBLISHED on release v0.7.0.

@@ -6,7 +6,8 @@ data class Endpoint(
     val displayName: String,
     val baseUrl: String,
     val key: String,
-    val model: String
+    val model: String,
+    val supportsImages: Boolean = provider == "gemini" || provider == "custom"
 )
 
 object Endpoints {
@@ -27,8 +28,19 @@ object Endpoints {
     fun nvidia(key: String, model: String = NVIDIA_MODEL): Endpoint? {
         val k = key.trim()
         if (k.isEmpty()) return null
-        return Endpoint("nvidia", "NVIDIA", NVIDIA_BASE, k, model.trim().ifBlank { NVIDIA_MODEL })
+        val m = model.trim().ifBlank { NVIDIA_MODEL }
+        return Endpoint("nvidia", "NVIDIA", NVIDIA_BASE, k, m, supportsImages = modelLooksVision(m))
     }
+
+    /** NVIDIA fallback only takes images when the model id says it is a vision model. */
+    fun modelLooksVision(model: String): Boolean {
+        val m = model.lowercase()
+        return m.contains("vision") || m.contains("-vl") || m.contains("vl-") || m.contains("multimodal") || m.contains("llava")
+    }
+
+    /** Endpoints that can take an image message, in normal try order. */
+    fun forAttachments(endpoints: List<Endpoint>, hasImages: Boolean): List<Endpoint> =
+        if (!hasImages) endpoints else endpoints.filter { it.supportsImages }
 
     /** Built-in model for normal mode: Gemini first, then NVIDIA. Null if this build has no key. */
     fun normal(geminiKey: String, nvidiaKey: String): Endpoint? = normalAll(geminiKey, nvidiaKey).firstOrNull()

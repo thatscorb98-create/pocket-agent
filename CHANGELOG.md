@@ -2,6 +2,48 @@
 
 All versions of Fixer for Android (`com.corbin.pocketagent`). Newest first.
 
+## 0.8.0 - 2026-12-24
+
+Scheduled jobs that run with the app closed, and a share target that reads images, PDFs, links and text.
+
+### 1. Runs with the app closed (WorkManager + SQLite)
+- New tool `schedule_job(when, what)`. `when` accepts plain phrases: `in 20 minutes`, `today 09:00`, `in 2 hours`, `tomorrow 08:30`, `every day 08:00`, `every 2 hours`, `every monday 09:00`. `what` is a plain instruction.
+- Real WorkManager one-time and periodic work, one unique name per job (`fixer-job-<id>`), minimum 15 minutes in release builds (periodic interval minimum 15 minutes; one-time delay at least 15 minutes). Jobs and results are stored in SQLite (`scheduled_jobs`, `job_results` in `fixer_memory.db`) and rescheduled with WorkManager, so they survive an app kill and a reboot.
+- `BootReceiver` handles `BOOT_COMPLETED` and `MY_PACKAGE_REPLACED` and re-enqueues active jobs from SQLite with their remaining delay. (Found live: WorkManager's own `RescheduleReceiver` stayed in `disabledComponents` on Android 15 and never got `BOOT_COMPLETED`.)
+- Each job runs the normal tool loop (model, web tools, memory, files) in the background with its own cap: 5 steps and 90 seconds. Background jobs may use web read tools (`open_url`, `read_page`, `describe_screen`, `scroll`, `wait_for`), memory and file tools. Screen control, the mic, chat, `ask`, `attach_files`, `share_file`, `notify`, team tools and `schedule_job` itself are refused in the background with plain lines. Background web uses OkHttp GET plus HTML-to-text, so no WebView or activity is needed.
+- At most 5 active jobs. A sixth is refused in one plain line (`You already have 5 active scheduled jobs. Cancel one in Scheduled before adding another.`).
+- When a job ends, a real Android notification posts on channel `fixer_job` with a short title (`Fixer: <job>`) and up to two sentences of the result. The full result is stored in the chat when the app is next opened, as `Scheduled job: <what>` plus the result. Tapping the notification opens the app and scrolls to that result line.
+- Notification permission is asked in one plain line the first time a job is scheduled (`Fixer needs notification permission to tell you when a scheduled job finishes. Allow it in the Android prompt.`). If denied, the job still runs and the result waits inside the app, with a plain line saying so (`Notification permission is off, so this scheduled result waited inside the app.`).
+- Abliterated mode never schedules a job and never writes one: `schedule_job` returns `Not scheduled: Abliterated mode never schedules a job and never writes one.` before touching SQLite or WorkManager.
+- New **Scheduled** screen (`ScheduledActivity`): plain list newest at top, showing the job text, when it runs next (`Runs next: ...`) and a Cancel button. Cancel removes the job and its WorkManager work. Layout fits 390x844 with no overlap.
+
+### 2. Reads what he sends (share target)
+- `MainActivity` is now a share target (`ACTION_SEND`, `singleTop`) for images, PDF, text and other files. A shared item lands in the chat as a message with the attachment and is sent to the model.
+- Photos and screenshots: decoded, downscaled to at most 1280 px on the longest side, JPEG quality 80, sent inline to the real Gemini model (`inline_data`). Files over 20 MB are refused in one plain line; OOM is caught with a plain line.
+- PDFs: rendered with Android `PdfRenderer`, up to 3 pages, to JPEG images and read the same way. Each page is labelled in the prompt.
+- Plain text, markdown and CSV: read directly (cap 60,000 bytes / 8,000 characters) and passed as text.
+- Links shared as text become a `shared link` attachment and go through the normal agent loop (for example `open_url`).
+- Other file types: plainly refused (`I cannot read that file type yet...`).
+- Fallback: if Gemini fails, another endpoint is tried only if it can take images (`Endpoint.supportsImages`; Gemini/custom true, NVIDIA only for vision model ids such as `-vl`, `vision`, `llava`, `multimodal`). Current NVIDIA `qwen/qwen4-35b-a3b` is not treated as vision, so the app says plainly it could not read the image/PDF rather than sending an image to a text-only model.
+
+### Live emulator proofs (780x1688 at density 320 = 390x844, emulator API 35 google_apis)
+- One-time job with app closed: chat scheduled `in 1 minute` to open example.com and tell its title; app process killed (`kill -9`, PID none); WorkManager fired the job, model ran background `open_url`; notification shade showed `Fixer: Open example.com and tell me its title` / `The example.com page title is Example Domain.` (`02_job_notification.png`); tapping it opened the chat at the stored line `Scheduled job: Open example.com and tell me its title\n\nThe example.com page title is Example Domain.` (`03_job_result_in_chat.png`); DB result `delivered=1 notified=1`.
+- Force-stop: while force-stopped, the overdue job did not run (PID none, no result). After reopening the app, the overdue job ran, delivered its result and posted its notification; this is Android's force-stop behavior (force-stop prevents background work until the app is opened again), and the job survived in SQLite/WorkManager (`04_force_stop_result_line.png`).
+- Reboot: job `in 1 minute` scheduled at 09:14:41; emulator rebooted cleanly; boot completed 09:15:15; log `FixerJob: BOOT reschedule check active=1`, `FixerJob: BOOT rescheduled job id=5 delayMs=7098`; job ran at 09:15:39 (`JOB START id=5`, `JOB DONE id=5 resultId=5`); notification shade shows `Fixer: Open example.com and tell me its title after a reboot` / `The example.com page title is Example Domain.` (`05_reboot_job_notification.png`).
+- Scheduled list at 390 wide: two jobs scheduled through chat (`in 20 minutes`, `every day 08:00`); list showed the newer daily job at top with `Runs next: Fri Dec 25, 08:00. Repeats every 1440 minutes.`, the older one below (`06_scheduled_list.png`); tapped Cancel on the older one: row removed, status `Cancelled: Check example.com and tell me its title`, DB `active=0` for job 6 while job 7 stayed `active=1` (`07_scheduled_after_cancel.png`).
+- Abliterated refusal: with a custom endpoint set and Abliterated mode on, asking to schedule a job gave `✗ schedule_job ...` and `Not scheduled: Abliterated mode never schedules a job and never writes one.` (`08_abliterated_refusal.png`); DB scheduled_jobs count stayed 7, no new row.
+- Shared screenshot read live by the real Gemini model (`gemini-3.5-flash-lite`, HTTP 200, 5710 ms): screenshot of Android's Network & internet page shared from another app; answer: `The image shows the "Network & internet" settings screen on an Android device. It lists options including Internet (connected to AndroidWifi), SIMs (T-Mobile), Airplane mode (off), Hotspot & tethering (off), Data Saver (off), VPN (None), Private DNS (Automatic), and Adaptive connectivity (on).` (`09_shared_screenshot_answer.png`).
+- Shared 2-page PDF read live: `fixer_proof.pdf` rendered as 2 pages (`[Attached: fixer_proof.pdf page 1, fixer_proof.pdf page 2]`); Gemini (HTTP 200, 2005 ms) answered: `The PDF has two pages. Page one states: "Fixer PDF proof page one. Project code name: Cedar Harbor. The meeting is at 14:30 in room 7." Page two states: "Page two: approval code is Maple-42."` (`10_shared_pdf_answer.png`).
+- Shared link: `https://example.com` shared as text came in as `[Attached: shared link]`; Gemini called `open_url` and answered with the real page title and text (`11_shared_link_answer.png`).
+- Proof note: the helper app used to share files with a proper `content://` URI grant is local test tooling only and was not committed; the release APK has no helper or test code.
+
+### Tests, build and release
+- 96 unit tests pass, 0 failed: existing 74 (AgentParserTest 7, EndpointsTest 6, MemoryTest 10, PalettesTest 2, SessionStoreTest 5, TeamTest 7, ToolsTest 12, VoicePhoneTest 17, WebToolsTest 8) plus 22 new in `JobsShareTest` (time parsing, schedule/list/cancel and 5-job cap, background blocked tools/caps, brief/two-sentence result, notification denied wording, attachment type/caps/sample size/prompt decisions, vision endpoint filtering).
+- Local release build with real built-in keys succeeds; release version 0.8.0, versionCode 8. CI release APK facts and signing cert scan are in PROGRESS.md.
+
+### Screenshots (screenshots/v080/)
+`01_schedule_created.png`, `02_job_notification.png`, `03_job_result_in_chat.png`, `04_force_stop_result_line.png`, `05_reboot_job_notification.png`, `06_scheduled_list.png`, `07_scheduled_after_cancel.png`, `08_abliterated_refusal.png`, `09_shared_screenshot_answer.png`, `10_shared_pdf_answer.png`, `11_shared_link_answer.png`.
+
 ## 0.7.0 - 2026-12-24
 
 Voice in, voice out, and phone hands behind one switch. Plus the owed install audit.

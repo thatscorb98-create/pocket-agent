@@ -248,11 +248,16 @@ class ToolRunner(
     private val team: TeamOps? = null,
     private val agentName: String = "main",
     private val depth: Int = 0,
-    private val phone: PhoneOps = PhoneBridge
+    private val phone: PhoneOps = PhoneBridge,
+    private val jobs: JobOps = JobBridge,
+    private val background: Boolean = false
 ) {
     suspend fun run(call: ToolCall): ToolResult {
         val a = call.args
         return try {
+            if (background && call.name in BACKGROUND_BLOCKED) {
+                return ToolResult("Error: ${call.name} is not allowed in a scheduled job. A scheduled job may use web, memory and file tools only; it may not use screen control, the microphone or the chat.", false)
+            }
             when (call.name) {
                 "open_url" -> openUrl(a.optString("url", ""))
                 "read_page" -> webResult(web.readPage())
@@ -377,8 +382,20 @@ class ToolRunner(
                     if (name.isEmpty()) ToolResult("Error: open_app needs an app name.", false)
                     else phoneResult(phone.openApp(name))
                 }
+                "schedule_job" -> {
+                    val whenText = a.optString("when", a.optString("time", "")).trim()
+                    val what = a.optString("what", "").trim()
+                    if (whenText.isEmpty() || what.isEmpty()) {
+                        ToolResult("Error: schedule_job needs when (for example \"in 20 minutes\") and what (a plain instruction).", false)
+                    } else if (memory.isIncognito()) {
+                        ToolResult("Not scheduled: Abliterated mode never schedules a job and never writes one.", false)
+                    } else {
+                        val r = jobs.schedule(whenText, what)
+                        ToolResult(r, r.startsWith("Scheduled ") || r.startsWith("Not scheduled") == false && !r.startsWith("Error") && !r.startsWith("You already"))
+                    }
+                }
                 else -> ToolResult(
-                    "Error: unknown tool '${call.name}'. Available tools: open_url, read_page, click, type_into, upload_file, scroll, wait_for, go_back, describe_screen, spawn_agent, send_message, read_inbox, remember, recall, write_file, list_files, share_file, attach_files, notify, ask, read_screen, tap_text, tap_xy, swipe, back, home, recents, open_app.",
+                    "Error: unknown tool '${call.name}'. Available tools: open_url, read_page, click, type_into, upload_file, scroll, wait_for, go_back, describe_screen, spawn_agent, send_message, read_inbox, remember, recall, write_file, list_files, share_file, attach_files, notify, ask, schedule_job, read_screen, tap_text, tap_xy, swipe, back, home, recents, open_app.",
                     false
                 )
             }
@@ -436,5 +453,13 @@ class ToolRunner(
             else -> "Attached ${picked.name}."
         }
         return ToolResult(body, true, listOf(picked))
+    }
+
+    companion object {
+        val BACKGROUND_BLOCKED = setOf(
+            "read_screen", "tap_text", "tap_xy", "swipe", "back", "home", "recents", "open_app",
+            "schedule_job", "ask", "attach_files", "share_file", "notify",
+            "spawn_agent", "send_message", "read_inbox"
+        )
     }
 }
