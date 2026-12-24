@@ -2,6 +2,40 @@
 
 All versions of Rook (formerly Fixer) for Android (`com.corbin.pocketagent`). Newest first.
 
+## 1.3.0 - 2026-12-24
+
+Rook 1.3.0: named bots, group chat, per-bot skills, offline search and a Library. Built on top of v1.2.0; all earlier features stay.
+
+### 1. Named bots
+- New `Bots.kt`: `Bot` model (name, one-line job, colour, archived, created time), `BotColors` (blue, green, amber, violet, teal, red), `BotRules` (validate, Rook id 1 cannot be archived or deleted, active list keeps Rook first), `BotPrefs` (active bot id on the phone).
+- MemoryDb v4: new `bots` table (Rook seeded as id 1), `bot_id` added to `facts` and `tasks` (old rows default to Rook), new `bot_messages` table; old `messages` rows are copied to Rook's history on upgrade. No existing table or row is removed.
+- `MemoryService` now takes `botId` and reads/writes facts, tasks, chat history and the prompt block for that bot only. Switch bots swaps chat, memory and skills with no leakage.
+- `BotsActivity`: create, rename, edit job, recolour, archive/unarchive, switch. Each card shows real counts (memory facts, skills, chat messages). Rook card says it is primary and cannot be deleted.
+- Main chat header shows the active bot's name; tap it to open Bots. Abliterated mode belongs to the phone: the header shows Rook, bots/skills writes are off, and switching is blocked with a plain note.
+
+### 2. Group chat
+- New `GroupRules` and `GroupTeamOps`: 2 to 6 bots per thread; Abliterated allows at most 2 bots; `@Name` mention picks who answers (no mention = every bot answers); hand-offs through `send_message` are capped at 3 per user message, then the thread says the cap is reached and waits for Corbin.
+- `GroupChatActivity`: bubbles show each bot's name in its colour and a card edge in that colour; hand-off lines like `Rook → Scout: ...` are shown; history saved per thread in Normal, nothing saved in an Incognito group.
+- Bots screen lists group threads (open/delete) and has a group form. Agent prompt per bot names the other bots and states the hand-off budget.
+
+### 3. Skills
+- New `Skill` model, `SkillRules` (validate, prefill from a reply, match, turn text, prompt block, "Skill used: ..." line), `SkillOps`/`RealSkillOps`, `skills` table (per bot).
+- Agent card now has a **Save as skill** button (hidden in Abliterated and on errors). It opens a dialog prefilled with the reply: name, when to use, steps.
+- `SkillsActivity`: pick a bot, list its skills, write one by hand, edit, delete, copy to another bot.
+- Tools: `use_skill(name)` loads that bot's skill steps into the turn and makes the reply end with `Skill used: <name>`; `save_skill`, `list_skills`. Skills are off in Abliterated.
+
+### 4. Search
+- New `SearchEngine` (offline, no network) over stored data: chats (per-bot and group), bots, files (name and readable text), skills, routines (scheduled jobs and tasks) and run history (automation runs and job results). Hits are grouped by kind and show the bot name and date.
+- `SearchActivity`: one field, Search button, grouped result cards; tapping opens the bot, chat, file viewer, skill, scheduled jobs or tasks.
+
+### 5. Library
+- New `LibraryRules` and `LibraryActivity`: everything in the files folder plus links found in stored chats, newest first, kind chips (All, Images, Docs, Sheets, Slides, Links, Other) and a bot filter. File cards show the making bot (`file_meta` table records the active bot when a file is made; older files default to Rook), date, kind and a preview (image size, sheet/text snippet, link text). View opens the existing viewer, links open the in-app browser, plus Share and Delete.
+- Tools hub gains rows for Bots, Skills, Search and Library; new 24dp line icons `ic_star`, `ic_search`, `ic_library`.
+
+### 6. Gates
+- 144 unit tests pass (133 old + 11 new in `FeaturesV130Test.kt`). CI run 51686562737 green. Release APK 4,617,385 bytes, versionCode 14 / 1.3.0, signed with the same cert SHA-256 `dfc2e79da5669ca59dfb7993b27d0d624703703841359d7e1995145856012eb9`.
+- Install-over from v1.2.0 kept chat, open task, files, contact and calendar event. Emulator proofs: created bot Scout, Scout answered in its own chat, saved skill from the card and used it (`use_skill` ok, reply shows `Skill used: Sea Fact`), copied the skill to Rook, group chat "Research desk" with Rook + Scout where both answered an @ mention and Rook handed work to Scout with `send_message`, offline Search for "budget" returned real chats and files, Library listed real files with preview and opened `budget.xlsx` in the viewer. 22 screenshots in `screenshots/v130/`.
+
 ## 1.2.0 - 2026-12-24
 
 Rook 1.2.0: Gmail and Google Calendar, spreadsheet and photo reading, contacts and SMS, repeating background tasks, and app shortcuts.

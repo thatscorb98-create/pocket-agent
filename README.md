@@ -37,6 +37,15 @@ Switch with the **Normal / Abliterated** buttons at the top of the chat screen. 
 - Has a button to clear the custom endpoint.
 - Shows screen control ON/OFF and an **Open Accessibility settings** button. Screen control stays OFF until you turn on **Fixer Screen Control** in Android Settings > Accessibility. Fixer never turns it on itself.
 
+## What is in version 1.3.0
+
+- **Named bots.** Tap the bot name at the top of the chat to open **Bots** (or use Tools > Bots). Create, rename, change job and colour, archive and switch. Rook is the primary bot and cannot be deleted. Each bot has its own chat history, memory shelf and skills; switching swaps them with no leakage. Abliterated mode belongs to the phone: bots are off there and nothing is saved to any bot.
+- **Group chat.** 2 to 6 bots in one thread (2 max in Abliterated). Type `@Name` to pick who answers, or send without a mention and every bot answers. Each bubble shows the bot's name in its colour. A bot can hand work to another with `send_message`; at most 3 hand-offs per message, then the thread waits for you.
+- **Skills.** Tap **Save as skill** on a finished answer, or write one by hand in Tools > Skills. Each skill has a name, when to use it and steps. Edit, delete, or copy to another bot. `use_skill(name)` loads the steps in that turn and the reply ends with `Skill used: <name>`.
+- **Search.** Tools > Search has one field that works offline over stored chats, bots, files, skills, routines and run history. Results are grouped by kind, show the bot and date, and open when tapped.
+- **Library.** Tools > Library shows everything Rook made or received (files, images, docs, sheets, links), newest first, with kind chips, a bot filter, a preview, View, Share and Delete.
+- 24dp line icons, Normal dark black-blue, Abliterated dark red no pink, and all v1.2.0 features stay.
+
 ## What is in version 1.2.0
 
 Rook 1.2.0 adds five things, all using real device or API data (no fake data):

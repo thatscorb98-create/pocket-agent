@@ -2,6 +2,20 @@
 
 Newest first. Each entry says what changed, what passed, and what is open.
 
+## 2026-12-24 - Milestone 12: Rook v1.3.0 (named bots, group chat, skills, offline search, Library)
+
+Status: RELEASED v1.3.0 (CI run 51686562737 green, release v1.3.0, APK verified and live-checked on emulator)
+
+Done:
+1. Backup branch `backup-before-v130` created from live main `e89178a7e6dd66a5483b2258383f0e810edb9fc8` before any edit.
+2. Bots: `Bots.kt` (`Bot`, `BotColors`, `BotRules`, `BotPrefs`, `SkillDialog`, `BotPrompt`), MemoryDb v4 (`bots` seeded with Rook id 1, `bot_id` on facts/tasks, `bot_messages` with old `messages` copied to Rook), `MemoryService(botId)` per-bot facts/tasks/chat/prompt. `BotsActivity` create/edit/recolour/archive/switch; Rook cannot be archived or deleted. Main header shows active bot; tap opens Bots. Abliterated is phone-wide: no bot switching, no memory/skill writes, header stays Rook.
+3. Group chat: `GroupRules` (2-6 bots, Abliterated max 2, @ mention targets, hand-off cap 3), `GroupTeamOps` (send_message to named bot, capped), `GroupChatActivity` (coloured name on each bubble, hand-off lines, saved threads in Normal, in-memory incognito group). Bots screen lists threads + group form.
+4. Skills: `Skill`/`SkillRules`/`SkillOps`, `skills` table per bot, Save as skill button on agent cards with prefilled dialog, `SkillsActivity` list/add/edit/delete/copy, tools `use_skill`/`save_skill`/`list_skills`, reply shows `Skill used: ...`.
+5. Search: `SearchEngine` offline over chats (bot + group), bots, files, skills, routines, run history; `SearchActivity` grouped results with bot + date; tap opens the item.
+6. Library: `LibraryRules` + `LibraryActivity` over files folder + links from stored chats, newest first, kind chips, bot filter, previews, View/Share/Delete; `file_meta` records the making bot. Tools hub rows for Bots, Skills, Search, Library; new icons ic_star/ic_search/ic_library.
+7. Gates: 144 unit tests pass (133 old + 11 new `FeaturesV130Test.kt`); CI run 51686562737 green on main `eb130563c73dd72204474dcab228513c19ce82db`; release APK 4,617,385 bytes SHA-256 `57b39e5a3e897794e5bc34b3a204e4f0d6ce003c01dd3bc113812cfa8126167f`, cert `dfc2e79da5669ca59dfb7993b27d0d624703703841359d7e1995145856012eb9`, versionCode 14 / 1.3.0. Install-over from v1.2.0 kept chat, open task, files, contact and calendar event. Live emulator proofs: created Scout and it answered in its own chat; Save as skill dialog from the card; `use_skill` ran with ok=true and the reply showed `Skill used: Sea Fact`; copied skill to Rook; group "Research desk" @ mention got replies from both Rook and Scout and a real `send_message` hand-off Rook -> Scout; Search "budget" returned real chats and files; Library showed real files and opened budget.xlsx in the viewer. 22 screenshots in `screenshots/v130/`.
+Open / not verified live: no physical phone; Abliterated incognito group with exactly 2 bots was not run live (cap/limit rules covered by unit tests; Abliterated Bots screen and sheet captured); one live `use_skill` turn hung after the tool result on the second Gemini call (upstream model fallback), a retry on a fresh turn completed; no automated UI tests.
+
 ## 2026-12-24 - Milestone 11: Rook v1.2.0 (Gmail/Calendar, sheets/photos, contacts/SMS, tasks, shortcuts)
 
 Status: RELEASED v1.2.0 (CI run 51682908638 green, tag/release v1.2.0, APK verified and live-checked on emulator)
