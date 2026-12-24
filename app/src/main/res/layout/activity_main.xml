@@ -106,33 +106,53 @@
                 android:layout_weight="1"
                 android:minHeight="40dp"
                 android:minWidth="0dp"
+                android:paddingStart="2dp"
+                android:paddingEnd="2dp"
                 android:text="Normal"
                 android:textAllCaps="false"
-                android:textSize="13sp" />
+                android:textSize="12sp" />
 
             <Button
                 android:id="@+id/abliteratedModeButton"
                 android:layout_width="0dp"
                 android:layout_height="wrap_content"
-                android:layout_marginStart="8dp"
+                android:layout_marginStart="6dp"
                 android:layout_weight="1"
                 android:minHeight="40dp"
                 android:minWidth="0dp"
+                android:paddingStart="2dp"
+                android:paddingEnd="2dp"
                 android:text="Abliterated"
                 android:textAllCaps="false"
-                android:textSize="13sp" />
+                android:textSize="12sp" />
 
             <Button
                 android:id="@+id/scheduledButton"
                 android:layout_width="0dp"
                 android:layout_height="wrap_content"
-                android:layout_marginStart="8dp"
+                android:layout_marginStart="6dp"
                 android:layout_weight="1"
                 android:minHeight="40dp"
                 android:minWidth="0dp"
+                android:paddingStart="2dp"
+                android:paddingEnd="2dp"
                 android:text="Scheduled"
                 android:textAllCaps="false"
-                android:textSize="13sp" />
+                android:textSize="12sp" />
+
+            <Button
+                android:id="@+id/filesButton"
+                android:layout_width="0dp"
+                android:layout_height="wrap_content"
+                android:layout_marginStart="6dp"
+                android:layout_weight="1"
+                android:minHeight="40dp"
+                android:minWidth="0dp"
+                android:paddingStart="2dp"
+                android:paddingEnd="2dp"
+                android:text="Files"
+                android:textAllCaps="false"
+                android:textSize="12sp" />
         </LinearLayout>
 
         <TextView

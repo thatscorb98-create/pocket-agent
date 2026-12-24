@@ -69,6 +69,7 @@ class MainActivity : AppCompatActivity() {
     private lateinit var normalButton: Button
     private lateinit var abliteratedButton: Button
     private lateinit var scheduledButton: Button
+    private lateinit var filesButton: Button
     private lateinit var modePill: TextView
     private lateinit var incognitoBadge: TextView
     private lateinit var titleText: TextView
@@ -219,6 +220,7 @@ class MainActivity : AppCompatActivity() {
         normalButton = findViewById(R.id.normalModeButton)
         abliteratedButton = findViewById(R.id.abliteratedModeButton)
         scheduledButton = findViewById(R.id.scheduledButton)
+        filesButton = findViewById(R.id.filesButton)
         modePill = findViewById(R.id.modePill)
         incognitoBadge = findViewById(R.id.incognitoBadge)
         titleText = findViewById(R.id.titleText)
@@ -231,6 +233,7 @@ class MainActivity : AppCompatActivity() {
         normalButton.stateListAnimator = null
         abliteratedButton.stateListAnimator = null
         scheduledButton.stateListAnimator = null
+        filesButton.stateListAnimator = null
         settingsButton.stateListAnimator = null
         speakerButton.stateListAnimator = null
         micButton.stateListAnimator = null
@@ -249,6 +252,31 @@ class MainActivity : AppCompatActivity() {
         chatList.layoutManager = LinearLayoutManager(this)
         chatList.adapter = adapter
         adapter.onOpenPhoneSettings = { openPhoneSettings() }
+        adapter.onOpenFile = { name ->
+            val f = fileStore.find(name)
+            if (f == null) Toast.makeText(this, "No file named $name.", Toast.LENGTH_SHORT).show()
+            else {
+                // An incognito file must stay readable while the viewer or share sheet is open.
+                if (store.isIncognito()) internalNavigation = true
+                val r = FileIntents.open(this, f)
+                if (r.startsWith("No app") || r.startsWith("Could not")) {
+                    internalNavigation = false
+                    Toast.makeText(this, r, Toast.LENGTH_LONG).show()
+                }
+            }
+        }
+        adapter.onShareFile = { name ->
+            val f = fileStore.find(name)
+            if (f == null) Toast.makeText(this, "No file named $name.", Toast.LENGTH_SHORT).show()
+            else {
+                if (store.isIncognito()) internalNavigation = true
+                val r = FileIntents.share(this, f)
+                if (r.startsWith("Could not")) {
+                    internalNavigation = false
+                    Toast.makeText(this, r, Toast.LENGTH_LONG).show()
+                }
+            }
+        }
         adapter.onAskAnswer = { id, answer ->
             AskBridge.registry.answer(id, answer)
             val idx = store.items().indexOfFirst { it is UiItem.Ask && it.id == id }
@@ -282,7 +310,10 @@ class MainActivity : AppCompatActivity() {
                 withContext(Dispatchers.Main) { Notifier.post(this@MainActivity, title, text) }
             }
         }
-        ShareBridge.launch = { file -> shareFile(file) }
+        ShareBridge.launch = { file ->
+            if (store.isIncognito()) internalNavigation = true
+            FileIntents.share(this, file)
+        }
         AskBridge.show = { id, question ->
             store.items().add(UiItem.Ask(id, question))
             notifyAndScroll()
@@ -291,6 +322,7 @@ class MainActivity : AppCompatActivity() {
 
         settingsButton.setOnClickListener { openSettings() }
         scheduledButton.setOnClickListener { openScheduled() }
+        filesButton.setOnClickListener { openFiles() }
         PhoneBridge.enabledCheck = { PhoneAccessibilityService.isEnabled(this) }
         PhoneBridge.service = PhoneAccessibilityService.instance
         PhoneBridge.onWorkingChanged = { working ->
@@ -450,6 +482,8 @@ class MainActivity : AppCompatActivity() {
         BrowserBridge.launch = null
         NotifyBridge.post = null
         ShareBridge.launch = null
+        adapter.onOpenFile = null
+        adapter.onShareFile = null
         AskBridge.show = null
         AttachBridge.pick = null
         PhoneBridge.enabledCheck = { false }
@@ -516,13 +550,18 @@ class MainActivity : AppCompatActivity() {
                 .show()
             return
         }
+        val leavingAbliterated = store.isIncognito()
+        val hadTempFiles = fileStore.hasTempFiles()
         if (newMode == Mode.ABLITERATED) {
             fileStore.wipeTemp()
-        } else if (store.isIncognito()) {
+        } else if (leavingAbliterated) {
             // Leaving the mode wipes the incognito session now, not only when the app closes.
             wipeIncognitoSession()
         }
         store.enterMode(newMode)
+        if (leavingAbliterated && hadTempFiles && newMode == Mode.NORMAL) {
+            store.items().add(UiItem.Agent("Left Abliterated mode. Temporary files made there were deleted."))
+        }
         if (store.mode == Mode.ABLITERATED && store.items().isEmpty()) {
             store.items().add(UiItem.Agent(incognitoNotice))
         }
@@ -605,6 +644,10 @@ class MainActivity : AppCompatActivity() {
         scheduledButton.setTextColor(p.textPrimary)
         scheduledButton.elevation = 0f
         Ui.glow(scheduledButton, null)
+        filesButton.background = Ui.rounded(d, p.inputFill, p.inputStroke, 1f, 14f)
+        filesButton.setTextColor(p.textPrimary)
+        filesButton.elevation = 0f
+        Ui.glow(filesButton, null)
 
         divider.setBackgroundColor(p.divider)
 
@@ -933,19 +976,26 @@ class MainActivity : AppCompatActivity() {
         startActivity(Intent(this, ScheduledActivity::class.java).putExtra("mode", store.mode.name))
     }
 
-    private fun shareFile(file: File): String {
-        return try {
-            val uri = FileProvider.getUriForFile(this, "$packageName.files", file)
-            val intent = Intent(Intent.ACTION_SEND).apply {
-                type = FileStore.mimeFor(file.name)
-                putExtra(Intent.EXTRA_STREAM, uri)
-                addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION)
+    private fun openFiles() {
+        internalNavigation = true
+        startActivity(Intent(this, FilesActivity::class.java).putExtra("mode", store.mode.name))
+    }
+
+    /** Adds a real Open/Share card for a file just made by make_file. */
+    private fun offerMadeFile(file: File) {
+        if (isFinishing || isDestroyed) return
+        val add = {
+            if (!isFinishing && !isDestroyed) {
+                store.items().add(UiItem.FileOffer(file.name))
+                if (store.isIncognito()) {
+                    store.items().add(
+                        UiItem.Agent("Incognito file ${file.name}: share it now. It will be deleted when you leave Abliterated mode.")
+                    )
+                }
+                notifyAndScroll()
             }
-            startActivity(Intent.createChooser(intent, "Share ${file.name}"))
-            "Share sheet opened for ${file.name}."
-        } catch (e: Exception) {
-            "Could not open the share sheet: ${e.message ?: "unknown error"}"
         }
+        if (Looper.myLooper() == Looper.getMainLooper()) add() else runOnUiThread(add)
     }
 
     private suspend fun ensureNotificationPermission(): Boolean {
@@ -1225,7 +1275,8 @@ class MainActivity : AppCompatActivity() {
                             files = fileStore,
                             team = team,
                             agentName = helperName,
-                            depth = depth
+                            depth = depth,
+                            onFileMade = { file -> offerMadeFile(file) }
                         )
                         val helperSystem = AgentPrompt.helperPrompt(
                             helperName, brief, depth,
@@ -1286,7 +1337,8 @@ class MainActivity : AppCompatActivity() {
                     files = fileStore,
                     team = newTeam,
                     agentName = "main",
-                    depth = 0
+                    depth = 0,
+                    onFileMade = { file -> offerMadeFile(file) }
                 )
                 val agent = Agent(client)
                 val finalText = agent.run(

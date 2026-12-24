@@ -455,7 +455,7 @@ class BackgroundWeb(
 
         suspend fun fetchPage(url: String): PageInfo = withContext(Dispatchers.IO) {
             try {
-                val req = Request.Builder().url(url).header("User-Agent", "Mozilla/5.0 (Linux; Android) Fixer/0.8").build()
+                val req = Request.Builder().url(url).header("User-Agent", "Mozilla/5.0 (Linux; Android) Fixer/0.9").build()
                 http.newCall(req).execute().use { resp ->
                     val raw = resp.body?.string().orEmpty()
                     val type = resp.header("Content-Type").orEmpty()

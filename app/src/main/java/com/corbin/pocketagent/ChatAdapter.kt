@@ -19,6 +19,10 @@ class ChatAdapter : RecyclerView.Adapter<RecyclerView.ViewHolder>() {
     /** Called when Corbin taps the button on a phone setup card. */
     var onOpenPhoneSettings: (() -> Unit)? = null
 
+    /** Called when Corbin taps Open or Share on a file offer card. */
+    var onOpenFile: ((String) -> Unit)? = null
+    var onShareFile: ((String) -> Unit)? = null
+
     /** Uses the list directly, so the owner (SessionStore) controls the data. */
     fun bind(newItems: MutableList<UiItem>) {
         items = newItems
@@ -40,6 +44,7 @@ class ChatAdapter : RecyclerView.Adapter<RecyclerView.ViewHolder>() {
         is UiItem.Step -> 2
         is UiItem.Ask -> 3
         is UiItem.PhoneSetup -> 4
+        is UiItem.FileOffer -> 5
     }
 
     override fun onCreateViewHolder(parent: ViewGroup, viewType: Int): RecyclerView.ViewHolder {
@@ -49,7 +54,8 @@ class ChatAdapter : RecyclerView.Adapter<RecyclerView.ViewHolder>() {
             1 -> R.layout.item_agent
             2 -> R.layout.item_step
             3 -> R.layout.item_ask
-            else -> R.layout.item_phone_setup
+            4 -> R.layout.item_phone_setup
+            else -> R.layout.item_file_offer
         }
         val view = inflater.inflate(layout, parent, false)
         return object : RecyclerView.ViewHolder(view) {}
@@ -126,6 +132,24 @@ class ChatAdapter : RecyclerView.Adapter<RecyclerView.ViewHolder>() {
                 button.background = Ui.rounded(density, palette.buttonFill, null, 0f, 12f)
                 button.setTextColor(palette.buttonText)
                 button.setOnClickListener { onOpenPhoneSettings?.invoke() }
+            }
+            is UiItem.FileOffer -> {
+                val card = holder.itemView.findViewById<LinearLayout>(R.id.fileOfferCard)
+                card.background = Ui.rounded(density, palette.cardFill, palette.cardStroke, 1f, 18f)
+                val tv = holder.itemView.findViewById<TextView>(R.id.fileOfferText)
+                tv.text = "File ready: ${item.name}"
+                tv.setTextColor(palette.textOnCard)
+                val open = holder.itemView.findViewById<Button>(R.id.fileOfferOpen)
+                val share = holder.itemView.findViewById<Button>(R.id.fileOfferShare)
+                open.stateListAnimator = null
+                share.stateListAnimator = null
+                open.background = Ui.rounded(density, palette.buttonFill, null, 0f, 12f)
+                open.setTextColor(palette.buttonText)
+                Ui.glow(open, palette.glow)
+                share.background = Ui.rounded(density, palette.inputFill, palette.inputStroke, 1.5f, 12f)
+                share.setTextColor(palette.textPrimary)
+                open.setOnClickListener { onOpenFile?.invoke(item.name) }
+                share.setOnClickListener { onShareFile?.invoke(item.name) }
             }
         }
     }

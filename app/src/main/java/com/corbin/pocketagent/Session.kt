@@ -8,6 +8,7 @@ sealed class UiItem {
     data class Step(val label: String, val state: StepState) : UiItem()
     data class Ask(val id: Long, val question: String, var answer: String? = null) : UiItem()
     data class PhoneSetup(val text: String) : UiItem()
+    data class FileOffer(val name: String) : UiItem()
 }
 
 enum class StepState { RUNNING, DONE, FAILED }

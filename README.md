@@ -37,6 +37,30 @@ Switch with the **Normal / Abliterated** buttons at the top of the chat screen. 
 - Has a button to clear the custom endpoint.
 - Shows screen control ON/OFF and an **Open Accessibility settings** button. Screen control stays OFF until you turn on **Fixer Screen Control** in Android Settings > Accessibility. Fixer never turns it on itself.
 
+## What is in version 0.9.0
+
+### Real file making
+
+- Ask Fixer to make a file: `make_file(name, format, content)` builds **PDF**, **DOCX**, **CSV**, **TXT** or **MD** in the app's own files folder.
+- **PDF**: A4 pages with real measured text wrapping, title line, headings, bullet list, bold runs, paragraph spacing, multiple pages and `Page X of Y` page numbers; text never runs off the page or overlaps. Made with `android.graphics.pdf.PdfDocument`.
+- **DOCX**: a real Word zip with `[Content_Types].xml`, `_rels/.rels`, `word/document.xml`, `word/styles.xml`, `word/numbering.xml` and `word/_rels/document.xml.rels`; Title, Heading 1, bullet list, bold runs and XML escaping.
+- **CSV**: correct quoting for commas, quotes and newlines inside fields, UTF-8, optional header row. **TXT/MD** written directly.
+- Each file is capped at 2 MB (one plain line if too big), named safely (no path separators, no overwriting a different file; a number is added).
+- After making a file, Fixer shows a **File ready** card with **Open** and **Share**. Share opens the real Android share sheet through `FileProvider` with the right MIME type; Open asks the phone's own viewer to open it.
+- **Files** button on the chat screen opens the Files list: newest first, file name, format, size, date, with **Open**, **Share** and **Delete**. Dark black-blue in Normal, dark red in Abliterated.
+- In **Abliterated** mode a made file lives only in the temporary incognito folder, is offered for sharing right away, and is deleted when you leave the mode (with one plain line saying so).
+- `make_file` is refused in a background scheduled job because a file made with the app closed cannot be handed to you.
+
+### v0.8.0 gaps closed live on the emulator
+
+- Official v0.8.0 installed over official v0.7.0; the installed app and the saved chat/fact (`cedar`) survived and were read back live on v0.8.0.
+- A `every 15 minutes` periodic job on official v0.8.0 fired with the app closed 17m57s after scheduling (PID none before it ran), posted the real notification (`The exact page title of Example Domain is "Example Domain".`) and stored the result line in chat.
+- Shared `.txt`, `.md` and `.csv` files were each read live with correct answers (maple; lighthouse-42; 7 apples and 3 pears); a `.zip` got the plain `cannot read yet` refusal.
+- Notification permission denied end to end: permission revoked with adb, job ran with the app closed, no notification posted, result waited inside the app with `Notification permission is off, so this scheduled result waited inside the app.`
+- Live v0.9.0 file proofs: a 3-page PDF (43,423 bytes) listed on Files, opened in Drive PDF Viewer and read back with `PdfRenderer` (real page count 3; page 1 with title, headings, bullets, wrapping and `Page 1 of 3`); a 2,678-byte DOCX opened and unzipped to 6 valid parts and parsed by `python-docx`; a 94-byte CSV with a comma, quote and newline inside a field read back exactly; real share sheet and open intent shown; incognito file shared then deleted on leaving Abliterated with the line and empty Files state; Files newest first with Delete working; background `make_file` refused with the plain line and no file.
+- 106 unit tests pass (96 existing + 10 new for file making). Release 0.9.0, versionCode 9, same signing cert as v0.5.0-v0.8.0. Screenshots are in `screenshots/v090/`.
+- Release details: PENDING_CI
+
 ## What is in version 0.8.0
 
 ### Runs with the app closed

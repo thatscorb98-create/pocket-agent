@@ -250,13 +250,19 @@ class ToolRunner(
     private val depth: Int = 0,
     private val phone: PhoneOps = PhoneBridge,
     private val jobs: JobOps = JobBridge,
-    private val background: Boolean = false
+    private val background: Boolean = false,
+    private val onFileMade: ((File) -> Unit)? = null
 ) {
     suspend fun run(call: ToolCall): ToolResult {
         val a = call.args
         return try {
             if (background && call.name in BACKGROUND_BLOCKED) {
-                return ToolResult("Error: ${call.name} is not allowed in a scheduled job. A scheduled job may use web, memory and file tools only; it may not use screen control, the microphone or the chat.", false)
+                val why = if (call.name == "make_file") {
+                    "Error: make_file is not allowed in a scheduled job. A file made with the app closed cannot be handed to Corbin. Use make_file in chat instead."
+                } else {
+                    "Error: ${call.name} is not allowed in a scheduled job. A scheduled job may use web, memory and readable file tools only; it may not use screen control, the microphone or the chat."
+                }
+                return ToolResult(why, false)
             }
             when (call.name) {
                 "open_url" -> openUrl(a.optString("url", ""))
@@ -336,6 +342,28 @@ class ToolRunner(
                     val r = memory.recallText(a.optString("query", ""))
                     ToolResult(r, true)
                 }
+                "make_file" -> {
+                    val name = a.optString("name", a.optString("file", "")).trim()
+                    val format = a.optString("format", a.optString("type", "")).trim()
+                    val rawContent = a.opt("content")
+                    val content = when (rawContent) {
+                        null -> ""
+                        is String -> rawContent
+                        else -> rawContent.toString()
+                    }
+                    if (name.isEmpty() || format.isEmpty()) {
+                        ToolResult("Error: make_file needs name, format (pdf, docx, csv, txt or md) and content.", false)
+                    } else {
+                        val made = withContext(Dispatchers.IO) { files.makeFile(name, format, content) }
+                        if (made.ok && made.file != null) {
+                            try {
+                                onFileMade?.invoke(made.file)
+                            } catch (e: Exception) {
+                            }
+                        }
+                        ToolResult(made.message, made.ok)
+                    }
+                }
                 "write_file" -> {
                     val r = files.write(a.optString("name", ""), a.optString("text", ""))
                     ToolResult(r, !r.startsWith("Error"))
@@ -395,7 +423,7 @@ class ToolRunner(
                     }
                 }
                 else -> ToolResult(
-                    "Error: unknown tool '${call.name}'. Available tools: open_url, read_page, click, type_into, upload_file, scroll, wait_for, go_back, describe_screen, spawn_agent, send_message, read_inbox, remember, recall, write_file, list_files, share_file, attach_files, notify, ask, schedule_job, read_screen, tap_text, tap_xy, swipe, back, home, recents, open_app.",
+                    "Error: unknown tool '${call.name}'. Available tools: open_url, read_page, click, type_into, upload_file, scroll, wait_for, go_back, describe_screen, spawn_agent, send_message, read_inbox, remember, recall, make_file, write_file, list_files, share_file, attach_files, notify, ask, schedule_job, read_screen, tap_text, tap_xy, swipe, back, home, recents, open_app.",
                     false
                 )
             }
@@ -458,7 +486,7 @@ class ToolRunner(
     companion object {
         val BACKGROUND_BLOCKED = setOf(
             "read_screen", "tap_text", "tap_xy", "swipe", "back", "home", "recents", "open_app",
-            "schedule_job", "ask", "attach_files", "share_file", "notify",
+            "schedule_job", "ask", "attach_files", "share_file", "notify", "make_file",
             "spawn_agent", "send_message", "read_inbox"
         )
     }

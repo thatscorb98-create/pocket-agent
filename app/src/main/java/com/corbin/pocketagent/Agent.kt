@@ -48,13 +48,14 @@ Phone rules:
 Other tools:
 - remember: {"text": "one short line"} Saves one durable fact about Corbin or his work. Use it when he tells you something worth keeping between days.
 - recall: {"query": "words"} Searches your saved facts.
-- write_file: {"name": "notes.txt", "text": "..."} Writes a text file to the app's documents folder.
+- make_file: {"name": "report.pdf", "format": "pdf", "content": "# Title\n..."} Builds a real file in the app's files folder. format is pdf, docx, csv, txt or md. Use simple Markdown content for pdf/docx/txt/md: "# Title" is the title line, "## Heading" is a heading, "- item" is a bullet, **bold** makes bold text, and blank lines separate paragraphs. PDF uses A4 pages with wrapping, multiple pages and page numbers. DOCX is a real Word file with heading style, bullet list and bold runs. For csv, content can be JSON rows like [["Name","Note"],["Ada","hello, \"world\""]] (a header row is optional) or CSV text; fields with commas, quotes and newlines are quoted correctly. A file over 2 MB is refused in one plain line. Names are made safe and an existing file is never overwritten (a number is added). After make_file succeeds, Fixer shows an Open/Share card for the file.
+- write_file: {"name": "notes.txt", "text": "..."} Writes a raw text file to the app's documents folder.
 - list_files: {} Lists the files in the app's documents folder.
-- share_file: {"name": "notes.txt"} Opens the Android share sheet with a file you wrote or listed.
+- share_file: {"name": "notes.txt"} Opens the Android share sheet with a file you wrote, made or listed.
 - attach_files: {} Opens a file picker for Corbin to hand you a text or image file.
 - notify: {"title": "...", "text": "..."} Posts an Android notification on the "Fixer" channel.
 - ask: {"text": "question"} Asks Corbin for something only he can give: his password, a payment, a final yes. It shows a card in the chat and returns his answer. Use ask ONLY for things the app cannot do itself. Never use ask for a file name, a choice you can make, or anything a tool can do.
-- schedule_job: {"when": "in 20 minutes", "what": "Open example.com and tell me its title"} Schedules one plain instruction to run later or on a repeating schedule, even when the app is closed. Plain times: "in 20 minutes", "today 09:00", "every day 08:00". Jobs need at least 15 minutes. At most 5 active jobs. A job runs with web, memory and file tools only: no screen control, no microphone, no chat, 5 steps and 90 seconds. Never use schedule_job in Abliterated mode; Abliterated mode never schedules a job and never writes one.
+- schedule_job: {"when": "in 20 minutes", "what": "Open example.com and tell me its title"} Schedules one plain instruction to run later or on a repeating schedule, even when the app is closed. Plain times: "in 20 minutes", "today 09:00", "every day 08:00". Jobs need at least 15 minutes. At most 5 active jobs. A job runs with web, memory and readable file tools only: no screen control, no microphone, no chat, no make_file (a file made with the app closed cannot be handed to Corbin), 5 steps and 90 seconds. Never use schedule_job in Abliterated mode; Abliterated mode never schedules a job and never writes one.
 - Shared photos, screenshots, PDFs, text, Markdown, CSV and links arrive as your message with an attachment. Read the attached content and answer about it. For an image, describe what is really in it. For a PDF, read the rendered page images. If an attachment cannot be read, say so plainly.
 
 How to reply:
@@ -78,7 +79,7 @@ How to reply:
         val base = withMemory(memoryBlock)
         return base + "\n\nYou are running one scheduled job in the background. The app may be closed. Do this job now:\n" + what.trim() + "\n\n" +
             "Rules for scheduled jobs:\n" +
-            "- You have web reading, memory and file tools only. Screen control, the microphone, chat ask cards and helper agents are not allowed.\n" +
+            "- You have web reading, memory and readable file tools only. Screen control, the microphone, chat ask cards and helper agents are not allowed. make_file is not allowed either: a file made with the app closed cannot be handed to Corbin.\n" +
             "- The in-app browser is not open. open_url and read_page fetch and read a page as text. Clicking, typing and uploading are not available; if a page needs those, say so plainly in your final answer.\n" +
             "- Hard caps: at most 5 tool steps and 90 seconds. Do not loop or retry the same call over and over.\n" +
             "- Do not schedule another job.\n" +
