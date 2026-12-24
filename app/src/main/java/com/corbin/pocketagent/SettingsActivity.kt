@@ -3,42 +3,57 @@ package com.corbin.pocketagent
 import android.os.Bundle
 import android.widget.Button
 import android.widget.EditText
-import android.widget.RadioButton
+import android.widget.TextView
 import android.widget.Toast
 import androidx.appcompat.app.AppCompatActivity
 
+/**
+ * Settings shows the built-in key status (never the key) and stores an optional
+ * custom OpenAI-compatible endpoint for Abliterated mode.
+ */
 class SettingsActivity : AppCompatActivity() {
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
         setContentView(R.layout.activity_settings)
 
-        val radioGemini = findViewById<RadioButton>(R.id.radioGemini)
-        val radioNvidia = findViewById<RadioButton>(R.id.radioNvidia)
-        val geminiKey = findViewById<EditText>(R.id.geminiKey)
-        val geminiModel = findViewById<EditText>(R.id.geminiModel)
-        val nvidiaKey = findViewById<EditText>(R.id.nvidiaKey)
-        val nvidiaModel = findViewById<EditText>(R.id.nvidiaModel)
-        val maxSteps = findViewById<EditText>(R.id.maxSteps)
+        val mode = when (intent.getStringExtra("mode")) {
+            Mode.ABLITERATED.name -> Mode.ABLITERATED
+            else -> Mode.NORMAL
+        }
+        val root = findViewById<android.view.View>(R.id.settingsRoot)
+        Ui.styleScreen(root, Palettes.forMode(mode))
 
-        val s = AppSettings.load(this)
-        if (s.provider == "nvidia") radioNvidia.isChecked = true else radioGemini.isChecked = true
-        geminiKey.setText(s.geminiKey)
-        geminiModel.setText(s.geminiModel)
-        nvidiaKey.setText(s.nvidiaKey)
-        nvidiaModel.setText(s.nvidiaModel)
-        maxSteps.setText(s.maxSteps.toString())
+        val builtinStatus = findViewById<TextView>(R.id.builtinStatus)
+        builtinStatus.text = BuiltInKeys.statusLine() +
+            if (BuiltInKeys.hasAny()) "" else ". Normal mode will say so on the chat screen."
+
+        val baseUrl = findViewById<EditText>(R.id.customBaseUrl)
+        val key = findViewById<EditText>(R.id.customKey)
+        val model = findViewById<EditText>(R.id.customModel)
+
+        val raw = CustomEndpointStore.raw(this)
+        baseUrl.setText(raw.baseUrl)
+        key.setText(raw.key)
+        model.setText(raw.model)
 
         findViewById<Button>(R.id.saveButton).setOnClickListener {
-            val updated = AppSettings(
-                provider = if (radioNvidia.isChecked) "nvidia" else "gemini",
-                geminiKey = geminiKey.text.toString().trim(),
-                geminiModel = geminiModel.text.toString().trim().ifBlank { AppSettings.DEFAULT_GEMINI_MODEL },
-                nvidiaKey = nvidiaKey.text.toString().trim(),
-                nvidiaModel = nvidiaModel.text.toString().trim().ifBlank { AppSettings.DEFAULT_NVIDIA_MODEL },
-                maxSteps = maxSteps.text.toString().toIntOrNull()?.coerceIn(1, 20) ?: 8
-            )
-            AppSettings.save(this, updated)
-            Toast.makeText(this, "Saved on this phone", Toast.LENGTH_SHORT).show()
+            val u = baseUrl.text.toString().trim()
+            val k = key.text.toString().trim()
+            val m = model.text.toString().trim()
+            CustomEndpointStore.save(this, u, k, m)
+            val ok = Endpoints.custom(u, k, m) != null
+            val msg = if (ok) {
+                "Custom endpoint saved. Abliterated mode is ready."
+            } else {
+                "Saved, but incomplete. Abliterated mode stays off until base URL, key and model are all set."
+            }
+            Toast.makeText(this, msg, Toast.LENGTH_LONG).show()
+            finish()
+        }
+
+        findViewById<Button>(R.id.clearCustomButton).setOnClickListener {
+            CustomEndpointStore.clear(this)
+            Toast.makeText(this, "Custom endpoint cleared. Abliterated mode is off.", Toast.LENGTH_SHORT).show()
             finish()
         }
     }
