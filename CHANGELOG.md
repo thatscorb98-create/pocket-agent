@@ -39,7 +39,10 @@ Scheduled jobs that run with the app closed, and a share target that reads image
 
 ### Tests, build and release
 - 96 unit tests pass, 0 failed: existing 74 (AgentParserTest 7, EndpointsTest 6, MemoryTest 10, PalettesTest 2, SessionStoreTest 5, TeamTest 7, ToolsTest 12, VoicePhoneTest 17, WebToolsTest 8) plus 22 new in `JobsShareTest` (time parsing, schedule/list/cancel and 5-job cap, background blocked tools/caps, brief/two-sentence result, notification denied wording, attachment type/caps/sample size/prompt decisions, vision endpoint filtering).
-- Local release build with real built-in keys succeeds; release version 0.8.0, versionCode 8. CI release APK facts and signing cert scan are in PROGRESS.md.
+- GitHub Actions "Android build" run 51556238136 green on main commit `85b3450e31c7b4adb45a480dcda8a8d3cb6c80fc`; tag `v0.8.0` -> `85b3450`; release `Fixer 0.8.0` (id 495896661).
+- Release APK from the public link: 3,582,050 bytes, SHA-256 `09668cb4f3ad51626b40374e334886689bb72ba6c5df831803b4f39877b8f606`, content type `application/vnd.android.package-archive`; package `com.corbin.pocketagent`, versionCode 8, versionName 0.8.0, label `Fixer`; permissions INTERNET, POST_NOTIFICATIONS, RECORD_AUDIO, RECEIVE_BOOT_COMPLETED, WAKE_LOCK.
+- Signing cert SHA-256 `dfc2e79da5669ca59dfb7993b27d0d624703703841359d7e1995145856012eb9` (same as v0.5.0-v0.7.0).
+- Secret scans: release APK dex has 0 `10.0.2.2`, 0 `FIXER_MOCK`, 0 `DebugRecognition`, 0 `sharehelper`, 0 `mock_server`, 0 `AIza...`; both built-in keys present once and match v0.7.0 (values never printed); manifest `usesCleartextTraffic=false`, share target and `BootReceiver` present; main repo tree 64 files has 0 actual key hits, no `test_harness`, `screenshots`, `sync.yml` or share helper.
 
 ### Screenshots (screenshots/v080/)
 `01_schedule_created.png`, `02_job_notification.png`, `03_job_result_in_chat.png`, `04_force_stop_result_line.png`, `05_reboot_job_notification.png`, `06_scheduled_list.png`, `07_scheduled_after_cancel.png`, `08_abliterated_refusal.png`, `09_shared_screenshot_answer.png`, `10_shared_pdf_answer.png`, `11_shared_link_answer.png`.

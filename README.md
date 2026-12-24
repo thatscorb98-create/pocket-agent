@@ -60,7 +60,7 @@ Switch with the **Normal / Abliterated** buttons at the top of the chat screen. 
 
 - 96 unit tests pass (existing 74 + 22 new for jobs and share attachments).
 - `BootReceiver` reschedules active jobs after a reboot or an app update.
-- Release 0.8.0, versionCode 8, same signing cert as v0.5.0-v0.7.0. Screenshots are in `screenshots/v080/`.
+- Release 0.8.0, versionCode 8, same signing cert as v0.5.0-v0.7.0. Release APK 3,582,050 bytes, SHA-256 `09668cb4f3ad51626b40374e334886689bb72ba6c5df831803b4f39877b8f606`. Screenshots are in `screenshots/v080/`.
 
 ## What is in version 0.7.0
 

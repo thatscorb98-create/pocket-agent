@@ -4,7 +4,7 @@ Newest first. Each entry says what changed, what passed, and what is open.
 
 ## 2026-12-24 - Milestone 8: v0.8.0, scheduled jobs that run with the app closed + share target reading images/PDFs/text
 
-Status: BUILT, TESTED LOCALLY, PUBLISHING on release v0.8.0.
+Status: BUILT, SIGNED, PUBLISHED on release v0.8.0.
 
 Done:
 
@@ -23,6 +23,17 @@ Done:
    - Share proof used a local helper app (not committed) to send files with a proper `content://` URI grant; shell `am start` with MediaStore URI was refused by Android and produced the app's plain `I could not open that file: Android did not give access to it.` line, confirming the plain failure path.
 4. Tests: `gradle testDebugUnitTest assembleRelease` with real built-in keys -> 96 tests, 0 failed: AgentParserTest 7, EndpointsTest 6, JobsShareTest 22, MemoryTest 10, PalettesTest 2, SessionStoreTest 5, TeamTest 7, ToolsTest 12, VoicePhoneTest 17, WebToolsTest 8. New checks cover time parsing, 5-job cap, background blocked tools/caps, brief/two-sentence result, notification denied wording, attachment types/caps/sample size/prompt decisions and vision endpoint filtering. Also reduced a timing flake in `AgentTeam.readInbox` (waits up to 500 ms for a second helper message if none is already queued instead of a fixed 150 ms sleep).
 5. Local release APK built with real built-in keys (debug-signed locally, official signed by CI): package `com.corbin.pocketagent`, versionCode 8, versionName 0.8.0.
+
+What passed (cloud):
+- Sync workflow run 51556104810 green: main moved to `85b3450e31c7b4adb45a480dcda8a8d3cb6c80fc` ("Fixer v0.8.0 source"), 64 files, no `sync.yml`, no `test_harness`, no `screenshots`.
+- GitHub Actions "Android build" run 51556238136 green on `85b3450e31c7b4adb45a480dcda8a8d3cb6c80fc`; unit tests step success, release build success, release asset attached; tag `v0.8.0` -> `85b3450`; release `Fixer 0.8.0` (id 495896661).
+- Release APK from the public link: 3,582,050 bytes, SHA-256 `09668cb4f3ad51626b40374e334886689bb72ba6c5df831803b4f39877b8f606`, content type `application/vnd.android.package-archive`; `aapt2` badging: package `com.corbin.pocketagent`, versionCode 8, versionName 0.8.0, label "Fixer"; permissions INTERNET, POST_NOTIFICATIONS, RECORD_AUDIO, RECEIVE_BOOT_COMPLETED, WAKE_LOCK.
+- Signing cert SHA-256 `dfc2e79da5669ca59dfb7993b27d0d624703703841359d7e1995145856012eb9` (same as v0.5.0-v0.7.0), v2 verified.
+- Secret scans: release APK dex has 0 `10.0.2.2`, 0 `FIXER_MOCK`, 0 `DebugRecognition`, 0 `sharehelper`, 0 `mock_server`, 0 `AIza...`; both built-in keys present once and match v0.7.0 (values never printed); manifest `usesCleartextTraffic=false`, share target and `BootReceiver` present; main repo tree 64 files has 0 actual key hits, no `test_harness`, `screenshots`, `sync.yml` or share helper.
+
+Files added/changed for v0.8.0:
+- Added: `app/src/main/java/com/corbin/pocketagent/Jobs.kt`, `Attachments.kt`, `ScheduledActivity.kt`, `BootReceiver.kt`, `app/src/main/res/layout/activity_scheduled.xml`, `item_scheduled.xml`, `app/src/test/java/com/corbin/pocketagent/JobsShareTest.kt`.
+- Changed: `MainActivity.kt`, `Tools.kt`, `Agent.kt`, `Endpoints.kt`, `Memory.kt`, `MemoryDb.kt`, `Notifier.kt`, `Team.kt`, `AndroidManifest.xml`, `activity_main.xml`, `app/build.gradle.kts`, `CHANGELOG.md`, `PROGRESS.md`, `README.md`.
 
 Not verified yet (needs a real phone or more testing):
 - Real phone sharing from Photos, Files, Chrome and other apps (emulator proof used a local helper app and the system share sheet; real apps may send different URI/mime variants).
