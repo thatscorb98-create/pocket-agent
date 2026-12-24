@@ -2,6 +2,47 @@
 
 Newest first. Each entry says what changed, what passed, and what is open.
 
+## 2026-12-24 - Milestone 4: hands and memory (v0.4.0)
+
+Status: BUILT AND TESTED LOCALLY. Cloud release pending.
+
+Done:
+
+1. Durable memory on the phone: `MemoryDb` (SQLite in the app's folder, `fixer_memory.db`) with tables `facts`, `tasks`, `messages`, `notes`. No account, no sign-in. `MemoryService` holds the rules; `InMemoryBackend` lets unit tests run without Android.
+2. Agent tools: `remember(text)` and `recall(query)`. At the start of every Normal-mode turn the system prompt gets up to 15 relevant facts plus open tasks, capped at 2200 chars (about 550 tokens).
+3. Tasks survive a restart: `MainActivity.send()` saves the task as `open` before any model call, updates status/last step on each tool step, and marks `done` or `failed` at the end. On app open, open/working tasks show one line at the top of the chat ("N tasks still open: ...") with a Continue button that puts the first open task back in the input box.
+4. File tools: `write_file(name, text)`, `list_files()`, `share_file(name)` via FileProvider + Android share sheet. Normal files live in the app's documents folder (`getExternalFilesDir(DIRECTORY_DOCUMENTS)`). Attach button and `attach_files` tool open a picker for text and images; text is passed as text and images as base64 parts to Gemini (inline_data) or OpenAI-compatible (image_url).
+5. Notification tool: `notify(title, text)` on channel "Fixer". Asks POST_NOTIFICATIONS on first use; if refused, returns a plain message that goes back to Corbin in the chat.
+6. Ask-me tool: `ask(text)` adds an ask card (`UiItem.Ask`) with a text field and Answer button; `AskRegistry` waits and returns Corbin's answer as the tool result.
+7. Incognito stays clean: every memory write and read is skipped in Abliterated mode; files written there go to `cacheDir/incognito_files` and are wiped on leaving the mode/app along with canceling pending asks. Unit test added for the no-write rule and the temp file wipe.
+8. UI: same colours and layout. Added the Attach button in the input row, the open-task line, and a "What I remember" screen from Settings listing facts newest first with Delete buttons.
+9. Version bumped to 0.4.0 (versionCode 4). Same signing path. Local emulator proof used a debug-only build with `FIXER_MOCK_BASE_URL` pointing Normal mode at a local fake OpenAI-compatible server; CI/release builds leave that value empty.
+
+What passed (local, JDK 17 + Android SDK 35 + AOSP API 35 emulator at 390x844):
+
+- `gradle testDebugUnitTest assembleRelease` with dummy build keys: BUILD SUCCESSFUL, 41 tests, 0 failed (AgentParserTest 7, EndpointsTest 5, MemoryTest 10, PalettesTest 2, SessionStoreTest 5, ToolsTest 12).
+- New tests cover: memory save/recall, 15-fact prompt cap and size, task save/update/survive service restart, delete fact, session notes, incognito no-write rule, incognito temp file wipe, write/list/share, safe file names, ask round trip, ask unanswered, notify refusal and success, attach files, unknown tool.
+- Emulator proof (screenshots in `screenshots/v040/`):
+  - 01-03: task "write a file" -> `write_file` + `share_file` -> share sheet shows `hello.txt`; file exists in Documents folder (53 bytes); chat final reply visible.
+  - 04-06: "Remember that my favorite color is blue" -> fact saved; Settings -> What I remember shows the fact; `fixer_memory.db` present on device.
+  - 07-08: full `am force-stop` + reopen -> "What is my favorite color?" -> `recall` -> "Your favorite color is blue."
+  - 09-10: "long task: check my email" (model hangs), `am force-stop` + reopen -> "1 task still open: long task: check my email" line with Continue; tapping Continue puts the task in the input box.
+  - 10b-12: notify asks permission on first use (dialog shown); after Allow, chat says notification posted; shade shows "Fixer test / Task done from Fixer" on channel Fixer; refusal path also seen once and the chat gave the plain refusal line.
+  - 13-14: "ask me for my password" -> ask card with text field and Answer; typing swordfish and tapping Answer -> "Answered: swordfish" and final "Got it. swordfish".
+- The debug build used for emulator proof is separate from the release build; release manifest keeps cleartext off.
+
+Not verified yet (needs a real phone):
+
+- Installing v0.4.0 over v0.3.0 on Corbin's phone.
+- Live Normal-mode run against the real built-in model (keys checked in the APK; emulator proof used the local fake model).
+- File picker with real phone file providers (e.g. Downloads/Photos) and sharing to a real app (e.g. Gmail, Messages).
+- Notification permission dialog on his Android version/ROM, and Ask card with the real keyboard open.
+- Abliterated mode with a real custom endpoint after the new tools; incognito no-write is proven by unit tests, and the temp files folder was not screenshot-checked on the phone.
+
+Cloud (to update after the release run):
+
+- GitHub Actions run, release APK v0.4.0 signature and built-in key check pending.
+
 ## 2026-12-24 - Milestone 3: renamed Fixer, edge-to-edge insets, keyboard, tidy chat screen (v0.3.0)
 
 Status: BUILT, SIGNED, PUBLISHED on release v0.3.0.

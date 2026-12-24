@@ -3,18 +3,23 @@ package com.corbin.pocketagent
 enum class Mode { NORMAL, ABLITERATED }
 
 sealed class UiItem {
-    data class User(val text: String) : UiItem()
+    data class User(val text: String, val attachName: String? = null) : UiItem()
     data class Agent(val text: String, val isError: Boolean = false) : UiItem()
     data class Step(val label: String, val state: StepState) : UiItem()
+    data class Ask(val id: Long, val question: String, var answer: String? = null) : UiItem()
 }
 
 enum class StepState { RUNNING, DONE, FAILED }
 
-data class ChatMessage(val role: String, val content: String)
+data class ChatMessage(
+    val role: String,
+    val content: String,
+    val attachments: List<Attachment> = emptyList()
+)
 
 /**
  * In-memory session state for both modes.
- * Normal mode keeps its chat while the app stays open.
+ * Normal mode keeps its chat while the app stays open (and mirrors it to the memory database).
  * Abliterated (incognito) mode keeps nothing after you leave the mode or close the app.
  * Nothing here is ever written to disk.
  */

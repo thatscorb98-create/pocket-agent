@@ -1,9 +1,16 @@
 package com.corbin.pocketagent
 
+import android.Manifest
 import android.content.Intent
+import android.content.pm.PackageManager
 import android.graphics.Bitmap
+import android.graphics.BitmapFactory
 import android.graphics.Canvas
+import android.net.Uri
+import android.os.Build
 import android.os.Bundle
+import android.provider.OpenableColumns
+import android.util.Base64
 import android.view.View
 import android.view.inputmethod.EditorInfo
 import android.widget.Button
@@ -16,11 +23,21 @@ import android.widget.Toast
 import androidx.activity.result.contract.ActivityResultContracts
 import androidx.appcompat.app.AlertDialog
 import androidx.appcompat.app.AppCompatActivity
+import androidx.core.content.ContextCompat
+import androidx.core.content.FileProvider
 import androidx.lifecycle.lifecycleScope
 import androidx.recyclerview.widget.LinearLayoutManager
 import androidx.recyclerview.widget.RecyclerView
 import kotlinx.coroutines.CancellationException
+import kotlinx.coroutines.CompletableDeferred
+import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.launch
+import kotlinx.coroutines.suspendCancellableCoroutine
+import kotlinx.coroutines.withContext
+import kotlinx.coroutines.withTimeoutOrNull
+import java.io.ByteArrayOutputStream
+import java.io.File
+import kotlin.coroutines.resume
 
 class MainActivity : AppCompatActivity() {
     private lateinit var root: FrameLayout
@@ -29,6 +46,8 @@ class MainActivity : AppCompatActivity() {
     private lateinit var adapter: ChatAdapter
     private lateinit var input: EditText
     private lateinit var sendButton: Button
+    private lateinit var attachButton: Button
+    private lateinit var attachStatus: TextView
     private lateinit var settingsButton: Button
     private lateinit var normalButton: Button
     private lateinit var abliteratedButton: Button
@@ -37,12 +56,22 @@ class MainActivity : AppCompatActivity() {
     private lateinit var titleText: TextView
     private lateinit var noticeText: TextView
     private lateinit var divider: View
+    private lateinit var openTaskBar: LinearLayout
+    private lateinit var openTaskText: TextView
+    private lateinit var openTaskContinue: Button
 
     private val store = SessionStore()
     private val client = ModelClient()
+    private lateinit var memory: MemoryService
+    private lateinit var fileStore: FileStore
+    private lateinit var tools: ToolRunner
     private var busy = false
     private var currentStepIndex = -1
     private var internalNavigation = false
+    private var pendingAttachment: Attachment? = null
+    private var pickResult: CompletableDeferred<Attachment?>? = null
+    private var notifPermContinuation: kotlinx.coroutines.CancellableContinuation<Boolean>? = null
+    private var loggedMessageCount = 0
 
     private val greeting =
         "Hi Corbin. I'm Fixer. Ask me something, or give me a job that needs the browser. " +
@@ -51,6 +80,26 @@ class MainActivity : AppCompatActivity() {
         "Incognito session. Nothing from this chat is saved. It is wiped when you leave this mode or close the app."
 
     private val browserLauncher = registerForActivityResult(ActivityResultContracts.StartActivityForResult()) { }
+
+    private val notifPermLauncher = registerForActivityResult(ActivityResultContracts.RequestPermission()) { granted ->
+        val c = notifPermContinuation
+        notifPermContinuation = null
+        if (c != null && c.isActive) c.resume(granted)
+    }
+
+    private val attachLauncher = registerForActivityResult(ActivityResultContracts.OpenDocument()) { uri ->
+        val deferred = pickResult
+        pickResult = null
+        if (deferred == null) return@registerForActivityResult
+        if (uri == null) {
+            deferred.complete(null)
+            return@registerForActivityResult
+        }
+        lifecycleScope.launch {
+            val att = withContext(Dispatchers.IO) { readAttachment(uri) }
+            deferred.complete(att)
+        }
+    }
 
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
@@ -61,6 +110,8 @@ class MainActivity : AppCompatActivity() {
         chatList = findViewById(R.id.chatList)
         input = findViewById(R.id.input)
         sendButton = findViewById(R.id.sendButton)
+        attachButton = findViewById(R.id.attachButton)
+        attachStatus = findViewById(R.id.attachStatus)
         settingsButton = findViewById(R.id.settingsButton)
         normalButton = findViewById(R.id.normalModeButton)
         abliteratedButton = findViewById(R.id.abliteratedModeButton)
@@ -69,15 +120,34 @@ class MainActivity : AppCompatActivity() {
         titleText = findViewById(R.id.titleText)
         noticeText = findViewById(R.id.noticeText)
         divider = findViewById(R.id.divider)
+        openTaskBar = findViewById(R.id.openTaskBar)
+        openTaskText = findViewById(R.id.openTaskText)
+        openTaskContinue = findViewById(R.id.openTaskContinue)
 
         normalButton.stateListAnimator = null
         abliteratedButton.stateListAnimator = null
         settingsButton.stateListAnimator = null
         sendButton.stateListAnimator = null
+        attachButton.stateListAnimator = null
+        openTaskContinue.stateListAnimator = null
+
+        val docsDir = getExternalFilesDir(android.os.Environment.DIRECTORY_DOCUMENTS) ?: File(filesDir, "documents")
+        fileStore = FileStore(docsDir, File(cacheDir, "incognito_files")) { store.isIncognito() }
+        memory = MemoryService(MemoryDb(this), incognito = { store.isIncognito() })
+        tools = ToolRunner(memory, fileStore)
 
         adapter = ChatAdapter()
         chatList.layoutManager = LinearLayoutManager(this)
         chatList.adapter = adapter
+        adapter.onAskAnswer = { id, answer ->
+            AskBridge.registry.answer(id, answer)
+            val idx = store.items().indexOfFirst { it is UiItem.Ask && it.id == id }
+            if (idx >= 0) {
+                (store.items()[idx] as UiItem.Ask).answer = answer
+                adapter.notifyItemChanged(idx)
+            }
+            scrollToBottom()
+        }
 
         // Pad the whole screen for the status bar, nav bar, cutout and keyboard.
         // When the keyboard opens the inset grows, so the input row and Send button rise with it.
@@ -91,11 +161,45 @@ class MainActivity : AppCompatActivity() {
                     .putExtra("mode", store.mode.name)
             )
         }
+        NotifyBridge.post = { title, text ->
+            if (!ensureNotificationPermission()) {
+                "Notification permission was refused, so I could not post a notification."
+            } else {
+                withContext(Dispatchers.Main) { Notifier.post(this@MainActivity, title, text) }
+            }
+        }
+        ShareBridge.launch = { file -> shareFile(file) }
+        AskBridge.show = { id, question ->
+            store.items().add(UiItem.Ask(id, question))
+            notifyAndScroll()
+        }
+        AttachBridge.pick = { pickAttachment() }
 
         settingsButton.setOnClickListener { openSettings() }
         normalButton.setOnClickListener { requestMode(Mode.NORMAL) }
         abliteratedButton.setOnClickListener { requestMode(Mode.ABLITERATED) }
         sendButton.setOnClickListener { send() }
+        attachButton.setOnClickListener {
+            lifecycleScope.launch {
+                val a = pickAttachment()
+                if (a != null) {
+                    pendingAttachment = a
+                    updateAttachStatus()
+                }
+            }
+        }
+        attachStatus.setOnClickListener {
+            pendingAttachment = null
+            updateAttachStatus()
+        }
+        openTaskContinue.setOnClickListener {
+            val open = memory.openTasks()
+            if (open.isNotEmpty() && !busy) {
+                input.setText(open.first().text)
+                input.requestFocus()
+                scrollToBottom()
+            }
+        }
         input.setOnEditorActionListener { _, actionId, _ ->
             if (actionId == EditorInfo.IME_ACTION_SEND) {
                 send()
@@ -107,7 +211,18 @@ class MainActivity : AppCompatActivity() {
             if (hasFocus) scrollToBottom()
         }
 
-        store.items().add(UiItem.Agent(greeting))
+        // Restore the saved Normal chat. In-memory only for incognito.
+        val saved = memory.recentMessages(40)
+        if (saved.isEmpty()) {
+            store.items().add(UiItem.Agent(greeting))
+        } else {
+            for (m in saved) {
+                store.history().add(m)
+                if (m.role == "user") store.items().add(UiItem.User(m.content))
+                else store.items().add(UiItem.Agent(m.content))
+            }
+        }
+        loggedMessageCount = store.history().size
         if (!BuiltInKeys.hasAny()) {
             store.items().add(
                 UiItem.Agent(
@@ -119,6 +234,7 @@ class MainActivity : AppCompatActivity() {
         }
 
         applyMode(animate = false)
+        refreshOpenTasks()
     }
 
     override fun onResume() {
@@ -126,19 +242,33 @@ class MainActivity : AppCompatActivity() {
         internalNavigation = false
         // A chat task may have finished while Settings or the browser was open.
         applyMode(animate = false)
+        refreshOpenTasks()
     }
 
     override fun onStop() {
         super.onStop()
         // Leaving the app (not just opening our own browser or settings) ends the incognito session.
-        if (!internalNavigation && store.isIncognito()) {
-            wipeIncognitoSession()
+        if (!internalNavigation) {
+            if (store.isIncognito()) {
+                wipeIncognitoSession()
+            } else if (store.history().size != loggedMessageCount) {
+                memory.logSession()
+                loggedMessageCount = store.history().size
+            }
         }
         internalNavigation = false
     }
 
     override fun onDestroy() {
         BrowserBridge.launch = null
+        NotifyBridge.post = null
+        ShareBridge.launch = null
+        AskBridge.show = null
+        AttachBridge.pick = null
+        if (store.isIncognito()) {
+            AskBridge.registry.cancelAll()
+            fileStore.wipeTemp()
+        }
         store.onAppLeft()
         super.onDestroy()
     }
@@ -174,10 +304,17 @@ class MainActivity : AppCompatActivity() {
         if (store.mode == Mode.ABLITERATED && store.items().isEmpty()) {
             store.items().add(UiItem.Agent(incognitoNotice))
         }
+        pendingAttachment = null
+        updateAttachStatus()
         applyMode(animate = true)
+        refreshOpenTasks()
     }
 
     private fun wipeIncognitoSession() {
+        AskBridge.registry.cancelAll()
+        fileStore.wipeTemp()
+        pendingAttachment = null
+        updateAttachStatus()
         store.onAppLeft()
         currentStepIndex = -1
         if (store.isIncognito()) {
@@ -238,6 +375,10 @@ class MainActivity : AppCompatActivity() {
 
         divider.setBackgroundColor(p.divider)
 
+        openTaskText.setTextColor(p.textSecondary)
+        openTaskContinue.background = Ui.rounded(d, p.inputFill, p.inputStroke, 1.5f, 10f)
+        openTaskContinue.setTextColor(p.textPrimary)
+
         // Notice line: plain warning when the build has no key, incognito reminder in abliterated mode.
         when {
             store.mode == Mode.NORMAL && !BuiltInKeys.hasAny() -> {
@@ -255,6 +396,10 @@ class MainActivity : AppCompatActivity() {
                 noticeText.visibility = View.GONE
             }
         }
+
+        attachButton.background = Ui.rounded(d, p.inputFill, p.inputStroke, 1.5f, 12f)
+        attachButton.setTextColor(p.textPrimary)
+        attachStatus.setTextColor(p.textSecondary)
 
         input.background = Ui.rounded(d, p.inputFill, p.inputStroke, 1.5f, 16f)
         input.setTextColor(p.inputText)
@@ -292,6 +437,97 @@ class MainActivity : AppCompatActivity() {
         Ui.glow(sendButton, if (!busy) p.glow else null)
     }
 
+    private fun updateAttachStatus() {
+        val a = pendingAttachment
+        if (a == null) {
+            attachStatus.visibility = View.GONE
+            attachStatus.text = ""
+        } else {
+            attachStatus.text = "Attached: ${a.name} (tap to remove)"
+            attachStatus.visibility = View.VISIBLE
+        }
+    }
+
+    private fun refreshOpenTasks() {
+        val open = memory.openTasks()
+        if (store.isIncognito() || open.isEmpty()) {
+            openTaskBar.visibility = View.GONE
+            return
+        }
+        val preview = open.joinToString(", ") { it.text.replace(Regex("\\s+"), " ").take(40) }
+        openTaskText.text = if (open.size == 1) {
+            "1 task still open: $preview"
+        } else {
+            "${open.size} tasks still open: $preview"
+        }
+        openTaskBar.visibility = View.VISIBLE
+    }
+
+    private suspend fun pickAttachment(): Attachment? {
+        if (pickResult != null) return null
+        val deferred = CompletableDeferred<Attachment?>()
+        pickResult = deferred
+        attachLauncher.launch(arrayOf("text/*", "image/*"))
+        val result = withTimeoutOrNull(120_000) { deferred.await() }
+        if (pickResult === deferred) pickResult = null
+        return result
+    }
+
+    private fun readAttachment(uri: Uri): Attachment? {
+        return try {
+            var name = "file"
+            contentResolver.query(uri, arrayOf(OpenableColumns.DISPLAY_NAME), null, null, null)?.use { c ->
+                if (c.moveToFirst()) name = c.getString(0) ?: "file"
+            }
+            val mime = contentResolver.getType(uri) ?: "application/octet-stream"
+            if (mime.startsWith("image/")) {
+                val bytes = contentResolver.openInputStream(uri)?.use { it.readBytes() } ?: return null
+                val bmp = BitmapFactory.decodeByteArray(bytes, 0, bytes.size) ?: return null
+                val maxSide = 1280
+                val scaled = if (bmp.width > maxSide || bmp.height > maxSide) {
+                    val ratio = maxSide.toFloat() / maxOf(bmp.width, bmp.height)
+                    Bitmap.createScaledBitmap(bmp, (bmp.width * ratio).toInt(), (bmp.height * ratio).toInt(), true)
+                } else bmp
+                val out = ByteArrayOutputStream()
+                scaled.compress(Bitmap.CompressFormat.JPEG, 80, out)
+                Attachment(name, "image/jpeg", base64 = Base64.encodeToString(out.toByteArray(), Base64.NO_WRAP))
+            } else {
+                val raw = contentResolver.openInputStream(uri)?.use { it.readBytes() } ?: return null
+                val text = raw.take(60000).toByteArray().toString(Charsets.UTF_8).take(8000)
+                Attachment(name, "text/plain", text = text)
+            }
+        } catch (e: Exception) {
+            null
+        }
+    }
+
+    private fun shareFile(file: File): String {
+        return try {
+            val uri = FileProvider.getUriForFile(this, "$packageName.files", file)
+            val intent = Intent(Intent.ACTION_SEND).apply {
+                type = FileStore.mimeFor(file.name)
+                putExtra(Intent.EXTRA_STREAM, uri)
+                addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION)
+            }
+            startActivity(Intent.createChooser(intent, "Share ${file.name}"))
+            "Share sheet opened for ${file.name}."
+        } catch (e: Exception) {
+            "Could not open the share sheet: ${e.message ?: "unknown error"}"
+        }
+    }
+
+    private suspend fun ensureNotificationPermission(): Boolean {
+        if (Build.VERSION.SDK_INT < 33) return true
+        if (ContextCompat.checkSelfPermission(this, Manifest.permission.POST_NOTIFICATIONS) == PackageManager.PERMISSION_GRANTED) {
+            return true
+        }
+        return suspendCancellableCoroutine { cont ->
+            notifPermContinuation = cont
+            cont.invokeOnCancellation { notifPermContinuation = null }
+            notifPermLauncher.launch(Manifest.permission.POST_NOTIFICATIONS)
+        }
+    }
+
     private fun send() {
         val text = input.text.toString().trim()
         if (text.isEmpty() || busy) return
@@ -309,15 +545,27 @@ class MainActivity : AppCompatActivity() {
             return
         }
 
+        val attachment = pendingAttachment
+        pendingAttachment = null
+        updateAttachStatus()
+
         input.setText("")
-        store.items().add(UiItem.User(text))
+        store.items().add(UiItem.User(text, attachment?.name))
         notifyAndScroll()
-        store.history().add(ChatMessage("user", text))
+        val userMessage = ChatMessage("user", text, listOfNotNull(attachment))
+        store.history().add(userMessage)
+
+        val activeMode = store.mode
+        val isNormal = activeMode == Mode.NORMAL
+        // Save the task as open BEFORE any model call so it survives a restart.
+        val taskId = if (isNormal) memory.startTask(text) else null
+        if (isNormal) memory.saveMessage("user", text)
+        val system = if (isNormal) AgentPrompt.withMemory(memory.promptBlock(text)) else AgentPrompt.SYSTEM
 
         busy = true
         refreshSendState()
+        refreshOpenTasks()
         val historySnapshot = store.history().toList()
-        val activeMode = store.mode
 
         lifecycleScope.launch {
             try {
@@ -326,17 +574,21 @@ class MainActivity : AppCompatActivity() {
                     endpoint = endpoint,
                     maxSteps = 8,
                     history = historySnapshot,
+                    tools = tools,
+                    system = system,
                     onStepStart = { label ->
+                        if (isNormal) memory.touchTask(taskId, TaskStatus.WORKING, label)
                         if (store.mode == activeMode) {
                             store.items().add(UiItem.Step(label, StepState.RUNNING))
                             currentStepIndex = adapter.lastIndex()
                             notifyAndScroll()
                         }
                     },
-                    onStepEnd = { label, ok ->
+                    onStepEnd = { label, _ ->
+                        if (isNormal) memory.touchTask(taskId, TaskStatus.WORKING, label)
                         if (store.mode == activeMode && currentStepIndex >= 0 && currentStepIndex < store.items().size) {
                             store.items()[currentStepIndex] =
-                                UiItem.Step(label, if (ok) StepState.DONE else StepState.FAILED)
+                                UiItem.Step(label, StepState.DONE)
                             adapter.notifyItemChanged(currentStepIndex)
                         }
                     }
@@ -345,19 +597,27 @@ class MainActivity : AppCompatActivity() {
                     store.history().add(ChatMessage("assistant", finalText))
                     store.items().add(UiItem.Agent(finalText))
                 }
+                if (isNormal) {
+                    memory.saveMessage("assistant", finalText)
+                    memory.finishTask(taskId, TaskStatus.DONE, "Answered.")
+                }
             } catch (e: CancellationException) {
+                if (isNormal) memory.finishTask(taskId, TaskStatus.FAILED, "Cancelled.")
                 throw e
             } catch (e: Exception) {
+                val err = "Model call failed: ${e.message ?: "unknown error"}"
+                if (isNormal) memory.finishTask(taskId, TaskStatus.FAILED, err)
                 if (store.mode == activeMode) {
                     val h = store.history()
                     if (h.isNotEmpty() && h.last().role == "user") h.removeAt(h.lastIndex)
-                    store.items().add(UiItem.Agent("Model call failed: ${e.message ?: "unknown error"}", true))
+                    store.items().add(UiItem.Agent(err, true))
                 }
             } finally {
                 busy = false
                 currentStepIndex = -1
                 refreshSendState()
                 notifyAndScroll()
+                refreshOpenTasks()
             }
         }
     }

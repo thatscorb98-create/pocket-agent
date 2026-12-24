@@ -28,13 +28,26 @@ Switch with the **Normal / Abliterated** buttons at the top of the chat screen. 
 - Near-black charcoal background, dark red cards with thin red outlines, dark red **Abliterated** pill, soft red glow on active states, **Incognito** badge. Same layout as Normal.
 - Uses your own OpenAI-compatible endpoint: base URL, API key, and model id, set in **Settings**. The app calls `<base URL>/chat/completions`.
 - If the endpoint is not fully set, the mode stays off and says so. It never falls back to the normal model.
-- Nothing from the session is saved. The chat, the steps, and the history are in memory only. They are wiped when you leave the mode or close or leave the app. The in-app browser in this mode turns off cache, cookies, DOM storage, and saved form data (best effort; Android WebView is not a guarantee at the system level).
+- Nothing from the session is saved. The chat, the steps, the history, facts, tasks and notes stay in memory only and are never written to the memory database. Files written in this mode go to a temporary folder wiped on leaving. They are wiped when you leave the mode or close or leave the app. The in-app browser in this mode turns off cache, cookies, DOM storage, and saved form data (best effort; Android WebView is not a guarantee at the system level).
 
 ## Settings screen
 
 - Shows the built-in key status (present or missing, never the key itself).
 - Stores the custom endpoint for Abliterated mode. Keys are kept on the phone only.
 - Has a button to clear the custom endpoint.
+
+## What is in version 0.4.0
+
+- **Durable memory on the phone** (SQLite in the app's own storage, no sign-in, no account, no cloud): tables `facts`, `tasks`, `messages`, `notes`.
+- **Agent memory tools:** `remember(text)` and `recall(query)`. At the start of every Normal-mode turn Fixer gets up to 15 relevant facts plus the open tasks in its system prompt (small, under about 600 tokens).
+- **Tasks that survive a restart:** every Normal-mode request is saved as an open task before the model is called, updated as steps run, and marked done or failed at the end. On app open, still-open tasks show as one plain line at the top of the chat ("2 tasks still open: ...") with a Continue button.
+- **File tools:** `write_file(name, text)`, `list_files()`, `share_file(name)` (Android share sheet). The Attach button (and the `attach_files` tool) opens a picker for text and image files and sends the file to the model as a message part.
+- **Notification tool:** `notify(title, text)` posts on the "Fixer" channel. It asks for permission on first use; if refused, Fixer says so plainly in the chat and carries on.
+- **Ask-me tool:** `ask(text)` shows a question card with a text field in the chat. Fixer waits and gets Corbin's answer back as the tool result.
+- **Incognito stays clean:** in Abliterated mode none of the tools write to facts, tasks, notes or messages on disk. Files written in that mode go to a temporary folder wiped when the mode ends.
+- **"What I remember" screen:** in Settings, lists saved facts newest first, each with a Delete button. No meters, no debug panels.
+- Chat history is kept in the messages table (last 40 messages restored on open in Normal mode).
+- Version 0.4.0, versionCode 4. Same package id, same signing key as v0.3.0 / v0.2.0.
 
 ## What is in version 0.3.0
 
@@ -49,8 +62,8 @@ Switch with the **Normal / Abliterated** buttons at the top of the chat screen. 
 
 ## Not built yet
 
-- Tool layer: read/write files, clipboard, notifications, wait, screenshots + vision, ask-the-user (password, SSN, submit approval), and form filling in the browser.
-- Vision model calls (screenshots).
+- Background tasks: open tasks show on app open and continue when Corbin taps Continue; nothing runs while the app is closed.
+- Clipboard, wait, screenshots + vision, form filling in the browser.
 - The SSI / SSDI / SNAP run.
 
 ## Build in the cloud

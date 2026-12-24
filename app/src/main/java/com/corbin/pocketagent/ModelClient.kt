@@ -34,6 +34,43 @@ class ModelClient {
         }
     }
 
+    private fun geminiParts(m: ChatMessage): JSONArray {
+        val parts = JSONArray()
+        if (m.content.isNotEmpty()) parts.put(JSONObject().put("text", m.content))
+        for (a in m.attachments) {
+            when {
+                a.base64 != null -> parts.put(
+                    JSONObject().put("inline_data", JSONObject().put("mime_type", a.mime).put("data", a.base64))
+                )
+                a.text != null -> parts.put(JSONObject().put("text", "[Attached file ${a.name}]\n${a.text}"))
+            }
+        }
+        if (parts.length() == 0) parts.put(JSONObject().put("text", ""))
+        return parts
+    }
+
+    private fun openAiContent(m: ChatMessage): Any {
+        val hasImage = m.attachments.any { it.base64 != null }
+        if (!hasImage) {
+            val extra = m.attachments.mapNotNull { a -> a.text?.let { "[Attached file ${a.name}]\n$it" } }
+            return (listOf(m.content).filter { it.isNotEmpty() } + extra).joinToString("\n\n")
+        }
+        val arr = JSONArray()
+        if (m.content.isNotEmpty()) arr.put(JSONObject().put("type", "text").put("text", m.content))
+        for (a in m.attachments) {
+            when {
+                a.base64 != null -> arr.put(
+                    JSONObject().put("type", "image_url")
+                        .put("image_url", JSONObject().put("url", "data:${a.mime};base64,${a.base64}"))
+                )
+                a.text != null -> arr.put(
+                    JSONObject().put("type", "text").put("text", "[Attached file ${a.name}]\n${a.text}")
+                )
+            }
+        }
+        return arr
+    }
+
     private fun callGemini(endpoint: Endpoint, system: String, messages: List<ChatMessage>): String {
         if (endpoint.key.isBlank()) throw ModelException("Gemini API key is empty.")
         val contents = JSONArray()
@@ -42,7 +79,7 @@ class ModelClient {
             contents.put(
                 JSONObject()
                     .put("role", role)
-                    .put("parts", JSONArray().put(JSONObject().put("text", m.content)))
+                    .put("parts", geminiParts(m))
             )
         }
         val body = JSONObject()
@@ -104,7 +141,7 @@ class ModelClient {
         msgArray.put(JSONObject().put("role", "system").put("content", system))
         for (m in messages) {
             val role = if (m.role == "assistant") "assistant" else "user"
-            msgArray.put(JSONObject().put("role", role).put("content", m.content))
+            msgArray.put(JSONObject().put("role", role).put("content", openAiContent(m)))
         }
         val body = JSONObject()
             .put("model", endpoint.model)

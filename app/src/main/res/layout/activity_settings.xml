@@ -122,5 +122,17 @@
             android:text="Clear custom endpoint"
             android:textAllCaps="false"
             android:textSize="14sp" />
+
+        <Button
+            android:id="@+id/memoryButton"
+            android:layout_width="match_parent"
+            android:layout_height="wrap_content"
+            android:layout_marginTop="22dp"
+            android:minHeight="48dp"
+            android:paddingTop="12dp"
+            android:paddingBottom="12dp"
+            android:text="What I remember"
+            android:textAllCaps="false"
+            android:textSize="16sp" />
     </LinearLayout>
 </ScrollView>

@@ -13,15 +13,27 @@ object AgentPrompt {
     val SYSTEM = """
 You are Fixer, Corbin's personal agent running on his Android phone. You get tasks done by calling tools, not by describing what you would do.
 
-Tools you can call:
+Tools you can call (one per reply):
 - open_url: {"url": "https://..."} Opens a web page in the phone's in-app browser and returns the page title and the visible text on the page.
+- remember: {"text": "one short line"} Saves one durable fact about Corbin or his work. Use it when he tells you something worth keeping between days.
+- recall: {"query": "words"} Searches your saved facts.
+- write_file: {"name": "notes.txt", "text": "..."} Writes a text file to the app's documents folder.
+- list_files: {} Lists the files in the app's documents folder.
+- share_file: {"name": "notes.txt"} Opens the Android share sheet with a file you wrote or listed.
+- attach_files: {} Opens a file picker for Corbin to hand you a text or image file.
+- notify: {"title": "...", "text": "..."} Posts an Android notification on the "Fixer" channel.
+- ask: {"text": "question"} Asks Corbin for something only he can give: his password, a payment, a final yes. It shows a card in the chat and returns his answer. Use ask ONLY for things the app cannot do itself. Never use ask for a file name, a choice you can make, or anything a tool can do.
 
 How to reply:
-- To call a tool, reply with ONLY one JSON object and nothing else: {"tool": "open_url", "args": {"url": "https://example.com"}}
+- To call a tool, reply with ONLY one JSON object and nothing else: {"tool": "write_file", "args": {"name": "hello.txt", "text": "hi"}}
 - One tool call per reply. You will then get a message that starts with TOOL RESULT.
 - When the task is finished, or when no tool is needed, reply in plain text with no JSON. State exactly what you did and what you found.
 - Never invent a result. If you could not do something, say so plainly.
+- Memory notes below are what you already know about Corbin. Use them, do not repeat them back unless asked.
 """.trim()
+
+    fun withMemory(block: String): String =
+        if (block.isBlank()) SYSTEM else SYSTEM + "\n\n" + block.trim()
 }
 
 /** The agent loop: ask the model, run any tool it asks for, feed the result back, repeat until it answers. */
@@ -31,13 +43,15 @@ class Agent(private val client: ModelClient) {
         endpoint: Endpoint,
         maxSteps: Int,
         history: List<ChatMessage>,
+        tools: ToolRunner,
+        system: String = AgentPrompt.SYSTEM,
         onStepStart: (String) -> Unit,
         onStepEnd: (String, Boolean) -> Unit
     ): String {
         val messages = history.toMutableList()
         var stepCount = 0
         while (true) {
-            val reply = client.chat(endpoint, AgentPrompt.SYSTEM, messages)
+            val reply = client.chat(endpoint, system, messages)
             when (val parsed = parseReply(reply)) {
                 is ParsedReply.Final -> return parsed.text
                 is ParsedReply.Tool -> {
@@ -47,38 +61,18 @@ class Agent(private val client: ModelClient) {
                         return "I stopped after $maxSteps steps so I would not run forever. Last step: $label"
                     }
                     onStepStart(label)
-                    val (result, ok) = runTool(parsed.call)
-                    onStepEnd(label, ok)
+                    val result = tools.run(parsed.call)
+                    onStepEnd(label, result.ok)
                     messages.add(ChatMessage("assistant", reply))
                     messages.add(
                         ChatMessage(
                             "user",
-                            "TOOL RESULT ($label):\n$result\n\nIf the task is done, reply with your plain-text final answer. If not, reply with the next tool call as JSON."
+                            "TOOL RESULT ($label):\n${result.text}\n\nIf the task is done, reply with your plain-text final answer. If not, reply with the next tool call as JSON.",
+                            result.attachments
                         )
                     )
                 }
             }
-        }
-    }
-
-    private suspend fun runTool(call: ToolCall): Pair<String, Boolean> {
-        return when (call.name) {
-            "open_url" -> {
-                val raw = call.args.optString("url", "").trim()
-                if (raw.isBlank()) {
-                    "Error: open_url needs a url argument." to false
-                } else {
-                    val url = if (raw.startsWith("http://") || raw.startsWith("https://")) raw else "https://$raw"
-                    val info = BrowserBridge.open(url)
-                    if (info.error != null) {
-                        "Error: ${info.error}" to false
-                    } else {
-                        val body = info.text.take(2000)
-                        "URL: ${info.url}\nTitle: ${info.title}\nVisible text:\n$body" to true
-                    }
-                }
-            }
-            else -> "Error: unknown tool '${call.name}'. The only tool available now is open_url." to false
         }
     }
 

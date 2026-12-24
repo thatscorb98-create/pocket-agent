@@ -3,6 +3,8 @@ package com.corbin.pocketagent
 import android.view.LayoutInflater
 import android.view.View
 import android.view.ViewGroup
+import android.widget.Button
+import android.widget.EditText
 import android.widget.LinearLayout
 import android.widget.TextView
 import androidx.recyclerview.widget.RecyclerView
@@ -10,6 +12,9 @@ import androidx.recyclerview.widget.RecyclerView
 class ChatAdapter : RecyclerView.Adapter<RecyclerView.ViewHolder>() {
     private var items: MutableList<UiItem> = mutableListOf()
     private var palette: Palette = Palettes.NORMAL
+
+    /** Called when Corbin taps Answer on an ask card. */
+    var onAskAnswer: ((Long, String) -> Unit)? = null
 
     /** Uses the list directly, so the owner (SessionStore) controls the data. */
     fun bind(newItems: MutableList<UiItem>) {
@@ -30,6 +35,7 @@ class ChatAdapter : RecyclerView.Adapter<RecyclerView.ViewHolder>() {
         is UiItem.User -> 0
         is UiItem.Agent -> 1
         is UiItem.Step -> 2
+        is UiItem.Ask -> 3
     }
 
     override fun onCreateViewHolder(parent: ViewGroup, viewType: Int): RecyclerView.ViewHolder {
@@ -37,7 +43,8 @@ class ChatAdapter : RecyclerView.Adapter<RecyclerView.ViewHolder>() {
         val layout = when (viewType) {
             0 -> R.layout.item_user
             1 -> R.layout.item_agent
-            else -> R.layout.item_step
+            2 -> R.layout.item_step
+            else -> R.layout.item_ask
         }
         val view = inflater.inflate(layout, parent, false)
         return object : RecyclerView.ViewHolder(view) {}
@@ -50,7 +57,7 @@ class ChatAdapter : RecyclerView.Adapter<RecyclerView.ViewHolder>() {
                 val card = holder.itemView.findViewById<LinearLayout>(R.id.card)
                 card.background = Ui.rounded(density, palette.userFill, palette.userStroke, 1f, 20f)
                 val tv = holder.itemView.findViewById<TextView>(R.id.messageText)
-                tv.text = item.text
+                tv.text = if (item.attachName != null) "${item.text}\n[Attached: ${item.attachName}]".trim() else item.text
                 tv.setTextColor(palette.textOnUser)
             }
             is UiItem.Agent -> {
@@ -72,6 +79,37 @@ class ChatAdapter : RecyclerView.Adapter<RecyclerView.ViewHolder>() {
                 tv.text = prefix + item.label
                 tv.setTextColor(palette.stepText)
                 tv.visibility = if (item.label.isBlank()) View.GONE else View.VISIBLE
+            }
+            is UiItem.Ask -> {
+                val card = holder.itemView.findViewById<LinearLayout>(R.id.card)
+                card.background = Ui.rounded(density, palette.cardFill, palette.cardStroke, 1f, 20f)
+                val question = holder.itemView.findViewById<TextView>(R.id.askQuestion)
+                question.text = item.question
+                question.setTextColor(palette.textOnCard)
+                val input = holder.itemView.findViewById<EditText>(R.id.askInput)
+                val button = holder.itemView.findViewById<Button>(R.id.askButton)
+                val answer = holder.itemView.findViewById<TextView>(R.id.askAnswer)
+                input.background = Ui.rounded(density, palette.inputFill, palette.inputStroke, 1.5f, 12f)
+                input.setTextColor(palette.inputText)
+                input.setHintTextColor(palette.inputHint)
+                button.background = Ui.rounded(density, palette.buttonFill, null, 0f, 12f)
+                button.setTextColor(palette.buttonText)
+                if (item.answer != null) {
+                    input.visibility = View.GONE
+                    button.visibility = View.GONE
+                    answer.visibility = View.VISIBLE
+                    answer.text = "Answered: ${item.answer}"
+                    answer.setTextColor(palette.textOnCard)
+                } else {
+                    input.visibility = View.VISIBLE
+                    button.visibility = View.VISIBLE
+                    answer.visibility = View.GONE
+                    input.setText("")
+                    button.setOnClickListener {
+                        val text = input.text.toString().trim()
+                        if (text.isNotEmpty()) onAskAnswer?.invoke(item.id, text)
+                    }
+                }
             }
         }
     }

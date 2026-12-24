@@ -1,5 +1,6 @@
 package com.corbin.pocketagent
 
+import android.content.Intent
 import android.os.Bundle
 import android.widget.Button
 import android.widget.EditText
@@ -8,8 +9,8 @@ import android.widget.Toast
 import androidx.appcompat.app.AppCompatActivity
 
 /**
- * Settings shows the built-in key status (never the key) and stores an optional
- * custom OpenAI-compatible endpoint for Abliterated mode.
+ * Settings shows the built-in key status (never the key), stores an optional
+ * custom OpenAI-compatible endpoint for Abliterated mode, and opens "What I remember".
  */
 class SettingsActivity : AppCompatActivity() {
     override fun onCreate(savedInstanceState: Bundle?) {
@@ -56,6 +57,13 @@ class SettingsActivity : AppCompatActivity() {
             CustomEndpointStore.clear(this)
             Toast.makeText(this, "Custom endpoint cleared. Abliterated mode is off.", Toast.LENGTH_SHORT).show()
             finish()
+        }
+
+        findViewById<Button>(R.id.memoryButton).setOnClickListener {
+            startActivity(
+                Intent(this, MemoryActivity::class.java)
+                    .putExtra("mode", mode.name)
+            )
         }
     }
 }

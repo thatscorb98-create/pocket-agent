@@ -7,7 +7,13 @@ object BuiltInKeys {
     val gemini: String get() = BuildConfig.GOOGLE_GEMINI_API_KEY
     val nvidia: String get() = BuildConfig.NVIDIA_API_KEY
 
-    fun normalEndpoint(): Endpoint? = Endpoints.normal(gemini, nvidia)
+    fun normalEndpoint(): Endpoint? {
+        // Local test hook only: a debug build can point Normal mode at a fake local server.
+        // Release builds from CI leave MOCK_BASE_URL empty, so this does nothing in production.
+        val mock = BuildConfig.MOCK_BASE_URL.trim()
+        if (mock.isNotEmpty()) return Endpoints.custom(mock, "mock-key", "mock-model")
+        return Endpoints.normal(gemini, nvidia)
+    }
 
     fun hasAny(): Boolean = normalEndpoint() != null
 
