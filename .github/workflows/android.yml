@@ -6,7 +6,7 @@ on:
   workflow_dispatch:
 
 permissions:
-  contents: read
+  contents: write
 
 jobs:
   build:
@@ -14,19 +14,27 @@ jobs:
     steps:
       - uses: actions/checkout@v4
 
-      - uses: actions/setup-java@v4
+      - uses: actions/setup-java@v5
         with:
           distribution: temurin
           java-version: 17
 
-      - uses: android-actions/setup-android@v3
-
       - name: Install Android platform
-        run: sdkmanager "platforms;android-35" "build-tools;35.0.0"
+        run: |
+          SDKM="$(command -v sdkmanager || echo "$ANDROID_HOME/cmdline-tools/latest/bin/sdkmanager")"
+          echo "Using $SDKM"
+          yes | "$SDKM" --licenses > /dev/null || true
+          "$SDKM" "platforms;android-35" "build-tools;35.0.0"
 
       - uses: gradle/actions/setup-gradle@v4
         with:
           gradle-version: "8.9"
+
+      - name: Restore fallback CI keystore
+        uses: actions/cache@v4
+        with:
+          path: ~/.pocket-ci.jks
+          key: pocket-ci-keystore-v1
 
       - name: Build release APK
         env:
@@ -38,15 +46,22 @@ jobs:
           set -e
           KS="$RUNNER_TEMP/release.jks"
           if [ -n "$KEYSTORE_BASE64" ] && [ -n "$SECRET_STORE_PASSWORD" ]; then
+            echo "Using keystore from repo secrets."
             echo "$KEYSTORE_BASE64" | base64 -d > "$KS"
             export KEYSTORE_PASSWORD="$SECRET_STORE_PASSWORD"
             export KEY_ALIAS="${SECRET_KEY_ALIAS:-pocket}"
             export KEY_PASSWORD="${SECRET_KEY_PASSWORD:-$SECRET_STORE_PASSWORD}"
           else
-            echo "No keystore secrets set. Using a temporary CI key. Add KEYSTORE_BASE64 + KEYSTORE_PASSWORD secrets for a stable key."
-            keytool -genkeypair -keystore "$KS" -storepass ci-temp-pass -keypass ci-temp-pass \
-              -alias pocket -keyalg RSA -keysize 2048 -validity 10000 \
-              -dname "CN=Pocket CI, O=Corbin, C=US"
+            if [ -f "$HOME/.pocket-ci.jks" ]; then
+              echo "Using cached fallback CI keystore."
+              cp "$HOME/.pocket-ci.jks" "$KS"
+            else
+              echo "No keystore secrets set. Creating a fallback CI key (cached for later runs)."
+              keytool -genkeypair -keystore "$KS" -storepass ci-temp-pass -keypass ci-temp-pass \
+                -alias pocket -keyalg RSA -keysize 2048 -validity 10000 \
+                -dname "CN=Pocket CI, O=Corbin, C=US"
+              cp "$KS" "$HOME/.pocket-ci.jks"
+            fi
             export KEYSTORE_PASSWORD="ci-temp-pass"
             export KEY_ALIAS="pocket"
             export KEY_PASSWORD="ci-temp-pass"
@@ -65,3 +80,9 @@ jobs:
         with:
           name: pocket-agent-apk
           path: out/pocket-agent.apk
+
+      - name: Attach APK to release v0.1.0
+        if: github.ref == 'refs/heads/main'
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+        run: gh release upload v0.1.0 out/pocket-agent.apk --clobber --repo "$GITHUB_REPOSITORY"
