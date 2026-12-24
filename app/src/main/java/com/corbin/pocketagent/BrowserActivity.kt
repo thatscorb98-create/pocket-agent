@@ -246,7 +246,7 @@ class BrowserActivity : AppCompatActivity(), WebHost {
         val navigated = awaitMaybeLoad(startFinished, startNav, 8_000)
         return if (navigated) {
             val info = collectBrief()
-            "Clicked \"$desc\". Page loaded: ${info.url} (${info.title}).\n${compact(info.text, 700)}"
+            "Clicked \"$desc\". Page loaded: ${info.url} (${info.title}). Call read_page to see the new page."
         } else {
             val check = eval("(function(){return (document.location.href||'')+'@@@FIXER@@@'+(document.title||'');})()")
             val cur = check?.split("@@@FIXER@@@")?.firstOrNull() ?: currentUrl

@@ -58,7 +58,7 @@ class Agent(private val client: ModelClient) {
         tools: ToolRunner,
         system: String = AgentPrompt.SYSTEM,
         onStepStart: (String) -> Unit,
-        onStepEnd: (String, Boolean) -> Unit
+        onStepEnd: (String, Boolean, String) -> Unit
     ): String {
         val messages = history.toMutableList()
         var stepCount = 0
@@ -93,7 +93,7 @@ class Agent(private val client: ModelClient) {
                     }
                     onStepStart(label)
                     val result = tools.run(parsed.call)
-                    onStepEnd(label, result.ok)
+                    onStepEnd(label, result.ok, result.text)
                     messages.add(ChatMessage("assistant", reply))
                     messages.add(
                         ChatMessage(

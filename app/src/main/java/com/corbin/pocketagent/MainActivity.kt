@@ -588,8 +588,11 @@ class MainActivity : AppCompatActivity() {
                             notifyAndScroll()
                         }
                     },
-                    onStepEnd = { label, ok ->
+                    onStepEnd = { label, ok, snippet ->
                         safeLog("END ok=$ok: $label")
+                        if (snippet.isNotBlank()) {
+                            safeLog("RESULT: " + snippet.take(360).replace("\n", " | "))
+                        }
                         if (isNormal) memory.touchTask(taskId, TaskStatus.WORKING, label)
                         if (store.mode == activeMode && currentStepIndex >= 0 && currentStepIndex < store.items().size) {
                             store.items()[currentStepIndex] =
