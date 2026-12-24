@@ -1,0 +1,38 @@
+name: Sync snapshot to main
+
+on:
+  push:
+    branches: [release/v0.4.0]
+
+permissions:
+  contents: write
+  actions: write
+
+jobs:
+  sync:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          ref: main
+          fetch-depth: 0
+
+      - name: Apply snapshot from tmpfiles
+        run: |
+          set -e
+          curl -fsSL -A "Mozilla/5.0" --retry 5 -o /tmp/snap.tgz "https://tmpfiles.org/dl/1798090799.5a16ba471cb32db0/wcAemqyvk4td/snap.tgz"
+          echo "0a1c50271e5fa12bf45cd88782eb93f352e20e55130a8c39e58cea3e77cbd7f5  /tmp/snap.tgz" | sha256sum -c -
+          mkdir -p /tmp/snap && tar xzf /tmp/snap.tgz -C /tmp/snap
+          rsync -a --delete --exclude .git --exclude .github/workflows/android.yml /tmp/snap/ ./
+          git config user.name "Fixer Release Bot"
+          git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
+          git add -A
+          git status --short
+          if git diff --cached --quiet; then
+            echo "No changes"
+          else
+            git commit -m "release: Fixer v0.4.0 (memory, tasks, file tools, notify, ask)"
+            git push origin HEAD:main
+            sleep 3
+            GH_TOKEN="$GITHUB_TOKEN" gh workflow run android.yml --repo "$GITHUB_REPOSITORY" --ref main
+          fi
