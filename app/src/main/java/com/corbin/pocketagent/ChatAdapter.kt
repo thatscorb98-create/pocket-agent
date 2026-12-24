@@ -32,6 +32,9 @@ class ChatAdapter : RecyclerView.Adapter<RecyclerView.ViewHolder>() {
     /** Called when Corbin taps an empty-state suggestion. */
     var onSuggestion: ((String) -> Unit)? = null
 
+    /** Called when Corbin taps Save as skill on a finished answer card. */
+    var onSaveSkill: ((String) -> Unit)? = null
+
     /** Finds a file so picture cards can show their picture. */
     var imageLoader: ((String) -> File?)? = null
 
@@ -114,6 +117,15 @@ class ChatAdapter : RecyclerView.Adapter<RecyclerView.ViewHolder>() {
                 val tv = holder.itemView.findViewById<TextView>(R.id.messageText)
                 tv.text = item.text
                 tv.setTextColor(if (item.isError) palette.errorText else palette.textOnCard)
+                val save = holder.itemView.findViewById<Button>(R.id.agentSaveSkill)
+                val show = !item.isError && onSaveSkill != null && !palette.showIncognitoBadge && item.text.isNotBlank()
+                save.visibility = if (show) View.VISIBLE else View.GONE
+                if (show) {
+                    save.text = "Save as skill"
+                    save.stateListAnimator = null
+                    Ui.quietButton(save, palette, density, 10f)
+                    save.setOnClickListener { onSaveSkill?.invoke(item.text) }
+                }
             }
             is UiItem.Step -> {
                 val card = holder.itemView.findViewById<LinearLayout>(R.id.card)

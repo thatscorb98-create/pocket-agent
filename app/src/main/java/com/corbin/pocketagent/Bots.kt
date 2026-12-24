@@ -1,0 +1,540 @@
+package com.corbin.pocketagent
+
+import android.app.AlertDialog
+import android.content.Context
+import android.graphics.Color
+import android.text.InputType
+import android.view.Gravity
+import android.view.ViewGroup
+import android.widget.Button
+import android.widget.EditText
+import android.widget.LinearLayout
+import android.widget.ScrollView
+import android.widget.TextView
+import java.io.File
+import java.util.Locale
+
+// =====================================================================================
+// v1.3.0 models: bots, skills, groups, search, library
+// =====================================================================================
+
+data class Bot(
+    val id: Long,
+    val name: String,
+    val job: String,
+    val color: String,
+    val archived: Boolean = false,
+    val createdAt: Long = 0L
+)
+
+data class Skill(
+    val id: Long,
+    val botId: Long,
+    val name: String,
+    val whenToUse: String,
+    val steps: String,
+    val createdAt: Long = 0L,
+    val updatedAt: Long = 0L
+)
+
+data class GroupThread(
+    val id: Long,
+    val name: String,
+    val botIds: List<Long>,
+    val createdAt: Long = 0L
+)
+
+data class GroupMessage(
+    val id: Long,
+    val threadId: Long,
+    val botId: Long,
+    val senderName: String,
+    val color: String,
+    val text: String,
+    val isUser: Boolean,
+    val at: Long
+)
+
+data class SearchRow(val id: Long, val botId: Long, val botName: String, val text: String, val at: Long)
+
+data class FileRow(val name: String, val botId: Long, val botName: String, val at: Long, val kind: String, val text: String)
+
+data class RoutineRow(val id: Long, val kind: String, val title: String, val detail: String, val at: Long)
+
+data class RunRow(val id: Long, val taskId: Long, val title: String, val status: String, val result: String, val at: Long)
+
+object BotColors {
+    val keys = listOf("blue", "green", "amber", "violet", "teal", "red")
+    fun label(key: String): String = key.replaceFirstChar { it.uppercase(Locale.US) }
+    fun of(key: String): Int = when (key.lowercase(Locale.US)) {
+        "green" -> 0xFF22C55E.toInt()
+        "amber" -> 0xFFF59E0B.toInt()
+        "violet" -> 0xFF8B5CF6.toInt()
+        "teal" -> 0xFF14B8A6.toInt()
+        "red" -> 0xFFE05D5D.toInt()
+        else -> 0xFF3B82F6.toInt()
+    }
+    fun of(bot: Bot): Int = of(bot.color)
+}
+
+object BotRules {
+    const val ROOK_ID = 1L
+    const val MAX_NAME = 24
+    const val MAX_JOB = 80
+
+    fun validate(name: String, job: String, existing: List<Bot>, editingId: Long = -1L): String? {
+        val n = name.trim()
+        if (n.isEmpty()) return "A bot needs a name."
+        if (n.length > MAX_NAME) return "Keep the name to $MAX_NAME letters or less."
+        if (n.any { it == '@' || it == '\n' }) return "The name cannot contain @ or line breaks."
+        if (job.trim().length > MAX_JOB) return "Keep the one-line job to $MAX_JOB letters or less."
+        if (existing.any { it.id != editingId && it.name.equals(n, ignoreCase = true) }) return "A bot named $n already exists."
+        return null
+    }
+
+    /** Rook (id 1) can never be archived or deleted. */
+    fun canArchive(bot: Bot): Boolean = bot.id != ROOK_ID
+
+    fun canDelete(bot: Bot): Boolean = bot.id != ROOK_ID
+
+    fun active(bots: List<Bot>): List<Bot> = bots.filter { !it.archived }.sortedWith(compareBy<Bot> { if (it.id == ROOK_ID) 0 else 1 }.thenBy { it.name.lowercase(Locale.US) })
+
+    fun resolveActive(bots: List<Bot>, wantedId: Long): Bot =
+        bots.firstOrNull { it.id == wantedId && !it.archived } ?: bots.firstOrNull { it.id == ROOK_ID } ?: bots.first()
+}
+
+object SkillRules {
+    const val MAX_NAME = 60
+    const val MAX_STEPS = 4000
+    const val MAX_WHEN = 300
+
+    fun validate(name: String, whenToUse: String, steps: String, existing: List<Skill>, editingId: Long = -1L): String? {
+        val n = name.trim()
+        if (n.isEmpty()) return "A skill needs a name."
+        if (n.length > MAX_NAME) return "Keep the skill name to $MAX_NAME letters or less."
+        if (whenToUse.trim().length > MAX_WHEN) return "Keep the when-to-use line short."
+        if (steps.trim().isEmpty()) return "A skill needs steps."
+        if (steps.trim().length > MAX_STEPS) return "The steps are too long."
+        if (existing.any { it.id != editingId && it.name.equals(n, ignoreCase = true) }) return "This bot already has a skill named $n."
+        return null
+    }
+
+    /** Fills name and when-to-use from a finished reply so Corbin only has to check them. */
+    fun prefill(reply: String): Triple<String, String, String> {
+        val clean = reply.trim()
+        val firstLine = clean.lineSequence().firstOrNull()?.trim().orEmpty()
+        val name = firstLine.replace(Regex("[\\p{Cntrl}]"), "").take(MAX_NAME).trim().ifBlank { "New skill" }
+        return Triple(name, "", clean.take(MAX_STEPS))
+    }
+
+    fun match(skills: List<Skill>, name: String): Skill? {
+        val n = name.trim()
+        if (n.isEmpty()) return null
+        return skills.firstOrNull { it.name.equals(n, ignoreCase = true) }
+            ?: skills.firstOrNull { it.name.lowercase(Locale.US).contains(n.lowercase(Locale.US)) }
+    }
+
+    fun formatForTurn(skill: Skill): String =
+        "Skill \"${skill.name}\" is now active for this turn.\n" +
+            (if (skill.whenToUse.isNotBlank()) "When to use: ${skill.whenToUse}\n" else "") +
+            "Steps:\n${skill.steps.trim()}\n" +
+            "Follow these steps to do Corbin's request. Your final reply must say which skill you used."
+
+    fun promptBlock(skills: List<Skill>): String {
+        if (skills.isEmpty()) return ""
+        val sb = StringBuilder("Saved skills for this bot (call use_skill with the skill name when one fits):\n")
+        for (s in skills.take(20)) {
+            sb.append("- ").append(s.name)
+            if (s.whenToUse.isNotBlank()) sb.append(": ").append(s.whenToUse.replace(Regex("\\s+"), " ").take(100))
+            sb.append("\n")
+        }
+        return sb.toString().trim()
+    }
+
+    fun feedbackLine(used: List<String>): String =
+        if (used.isEmpty()) "" else "\n\nSkill used: " + used.distinct().joinToString(", ")
+}
+
+/** Tool-facing skill storage. The app uses SQLite; tests use a fake. */
+interface SkillOps {
+    fun list(botId: Long): List<Skill>
+    fun save(botId: Long, name: String, whenToUse: String, steps: String): String
+}
+
+object RealSkillOps : SkillOps {
+    private fun db(): MemoryDb? = JobApp.context?.let { MemoryDb(it) }
+    override fun list(botId: Long): List<Skill> = db()?.skills(botId) ?: emptyList()
+    override fun save(botId: Long, name: String, whenToUse: String, steps: String): String {
+        val db = db() ?: return "Error: storage is not ready."
+        val existing = db.skills(botId)
+        val err = SkillRules.validate(name, whenToUse, steps, existing)
+        if (err != null) return "Error: $err"
+        val now = System.currentTimeMillis()
+        db.addSkill(botId, name.trim(), whenToUse.trim(), steps.trim(), now)
+        return "Saved skill \"${name.trim()}\" for this bot."
+    }
+}
+
+object GroupRules {
+    const val MIN_BOTS = 2
+    const val MAX_BOTS = 6
+    const val ABL_MAX_BOTS = 2
+    const val MAX_HANDOFFS = 3
+
+    fun maxBots(incognito: Boolean): Int = if (incognito) ABL_MAX_BOTS else MAX_BOTS
+
+    fun validateThread(name: String, botIds: List<Long>, incognito: Boolean): String? {
+        val n = name.trim()
+        if (n.isEmpty()) return "A group chat needs a name."
+        if (n.length > 40) return "Keep the group name to 40 letters or less."
+        val unique = botIds.distinct()
+        if (unique.size < MIN_BOTS) return "Pick at least $MIN_BOTS bots for a group chat."
+        val cap = maxBots(incognito)
+        if (unique.size > cap) {
+            return if (incognito) "Abliterated mode allows at most $cap bots in a group chat." else "A group chat allows at most $cap bots."
+        }
+        return null
+    }
+
+    /** Bots named with @Name in the composer text, in the order they appear. */
+    fun mentions(text: String, bots: List<Bot>): List<Bot> {
+        val out = mutableListOf<Bot>()
+        val lower = text.lowercase(Locale.US)
+        val found = mutableListOf<Pair<Int, Bot>>()
+        for (b in bots) {
+            var from = 0
+            val needle = "@" + b.name.lowercase(Locale.US)
+            while (true) {
+                val i = lower.indexOf(needle, from)
+                if (i < 0) break
+                val after = lower.getOrNull(i + needle.length)
+                if (after == null || !after.isLetterOrDigit()) found.add(i to b)
+                from = i + needle.length
+            }
+        }
+        found.sortBy { it.first }
+        for ((_, b) in found) if (out.none { it.id == b.id }) out.add(b)
+        return out
+    }
+
+    /** Mentioned bots answer; if there is no mention, every bot in the thread answers once. */
+    fun targets(text: String, bots: List<Bot>): List<Bot> {
+        val m = mentions(text, bots)
+        return if (m.isNotEmpty()) m else bots
+    }
+
+    fun canHandoff(done: Int): Boolean = done < MAX_HANDOFFS
+
+    fun handoffMessage(from: Bot, text: String): String =
+        "Message from ${from.name}: ${text.trim()}"
+
+    fun limitReachedLine(limit: Int): String =
+        "Hand-off limit reached ($limit per message). The thread waits for Corbin."
+}
+
+/** Group-chat team: send_message hands work to another bot in the thread, capped per user message. */
+class GroupTeamOps(
+    private val bots: List<Bot>,
+    private val me: String,
+    private val maxHandoffs: Int = GroupRules.MAX_HANDOFFS
+) : TeamOps {
+    val handoffs = mutableListOf<Pair<String, String>>()
+    var limitHit: Boolean = false
+        private set
+
+    override suspend fun spawn(from: String, depth: Int, name: String, brief: String): String =
+        "Error: helper agents are not available in a group chat. Use send_message to hand work to another bot."
+
+    override suspend fun send(from: String, to: String, text: String): String {
+        val clean = text.trim()
+        if (clean.isEmpty()) return "Error: send_message needs text."
+        val target = bots.firstOrNull { it.name.equals(to.trim(), ignoreCase = true) }
+            ?: return "Error: no bot named '$to' in this group. Bots: ${bots.joinToString(", ") { it.name }}."
+        if (target.name.equals(me, ignoreCase = true)) return "Error: you cannot send a message to yourself."
+        if (!GroupRules.canHandoff(handoffs.size)) {
+            limitHit = true
+            return "Error: hand-off limit reached ($maxHandoffs per message). Answer Corbin yourself now."
+        }
+        handoffs.add(target.name to clean)
+        return "Handed to ${target.name}."
+    }
+
+    override suspend fun readInbox(agent: String, waitMs: Long): String = "Inbox is empty."
+}
+
+object BotPrompt {
+    /** System prompt for one bot in a single chat. Built on Rook's tools prompt plus the bot's own job and skills. */
+    fun single(bot: Bot, memoryBlock: String, skills: List<Skill>): String {
+        val sb = StringBuilder(AgentPrompt.SYSTEM)
+        if (memoryBlock.isNotBlank()) sb.append("\n\n").append(memoryBlock.trim())
+        if (bot.id != BotRules.ROOK_ID) {
+            sb.append("\n\nYou are \"").append(bot.name).append("\", a bot inside Rook on Corbin's phone.")
+            if (bot.job.isNotBlank()) sb.append(" Your one-line job: ").append(bot.job.trim())
+            sb.append("\nRules for this bot:")
+            sb.append("\n- You only see your own memory shelf and this bot's own chat. You never see another bot's memory.")
+            sb.append("\n- You have the same tools as Rook. Act as ").append(bot.name).append(" in your replies.")
+        }
+        val sk = SkillRules.promptBlock(skills)
+        if (sk.isNotBlank()) sb.append("\n\n").append(sk)
+        return sb.toString()
+    }
+
+    /** System prompt for a bot in a group chat. Only the message handed to it arrives in its history. */
+    fun group(bot: Bot, memoryBlock: String, skills: List<Skill>, others: List<Bot>, handoffsLeft: Int): String {
+        val sb = StringBuilder(AgentPrompt.SYSTEM)
+        if (memoryBlock.isNotBlank()) sb.append("\n\n").append(memoryBlock.trim())
+        sb.append("\n\nGroup chat rules (these come first):")
+        sb.append("\n- You are \"").append(bot.name).append("\" in a group chat with Corbin and these bots: ")
+            .append(others.joinToString(", ") { it.name }).append(".")
+        if (bot.job.isNotBlank()) sb.append(" Your one-line job: ").append(bot.job.trim()).append(".")
+        sb.append("\n- You only see your own memory shelf. You do not see another bot's memory unless a message from that bot is handed to you.")
+        sb.append("\n- To hand work to another bot, call send_message with that bot's exact name: {\"tool\": \"send_message\", \"args\": {\"agent\": \"Name\", \"text\": \"...\"}}.")
+        sb.append("\n- At most ").append(GroupRules.MAX_HANDOFFS).append(" hand-offs are allowed per message from Corbin. ")
+            .append(if (handoffsLeft > 0) "$handoffsLeft left now." else "None are left; answer Corbin yourself.")
+        sb.append("\n- Do not spawn helper agents in a group chat.")
+        sb.append("\n- Answer as ").append(bot.name).append(" in plain text. Keep it short.")
+        val sk = SkillRules.promptBlock(skills)
+        if (sk.isNotBlank()) sb.append("\n\n").append(sk)
+        return sb.toString()
+    }
+}
+
+// =====================================================================================
+// Search (offline over stored data)
+// =====================================================================================
+
+data class SearchHit(val kind: SearchKind, val title: String, val snippet: String, val botName: String, val at: Long, val ref: String)
+data class SearchGroup(val kind: SearchKind, val hits: List<SearchHit>)
+
+enum class SearchKind(val label: String) {
+    BOT("Bots"), CHAT("Chats"), FILE("Files"), SKILL("Skills"), ROUTINE("Routines"), RUN("Run history")
+}
+
+data class SearchData(
+    val bots: List<Bot> = emptyList(),
+    val chats: List<SearchRow> = emptyList(),
+    val files: List<FileRow> = emptyList(),
+    val skills: List<Skill> = emptyList(),
+    val routines: List<RoutineRow> = emptyList(),
+    val runs: List<RunRow> = emptyList()
+)
+
+object SearchEngine {
+    private const val LIMIT_PER_KIND = 25
+
+    fun tokens(query: String): List<String> =
+        query.lowercase(Locale.US).split(Regex("[^a-z0-9]+")).filter { it.isNotEmpty() }
+
+    fun matches(text: String, tokens: List<String>): Boolean {
+        if (tokens.isEmpty()) return false
+        val lower = text.lowercase(Locale.US)
+        return tokens.all { lower.contains(it) }
+    }
+
+    fun snippet(text: String, max: Int = 110): String {
+        val one = text.replace(Regex("\\s+"), " ").trim()
+        return if (one.length <= max) one else one.take(max - 1).trimEnd() + "…"
+    }
+
+    fun search(query: String, data: SearchData): List<SearchGroup> {
+        val t = tokens(query)
+        if (t.isEmpty()) return emptyList()
+        val botName = data.bots.associate { it.id to it.name }
+        val groups = mutableListOf<SearchGroup>()
+
+        val botHits = data.bots.filter { matches(it.name + " " + it.job + " " + it.color, t) }
+            .sortedWith(compareBy<Bot> { if (it.id == BotRules.ROOK_ID) 0 else 1 }.thenBy { it.name })
+            .take(LIMIT_PER_KIND)
+            .map { SearchHit(SearchKind.BOT, it.name, snippet(it.job.ifBlank { "Bot" }), it.name, it.createdAt, it.id.toString()) }
+        if (botHits.isNotEmpty()) groups.add(SearchGroup(SearchKind.BOT, botHits))
+
+        val chatHits = data.chats.filter { matches(it.text, t) }
+            .sortedByDescending { it.at }
+            .take(LIMIT_PER_KIND)
+            .map { SearchHit(SearchKind.CHAT, snippet(it.text, 60), snippet(it.text), it.botName, it.at, it.botId.toString()) }
+        if (chatHits.isNotEmpty()) groups.add(SearchGroup(SearchKind.CHAT, chatHits))
+
+        val fileHits = data.files.filter { matches(it.name + " " + it.text, t) }
+            .sortedByDescending { it.at }
+            .take(LIMIT_PER_KIND)
+            .map { SearchHit(SearchKind.FILE, it.name, LibraryRules.preview(it.kind, it.name, it.text), it.botName, it.at, it.name) }
+        if (fileHits.isNotEmpty()) groups.add(SearchGroup(SearchKind.FILE, fileHits))
+
+        val skillHits = data.skills.filter { matches(it.name + " " + it.whenToUse + " " + it.steps, t) }
+            .sortedByDescending { it.updatedAt }
+            .take(LIMIT_PER_KIND)
+            .map { SearchHit(SearchKind.SKILL, it.name, snippet(it.whenToUse.ifBlank { it.steps }), botName[it.botId] ?: "Rook", it.updatedAt, it.botId.toString()) }
+        if (skillHits.isNotEmpty()) groups.add(SearchGroup(SearchKind.SKILL, skillHits))
+
+        val routineHits = data.routines.filter { matches(it.title + " " + it.detail, t) }
+            .sortedByDescending { it.at }
+            .take(LIMIT_PER_KIND)
+            .map { SearchHit(SearchKind.ROUTINE, it.title, "${it.kind}: ${snippet(it.detail)}", "Rook", it.at, it.id.toString()) }
+        if (routineHits.isNotEmpty()) groups.add(SearchGroup(SearchKind.ROUTINE, routineHits))
+
+        val runHits = data.runs.filter { matches(it.title + " " + it.status + " " + it.result, t) }
+            .sortedByDescending { it.at }
+            .take(LIMIT_PER_KIND)
+            .map { SearchHit(SearchKind.RUN, "${it.title} (${it.status})", snippet(it.result.ifBlank { "No result text." }), "Rook", it.at, it.taskId.toString()) }
+        if (runHits.isNotEmpty()) groups.add(SearchGroup(SearchKind.RUN, runHits))
+
+        return groups
+    }
+
+    fun emptyMessage(query: String): String =
+        if (query.isBlank()) "Type words to search chats, bots, files, skills, routines and run history. It works offline."
+        else "No stored results for \"${query.trim()}\"."
+}
+
+// =====================================================================================
+// Library
+// =====================================================================================
+
+data class LibraryItem(
+    val key: String,
+    val title: String,
+    val kind: String,
+    val botId: Long,
+    val botName: String,
+    val at: Long,
+    val file: File?,
+    val url: String?,
+    val preview: String
+)
+
+object LibraryRules {
+    const val ALL = "all"
+    const val IMAGE = "image"
+    const val DOC = "doc"
+    const val SHEET = "sheet"
+    const val SLIDE = "slide"
+    const val LINK = "link"
+    const val OTHER = "other"
+
+    val chips = listOf(ALL to "All", IMAGE to "Images", DOC to "Docs", SHEET to "Sheets", SLIDE to "Slides", LINK to "Links", OTHER to "Other")
+
+    fun kindOf(name: String): String = when (name.substringAfterLast('.', "").lowercase(Locale.US)) {
+        "png", "jpg", "jpeg", "webp", "gif", "bmp" -> IMAGE
+        "pdf", "docx", "md", "txt", "rtf" -> DOC
+        "xlsx", "csv", "tsv" -> SHEET
+        "pptx" -> SLIDE
+        else -> OTHER
+    }
+
+    fun label(kind: String): String = when (kind) {
+        IMAGE -> "Image"
+        DOC -> "Doc"
+        SHEET -> "Sheet"
+        SLIDE -> "Slide"
+        LINK -> "Link"
+        else -> "File"
+    }
+
+    fun extractLinks(text: String): List<String> =
+        Regex("https?://[^\\s<>\"')]+").findAll(text).map { it.value.trimEnd('.', ',', ';', ':') }.toList()
+
+    fun preview(kind: String, name: String, text: String): String {
+        when (kind) {
+            IMAGE -> {
+                val dims = Regex("^(\\d+)\\s*x\\s*(\\d+)$").find(text.trim())
+                return if (dims != null) "Image ${dims.groupValues[1]} x ${dims.groupValues[2]}" else "Picture: $name"
+            }
+            LINK -> return text.trim().take(120)
+            else -> {
+                val one = text.replace(Regex("\\s+"), " ").trim()
+                return if (one.isEmpty()) label(kind).uppercase(Locale.US) + " file" else one.take(120)
+            }
+        }
+    }
+
+    /** Newest first; optional kind chip and bot filter. */
+    fun filter(items: List<LibraryItem>, kind: String, botId: Long): List<LibraryItem> =
+        items.filter { (kind == ALL || it.kind == kind) && (botId <= 0L || it.botId == botId) }
+            .sortedWith(compareByDescending<LibraryItem> { it.at }.thenBy { it.title })
+
+    fun fromFile(file: File, botId: Long, botName: String, at: Long, text: String): LibraryItem {
+        val kind = kindOf(file.name)
+        return LibraryItem("file:" + file.name, file.name, kind, botId, botName, at, file, null, preview(kind, file.name, text))
+    }
+
+    fun fromLink(url: String, text: String, botId: Long, botName: String, at: Long): LibraryItem =
+        LibraryItem("link:$url@$at", url, LINK, botId, botName, at, null, url, preview(LINK, url, text))
+}
+
+/** Remembers which bot is selected in Normal mode, so Bots and Main agree without a DB write. */
+object BotPrefs {
+    private const val FILE = "rook_bots"
+    private const val KEY = "active_bot_id"
+    fun active(context: Context, fallback: Long = BotRules.ROOK_ID): Long =
+        context.getSharedPreferences(FILE, Context.MODE_PRIVATE).getLong(KEY, fallback)
+    fun setActive(context: Context, id: Long) {
+        context.getSharedPreferences(FILE, Context.MODE_PRIVATE).edit().putLong(KEY, id).apply()
+    }
+}
+
+/** Small modal form used by "Save as skill" on an agent card. */
+object SkillDialog {
+    fun show(activity: MainActivity, palette: Palette, replyText: String, botName: String, onSave: (String, String, String) -> String) {
+        val d = activity.resources.displayMetrics.density
+        fun dp(v: Int) = (v * d).toInt()
+        val pre = SkillRules.prefill(replyText)
+        val box = LinearLayout(activity).apply {
+            orientation = LinearLayout.VERTICAL
+            setPadding(dp(18), dp(14), dp(18), dp(8))
+        }
+        fun label(t: String) = TextView(activity).apply {
+            text = t; textSize = 13f; setTextColor(palette.textSecondary)
+            setPadding(0, dp(8), 0, dp(2))
+        }
+        fun edit(hint: String, value: String, multiline: Boolean) = EditText(activity).apply {
+            this.hint = hint
+            setText(value)
+            textSize = 14f
+            setTextColor(palette.inputText)
+            setHintTextColor(palette.inputHint)
+            background = Ui.gradient(d, palette.inputFill, palette.inputFill, palette.inputStroke, 1f, 10f)
+            setPadding(dp(10), dp(8), dp(10), dp(8))
+            if (multiline) {
+                inputType = InputType.TYPE_CLASS_TEXT or InputType.TYPE_TEXT_FLAG_MULTI_LINE
+                minLines = 3; gravity = Gravity.TOP
+            } else isSingleLine = true
+        }
+        val nameIn = edit("Skill name", pre.first, false)
+        val whenIn = edit("When to use it", pre.second, false)
+        val stepsIn = edit("Steps in plain words", pre.third, true)
+        box.addView(TextView(activity).apply {
+            text = "Save as skill for $botName"
+            textSize = 17f
+            setTextColor(palette.textPrimary)
+            setTypeface(typeface, android.graphics.Typeface.BOLD)
+        })
+        box.addView(label("Name"))
+        box.addView(nameIn)
+        box.addView(label("When to use"))
+        box.addView(whenIn)
+        box.addView(label("Steps"))
+        box.addView(stepsIn, LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, dp(140)))
+        val scroll = ScrollView(activity).apply { addView(box) }
+        val dialog = AlertDialog.Builder(activity)
+            .setView(scroll)
+            .setPositiveButton("Save", null)
+            .setNegativeButton("Cancel", null)
+            .create()
+        dialog.setOnShowListener {
+            dialog.window?.setBackgroundDrawable(Ui.cardBackground(d, palette.cardTop, palette.cardBottom, palette.cardStroke, 18f))
+            dialog.getButton(AlertDialog.BUTTON_POSITIVE).apply {
+                setTextColor(palette.accentTop); isAllCaps = false
+                setOnClickListener {
+                    val msg = onSave(nameIn.text.toString(), whenIn.text.toString(), stepsIn.text.toString())
+                    if (msg.startsWith("Error")) {
+                        stepsIn.error = msg.removePrefix("Error: ")
+                    } else dialog.dismiss()
+                }
+            }
+            dialog.getButton(AlertDialog.BUTTON_NEGATIVE).apply {
+                setTextColor(palette.textSecondary); isAllCaps = false
+            }
+        }
+        dialog.show()
+    }
+}

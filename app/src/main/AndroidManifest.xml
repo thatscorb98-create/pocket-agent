@@ -110,6 +110,37 @@
             android:windowSoftInputMode="adjustResize" />
 
         <activity
+            android:name=".BotsActivity"
+            android:exported="false"
+            android:label="Bots"
+            android:launchMode="singleTop"
+            android:windowSoftInputMode="adjustResize" />
+
+        <activity
+            android:name=".SkillsActivity"
+            android:exported="false"
+            android:label="Skills"
+            android:windowSoftInputMode="adjustResize" />
+
+        <activity
+            android:name=".SearchActivity"
+            android:exported="false"
+            android:label="Search"
+            android:windowSoftInputMode="adjustResize" />
+
+        <activity
+            android:name=".LibraryActivity"
+            android:exported="false"
+            android:label="Library"
+            android:windowSoftInputMode="adjustResize" />
+
+        <activity
+            android:name=".GroupChatActivity"
+            android:exported="false"
+            android:label="Group chat"
+            android:windowSoftInputMode="adjustResize" />
+
+        <activity
             android:name=".MailActivity"
             android:exported="false"
             android:label="Mail"

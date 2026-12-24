@@ -257,7 +257,9 @@ class ToolRunner(
     private val calendarOps: CalendarOps = RealCalendarOps,
     private val contactOps: ContactOps = RealContactOps,
     private val automationOps: AutomationToolOps = RealAutomationOps,
-    private val visionOps: VisionOps = RealVisionOps
+    private val visionOps: VisionOps = RealVisionOps,
+    private val skillOps: SkillOps = RealSkillOps,
+    private val onSkillUsed: ((String) -> Unit)? = null
 ) {
     suspend fun run(call: ToolCall): ToolResult {
         val a = call.args
@@ -338,6 +340,45 @@ class ToolRunner(
                         val wait = if (a.has("wait_ms")) a.optLong("wait_ms", 0L).coerceIn(0L, 15_000L) else 0L
                         val r = team.readInbox(agentName, wait)
                         ToolResult(r, !r.startsWith("Error"))
+                    }
+                }
+                "use_skill" -> {
+                    val name = a.optString("name", a.optString("skill", "")).trim()
+                    if (name.isEmpty()) {
+                        ToolResult("Error: use_skill needs a skill name.", false)
+                    } else if (memory.isIncognito()) {
+                        ToolResult("Skills are off in Abliterated mode. Nothing is read or written.", false)
+                    } else {
+                        val list = skillOps.list(memory.botId)
+                        val skill = SkillRules.match(list, name)
+                        if (skill == null) {
+                            val names = if (list.isEmpty()) "none saved" else list.joinToString(", ") { it.name }
+                            ToolResult("Error: no skill named '$name'. Skills for this bot: $names.", false)
+                        } else {
+                            onSkillUsed?.invoke(skill.name)
+                            ToolResult(SkillRules.formatForTurn(skill), true)
+                        }
+                    }
+                }
+                "save_skill" -> {
+                    val name = a.optString("name", "").trim()
+                    val whenToUse = a.optString("when", a.optString("when_to_use", "")).trim()
+                    val steps = a.optString("steps", "").trim()
+                    if (memory.isIncognito()) {
+                        ToolResult("Not saved: Abliterated mode writes nothing to any bot's skills.", false)
+                    } else {
+                        val r = skillOps.save(memory.botId, name, whenToUse, steps)
+                        ToolResult(r, !r.startsWith("Error"))
+                    }
+                }
+                "list_skills" -> {
+                    if (memory.isIncognito()) {
+                        ToolResult("Skills are off in Abliterated mode. Nothing is read or written.", false)
+                    } else {
+                        val list = skillOps.list(memory.botId)
+                        val r = if (list.isEmpty()) "No skills saved for this bot."
+                        else list.joinToString("\n") { "- ${it.name}: ${it.whenToUse}" }
+                        ToolResult(r, true)
                     }
                 }
                 "remember" -> {
@@ -700,7 +741,7 @@ class ToolRunner(
                     }
                 }
                 else -> ToolResult(
-                    "Error: unknown tool '${call.name}'. Available tools: open_url, read_page, click, type_into, upload_file, scroll, wait_for, go_back, describe_screen, spawn_agent, send_message, read_inbox, remember, recall, make_file, make_image, write_file, list_files, share_file, attach_files, notify, ask, schedule_job, read_screen, tap_text, tap_xy, swipe, back, home, recents, open_app, read_sheet, summarize_sheet, read_image, extract_text, gmail_search, gmail_read, gmail_send, gmail_draft, calendar_list, calendar_create, calendar_update, calendar_delete, gcal_list, gcal_create, gcal_update, gcal_delete, search_contacts, send_sms, open_sms_draft, share_message, create_task, list_tasks, pause_task, resume_task, run_task_now, delete_task, task_history.",
+                    "Error: unknown tool '${call.name}'. Available tools: open_url, read_page, click, type_into, upload_file, scroll, wait_for, go_back, describe_screen, spawn_agent, send_message, read_inbox, remember, recall, make_file, make_image, write_file, list_files, share_file, attach_files, notify, ask, schedule_job, read_screen, tap_text, tap_xy, swipe, back, home, recents, open_app, read_sheet, summarize_sheet, read_image, extract_text, gmail_search, gmail_read, gmail_send, gmail_draft, calendar_list, calendar_create, calendar_update, calendar_delete, gcal_list, gcal_create, gcal_update, gcal_delete, search_contacts, send_sms, open_sms_draft, share_message, create_task, list_tasks, pause_task, resume_task, run_task_now, delete_task, task_history, use_skill, save_skill, list_skills.",
                     false
                 )
             }
@@ -776,7 +817,7 @@ class ToolRunner(
             "gmail_send", "gmail_draft", "send_sms", "open_sms_draft", "share_message",
             "calendar_create", "calendar_update", "calendar_delete",
             "gcal_create", "gcal_update", "gcal_delete",
-            "create_task", "pause_task", "resume_task", "run_task_now", "delete_task"
+            "create_task", "pause_task", "resume_task", "run_task_now", "delete_task", "save_skill"
         )
     }
 }

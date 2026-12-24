@@ -28,6 +28,14 @@ interface MemoryBackend {
     fun recentMessages(limit: Int): List<ChatMessage> // oldest first
     fun addNote(text: String, at: Long)
     fun notes(): List<Note> // newest first
+
+    // Per-bot shelf. Defaults keep the old single-shelf behaviour for in-memory tests.
+    fun addFactFor(botId: Long, text: String, source: String, at: Long): Long = addFact(text, source, at)
+    fun factsFor(botId: Long): List<Fact> = facts()
+    fun addTaskFor(botId: Long, text: String, at: Long): Long = addTask(text, at)
+    fun openTasksFor(botId: Long): List<TaskItem> = openTasks()
+    fun addMessageFor(botId: Long, role: String, content: String, at: Long) = addMessage(role, content, at)
+    fun recentMessagesFor(botId: Long, limit: Int): List<ChatMessage> = recentMessages(limit)
 }
 
 class InMemoryBackend : MemoryBackend {
@@ -99,6 +107,7 @@ class InMemoryBackend : MemoryBackend {
 class MemoryService(
     private val backend: MemoryBackend,
     private val incognito: () -> Boolean = { false },
+    val botId: Long = BotRules.ROOK_ID,
     private val clock: () -> Long = { System.currentTimeMillis() }
 ) {
     fun isIncognito(): Boolean = incognito()
@@ -107,16 +116,16 @@ class MemoryService(
         if (incognito()) return "Not saved: incognito mode writes nothing to memory."
         val clean = text.trim().replace(Regex("\\s+"), " ").take(MAX_FACT_CHARS)
         if (clean.isEmpty()) return "Nothing to remember: the text was empty."
-        val existing = backend.facts().firstOrNull { it.text.equals(clean, ignoreCase = true) }
+        val existing = backend.factsFor(botId).firstOrNull { it.text.equals(clean, ignoreCase = true) }
         if (existing != null) return "Already remembered: $clean"
-        backend.addFact(clean, source, clock())
+        backend.addFactFor(botId, clean, source, clock())
         return "Remembered: $clean"
     }
 
     fun recall(query: String): List<String> {
         if (incognito()) return emptyList()
         val q = tokens(query).distinct()
-        val ranked = rankFacts(backend.facts(), query)
+        val ranked = rankFacts(backend.factsFor(botId), query)
         val hits = if (q.isEmpty()) ranked else ranked.filter { f -> tokens(f.text).any { it in q } }
         return hits.take(RECALL_LIMIT).map { it.text }
     }
@@ -128,7 +137,7 @@ class MemoryService(
         return hits.joinToString("\n") { "- $it" }
     }
 
-    fun facts(): List<Fact> = if (incognito()) emptyList() else backend.facts()
+    fun facts(): List<Fact> = if (incognito()) emptyList() else backend.factsFor(botId)
 
     fun deleteFact(id: Long): Boolean {
         if (incognito()) return false
@@ -141,7 +150,7 @@ class MemoryService(
         if (incognito()) return null
         val clean = text.trim()
         if (clean.isEmpty()) return null
-        return backend.addTask(clean.take(MAX_TASK_CHARS), clock())
+        return backend.addTaskFor(botId, clean.take(MAX_TASK_CHARS), clock())
     }
 
     fun touchTask(id: Long?, status: String, step: String) {
@@ -154,23 +163,23 @@ class MemoryService(
         backend.updateTask(id, status, summary.take(300), clock())
     }
 
-    fun openTasks(): List<TaskItem> = if (incognito()) emptyList() else backend.openTasks()
+    fun openTasks(): List<TaskItem> = if (incognito()) emptyList() else backend.openTasksFor(botId)
 
     fun saveMessage(role: String, content: String) {
         if (incognito()) return
-        backend.addMessage(role, content.take(MAX_MESSAGE_CHARS), clock())
+        backend.addMessageFor(botId, role, content.take(MAX_MESSAGE_CHARS), clock())
     }
 
     fun recentMessages(limit: Int = 40): List<ChatMessage> =
-        if (incognito()) emptyList() else backend.recentMessages(limit)
+        if (incognito()) emptyList() else backend.recentMessagesFor(botId, limit)
 
     /** One short line per session so a new session can catch up fast. */
     fun logSession() {
         if (incognito()) return
-        val msgs = backend.recentMessages(1000)
+        val msgs = backend.recentMessagesFor(botId, 1000)
         if (msgs.isEmpty()) return
         val lastUser = msgs.lastOrNull { it.role == "user" }?.content?.replace(Regex("\\s+"), " ")?.take(80) ?: ""
-        val open = backend.openTasks().size
+        val open = backend.openTasksFor(botId).size
         val line = "Session: ${msgs.size} messages, $open open task(s), last ask: $lastUser"
         backend.addNote(line, clock())
     }
@@ -178,8 +187,8 @@ class MemoryService(
     /** System prompt addition for the start of every turn. Empty in incognito mode. */
     fun promptBlock(query: String): String {
         if (incognito()) return ""
-        val facts = rankFacts(backend.facts(), query).take(PROMPT_FACTS)
-        val tasks = backend.openTasks().take(PROMPT_TASKS)
+        val facts = rankFacts(backend.factsFor(botId), query).take(PROMPT_FACTS)
+        val tasks = backend.openTasksFor(botId).take(PROMPT_TASKS)
         if (facts.isEmpty() && tasks.isEmpty()) return ""
         val sb = StringBuilder()
         if (facts.isNotEmpty()) {

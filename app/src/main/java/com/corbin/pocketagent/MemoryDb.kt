@@ -10,17 +10,35 @@ import android.database.sqlite.SQLiteOpenHelper
 class MemoryDb(context: Context) : SQLiteOpenHelper(context.applicationContext, NAME, null, VERSION), MemoryBackend, JobStore, AutomationStore {
 
     override fun onCreate(db: SQLiteDatabase) {
-        db.execSQL("CREATE TABLE facts (id INTEGER PRIMARY KEY AUTOINCREMENT, text TEXT NOT NULL, learned_at INTEGER NOT NULL, source TEXT NOT NULL)")
-        db.execSQL("CREATE TABLE tasks (id INTEGER PRIMARY KEY AUTOINCREMENT, text TEXT NOT NULL, status TEXT NOT NULL, done TEXT NOT NULL DEFAULT '', updated_at INTEGER NOT NULL)")
+        db.execSQL("CREATE TABLE facts (id INTEGER PRIMARY KEY AUTOINCREMENT, text TEXT NOT NULL, learned_at INTEGER NOT NULL, source TEXT NOT NULL, bot_id INTEGER NOT NULL DEFAULT 1)")
+        db.execSQL("CREATE TABLE tasks (id INTEGER PRIMARY KEY AUTOINCREMENT, text TEXT NOT NULL, status TEXT NOT NULL, done TEXT NOT NULL DEFAULT '', updated_at INTEGER NOT NULL, bot_id INTEGER NOT NULL DEFAULT 1)")
         db.execSQL("CREATE TABLE messages (id INTEGER PRIMARY KEY AUTOINCREMENT, role TEXT NOT NULL, content TEXT NOT NULL, created_at INTEGER NOT NULL)")
         db.execSQL("CREATE TABLE notes (id INTEGER PRIMARY KEY AUTOINCREMENT, text TEXT NOT NULL, created_at INTEGER NOT NULL)")
         createJobs(db)
         createAutomations(db)
+        createBotTables(db)
     }
 
     override fun onUpgrade(db: SQLiteDatabase, oldVersion: Int, newVersion: Int) {
         if (oldVersion < 2) createJobs(db)
         if (oldVersion < 3) createAutomations(db)
+        if (oldVersion < 4) {
+            db.execSQL("ALTER TABLE facts ADD COLUMN bot_id INTEGER NOT NULL DEFAULT 1")
+            db.execSQL("ALTER TABLE tasks ADD COLUMN bot_id INTEGER NOT NULL DEFAULT 1")
+            createBotTables(db)
+            // Old chat moves to Rook's (bot 1) history.
+            db.execSQL("INSERT INTO bot_messages (bot_id, role, content, created_at) SELECT 1, role, content, created_at FROM messages")
+        }
+    }
+
+    private fun createBotTables(db: SQLiteDatabase) {
+        db.execSQL("CREATE TABLE IF NOT EXISTS bots (id INTEGER PRIMARY KEY AUTOINCREMENT, name TEXT NOT NULL, job TEXT NOT NULL DEFAULT '', color TEXT NOT NULL DEFAULT 'blue', archived INTEGER NOT NULL DEFAULT 0, created_at INTEGER NOT NULL)")
+        db.execSQL("CREATE TABLE IF NOT EXISTS skills (id INTEGER PRIMARY KEY AUTOINCREMENT, bot_id INTEGER NOT NULL DEFAULT 1, name TEXT NOT NULL, when_to_use TEXT NOT NULL DEFAULT '', steps TEXT NOT NULL, created_at INTEGER NOT NULL, updated_at INTEGER NOT NULL)")
+        db.execSQL("CREATE TABLE IF NOT EXISTS bot_messages (id INTEGER PRIMARY KEY AUTOINCREMENT, bot_id INTEGER NOT NULL DEFAULT 1, role TEXT NOT NULL, content TEXT NOT NULL, created_at INTEGER NOT NULL)")
+        db.execSQL("CREATE TABLE IF NOT EXISTS group_threads (id INTEGER PRIMARY KEY AUTOINCREMENT, name TEXT NOT NULL, bot_ids TEXT NOT NULL, created_at INTEGER NOT NULL)")
+        db.execSQL("CREATE TABLE IF NOT EXISTS group_messages (id INTEGER PRIMARY KEY AUTOINCREMENT, thread_id INTEGER NOT NULL, bot_id INTEGER NOT NULL DEFAULT 0, sender_name TEXT NOT NULL, color TEXT NOT NULL DEFAULT 'blue', text TEXT NOT NULL, is_user INTEGER NOT NULL DEFAULT 0, created_at INTEGER NOT NULL)")
+        db.execSQL("CREATE TABLE IF NOT EXISTS file_meta (name TEXT PRIMARY KEY, bot_id INTEGER NOT NULL DEFAULT 1, created_at INTEGER NOT NULL)")
+        db.execSQL("INSERT OR IGNORE INTO bots (id, name, job, color, archived, created_at) VALUES (1, 'Rook', 'Primary bot. Runs chat, memory, files and tools.', 'blue', 0, ?)", arrayOf<Any>(System.currentTimeMillis()))
     }
 
     private fun createAutomations(db: SQLiteDatabase) {
@@ -219,16 +237,20 @@ class MemoryDb(context: Context) : SQLiteOpenHelper(context.applicationContext, 
         writableDatabase.update("job_results", v, "id = ?", arrayOf(id.toString()))
     }
 
-    override fun addFact(text: String, source: String, at: Long): Long {
+    override fun addFact(text: String, source: String, at: Long): Long = addFactFor(BotRules.ROOK_ID, text, source, at)
+
+    override fun addFactFor(botId: Long, text: String, source: String, at: Long): Long {
         val v = ContentValues().apply {
-            put("text", text); put("learned_at", at); put("source", source)
+            put("text", text); put("learned_at", at); put("source", source); put("bot_id", botId)
         }
         return writableDatabase.insert("facts", null, v)
     }
 
-    override fun facts(): List<Fact> {
+    override fun facts(): List<Fact> = factsFor(BotRules.ROOK_ID)
+
+    override fun factsFor(botId: Long): List<Fact> {
         val out = mutableListOf<Fact>()
-        readableDatabase.query("facts", arrayOf("id", "text", "learned_at", "source"), null, null, null, null, "learned_at DESC, id DESC").use { c ->
+        readableDatabase.query("facts", arrayOf("id", "text", "learned_at", "source"), "bot_id = ?", arrayOf(botId.toString()), null, null, "learned_at DESC, id DESC").use { c ->
             while (c.moveToNext()) out.add(Fact(c.getLong(0), c.getString(1), c.getLong(2), c.getString(3)))
         }
         return out
@@ -238,18 +260,22 @@ class MemoryDb(context: Context) : SQLiteOpenHelper(context.applicationContext, 
         writableDatabase.delete("facts", "id = ?", arrayOf(id.toString()))
     }
 
-    override fun addTask(text: String, at: Long): Long {
+    override fun addTask(text: String, at: Long): Long = addTaskFor(BotRules.ROOK_ID, text, at)
+
+    override fun addTaskFor(botId: Long, text: String, at: Long): Long {
         val v = ContentValues().apply {
-            put("text", text); put("status", TaskStatus.OPEN); put("done", ""); put("updated_at", at)
+            put("text", text); put("status", TaskStatus.OPEN); put("done", ""); put("updated_at", at); put("bot_id", botId)
         }
         return writableDatabase.insert("tasks", null, v)
     }
 
-    override fun openTasks(): List<TaskItem> {
+    override fun openTasks(): List<TaskItem> = openTasksFor(BotRules.ROOK_ID)
+
+    override fun openTasksFor(botId: Long): List<TaskItem> {
         val out = mutableListOf<TaskItem>()
         readableDatabase.query(
             "tasks", arrayOf("id", "text", "status", "done", "updated_at"),
-            "status IN (?, ?)", arrayOf(TaskStatus.OPEN, TaskStatus.WORKING), null, null, "updated_at DESC, id DESC"
+            "bot_id = ? AND status IN (?, ?)", arrayOf(botId.toString(), TaskStatus.OPEN, TaskStatus.WORKING), null, null, "updated_at DESC, id DESC"
         ).use { c ->
             while (c.moveToNext()) out.add(TaskItem(c.getLong(0), c.getString(1), c.getString(2), c.getString(3), c.getLong(4)))
         }
@@ -263,17 +289,21 @@ class MemoryDb(context: Context) : SQLiteOpenHelper(context.applicationContext, 
         writableDatabase.update("tasks", v, "id = ?", arrayOf(id.toString()))
     }
 
-    override fun addMessage(role: String, content: String, at: Long) {
+    override fun addMessage(role: String, content: String, at: Long) = addMessageFor(BotRules.ROOK_ID, role, content, at)
+
+    override fun addMessageFor(botId: Long, role: String, content: String, at: Long) {
         val v = ContentValues().apply {
-            put("role", role); put("content", content); put("created_at", at)
+            put("bot_id", botId); put("role", role); put("content", content); put("created_at", at)
         }
-        writableDatabase.insert("messages", null, v)
+        writableDatabase.insert("bot_messages", null, v)
     }
 
-    override fun recentMessages(limit: Int): List<ChatMessage> {
+    override fun recentMessages(limit: Int): List<ChatMessage> = recentMessagesFor(BotRules.ROOK_ID, limit)
+
+    override fun recentMessagesFor(botId: Long, limit: Int): List<ChatMessage> {
         val out = mutableListOf<ChatMessage>()
         readableDatabase.query(
-            "messages", arrayOf("role", "content"), null, null, null, null, "id DESC", limit.toString()
+            "bot_messages", arrayOf("role", "content"), "bot_id = ?", arrayOf(botId.toString()), null, null, "id DESC", limit.toString()
         ).use { c: Cursor ->
             while (c.moveToNext()) out.add(ChatMessage(c.getString(0), c.getString(1)))
         }
@@ -296,8 +326,195 @@ class MemoryDb(context: Context) : SQLiteOpenHelper(context.applicationContext, 
         return out
     }
 
+    // ---------- Bots, skills, groups, library metadata (v1.3.0) ----------
+
+    private fun readBot(c: Cursor) = Bot(c.getLong(0), c.getString(1), c.getString(2), c.getString(3), c.getInt(4) != 0, c.getLong(5))
+
+    fun bots(): List<Bot> {
+        val out = mutableListOf<Bot>()
+        readableDatabase.query("bots", arrayOf("id", "name", "job", "color", "archived", "created_at"), null, null, null, null, "id ASC").use { c ->
+            while (c.moveToNext()) out.add(readBot(c))
+        }
+        if (out.isEmpty()) {
+            createBotTables(writableDatabase)
+            return bots()
+        }
+        return out
+    }
+
+    fun bot(id: Long): Bot? {
+        readableDatabase.query("bots", arrayOf("id", "name", "job", "color", "archived", "created_at"), "id = ?", arrayOf(id.toString()), null, null, null).use { c ->
+            return if (c.moveToFirst()) readBot(c) else null
+        }
+    }
+
+    fun addBot(name: String, job: String, color: String, at: Long): Long {
+        val v = ContentValues().apply {
+            put("name", name); put("job", job); put("color", color); put("archived", 0); put("created_at", at)
+        }
+        return writableDatabase.insert("bots", null, v)
+    }
+
+    fun updateBot(id: Long, name: String, job: String, color: String) {
+        val v = ContentValues().apply { put("name", name); put("job", job); put("color", color) }
+        writableDatabase.update("bots", v, "id = ?", arrayOf(id.toString()))
+    }
+
+    fun setBotArchived(id: Long, archived: Boolean) {
+        if (id == BotRules.ROOK_ID) return
+        val v = ContentValues().apply { put("archived", if (archived) 1 else 0) }
+        writableDatabase.update("bots", v, "id = ?", arrayOf(id.toString()))
+    }
+
+    private fun readSkill(c: Cursor) = Skill(c.getLong(0), c.getLong(1), c.getString(2), c.getString(3), c.getString(4), c.getLong(5), c.getLong(6))
+
+    fun skills(botId: Long): List<Skill> {
+        val out = mutableListOf<Skill>()
+        readableDatabase.query("skills", arrayOf("id", "bot_id", "name", "when_to_use", "steps", "created_at", "updated_at"), "bot_id = ?", arrayOf(botId.toString()), null, null, "updated_at DESC, id DESC").use { c ->
+            while (c.moveToNext()) out.add(readSkill(c))
+        }
+        return out
+    }
+
+    fun allSkills(): List<Skill> {
+        val out = mutableListOf<Skill>()
+        readableDatabase.query("skills", arrayOf("id", "bot_id", "name", "when_to_use", "steps", "created_at", "updated_at"), null, null, null, null, "updated_at DESC, id DESC").use { c ->
+            while (c.moveToNext()) out.add(readSkill(c))
+        }
+        return out
+    }
+
+    fun addSkill(botId: Long, name: String, whenToUse: String, steps: String, at: Long): Long {
+        val v = ContentValues().apply {
+            put("bot_id", botId); put("name", name); put("when_to_use", whenToUse); put("steps", steps); put("created_at", at); put("updated_at", at)
+        }
+        return writableDatabase.insert("skills", null, v)
+    }
+
+    fun updateSkill(id: Long, name: String, whenToUse: String, steps: String, at: Long) {
+        val v = ContentValues().apply { put("name", name); put("when_to_use", whenToUse); put("steps", steps); put("updated_at", at) }
+        writableDatabase.update("skills", v, "id = ?", arrayOf(id.toString()))
+    }
+
+    fun deleteSkill(id: Long) {
+        writableDatabase.delete("skills", "id = ?", arrayOf(id.toString()))
+    }
+
+    /** Copies a skill to another bot. A name clash on the target gets " (copy)". Returns the new id or -1. */
+    fun copySkill(id: Long, toBotId: Long, at: Long): Long {
+        val skill = allSkills().firstOrNull { it.id == id } ?: return -1L
+        val existing = skills(toBotId)
+        var name = skill.name
+        var n = 1
+        while (existing.any { it.name.equals(name, ignoreCase = true) }) {
+            n++
+            name = skill.name.take(50) + " (copy" + (if (n > 2) " $n" else "") + ")"
+        }
+        return addSkill(toBotId, name, skill.whenToUse, skill.steps, at)
+    }
+
+    fun threadBotIds(raw: String): List<Long> = raw.split(',').mapNotNull { it.trim().toLongOrNull() }
+
+    fun threads(): List<GroupThread> {
+        val out = mutableListOf<GroupThread>()
+        readableDatabase.query("group_threads", arrayOf("id", "name", "bot_ids", "created_at"), null, null, null, null, "created_at DESC, id DESC").use { c ->
+            while (c.moveToNext()) out.add(GroupThread(c.getLong(0), c.getString(1), threadBotIds(c.getString(2)), c.getLong(3)))
+        }
+        return out
+    }
+
+    fun thread(id: Long): GroupThread? {
+        readableDatabase.query("group_threads", arrayOf("id", "name", "bot_ids", "created_at"), "id = ?", arrayOf(id.toString()), null, null, null).use { c ->
+            return if (c.moveToFirst()) GroupThread(c.getLong(0), c.getString(1), threadBotIds(c.getString(2)), c.getLong(3)) else null
+        }
+    }
+
+    fun addThread(name: String, botIds: List<Long>, at: Long): Long {
+        val v = ContentValues().apply { put("name", name); put("bot_ids", botIds.joinToString(",")); put("created_at", at) }
+        return writableDatabase.insert("group_threads", null, v)
+    }
+
+    fun deleteThread(id: Long) {
+        writableDatabase.delete("group_threads", "id = ?", arrayOf(id.toString()))
+        writableDatabase.delete("group_messages", "thread_id = ?", arrayOf(id.toString()))
+    }
+
+    fun addGroupMessage(threadId: Long, botId: Long, senderName: String, color: String, text: String, isUser: Boolean, at: Long): Long {
+        val v = ContentValues().apply {
+            put("thread_id", threadId); put("bot_id", botId); put("sender_name", senderName); put("color", color)
+            put("text", text); put("is_user", if (isUser) 1 else 0); put("created_at", at)
+        }
+        return writableDatabase.insert("group_messages", null, v)
+    }
+
+    fun groupMessages(threadId: Long): List<GroupMessage> {
+        val out = mutableListOf<GroupMessage>()
+        readableDatabase.query("group_messages", arrayOf("id", "thread_id", "bot_id", "sender_name", "color", "text", "is_user", "created_at"), "thread_id = ?", arrayOf(threadId.toString()), null, null, "id ASC").use { c ->
+            while (c.moveToNext()) out.add(GroupMessage(c.getLong(0), c.getLong(1), c.getLong(2), c.getString(3), c.getString(4), c.getString(5), c.getInt(6) != 0, c.getLong(7)))
+        }
+        return out
+    }
+
+    /** Records which bot made or owns a file, so the Library can filter by bot. */
+    fun recordFile(name: String, botId: Long, at: Long) {
+        val v = ContentValues().apply { put("name", name); put("bot_id", botId); put("created_at", at) }
+        writableDatabase.insertWithOnConflict("file_meta", null, v, SQLiteDatabase.CONFLICT_REPLACE)
+    }
+
+    fun botMessages(limit: Int = 1000): List<SearchRow> {
+        val out = mutableListOf<SearchRow>()
+        readableDatabase.rawQuery(
+            "SELECT m.id, m.bot_id, COALESCE(b.name, 'Rook'), m.content, m.created_at FROM bot_messages m LEFT JOIN bots b ON b.id = m.bot_id ORDER BY m.id DESC LIMIT ?",
+            arrayOf(limit.toString())
+        ).use { c ->
+            while (c.moveToNext()) out.add(SearchRow(c.getLong(0), c.getLong(1), c.getString(2), c.getString(3), c.getLong(4)))
+        }
+        return out
+    }
+
+    fun groupSearchRows(limit: Int = 1000): List<SearchRow> {
+        val out = mutableListOf<SearchRow>()
+        readableDatabase.rawQuery(
+            "SELECT g.id, g.bot_id, CASE WHEN g.is_user = 1 THEN 'You' ELSE g.sender_name END, g.text, g.created_at FROM group_messages g ORDER BY g.id DESC LIMIT ?",
+            arrayOf(limit.toString())
+        ).use { c ->
+            while (c.moveToNext()) out.add(SearchRow(c.getLong(0), c.getLong(1), c.getString(2), c.getString(3), c.getLong(4)))
+        }
+        return out
+    }
+
+    fun fileMeta(): Map<String, Pair<Long, Long>> {
+        val out = HashMap<String, Pair<Long, Long>>()
+        readableDatabase.query("file_meta", arrayOf("name", "bot_id", "created_at"), null, null, null, null, null).use { c ->
+            while (c.moveToNext()) out[c.getString(0)] = c.getLong(1) to c.getLong(2)
+        }
+        return out
+    }
+
+    fun allAutomationRuns(limit: Int = 100): List<Pair<AutomationRun, String>> {
+        val out = mutableListOf<Pair<AutomationRun, String>>()
+        readableDatabase.rawQuery(
+            "SELECT r.id, r.task_id, r.started_at, r.finished_at, r.status, r.snapshot, r.result, r.steps, COALESCE(t.title, 'Deleted task') FROM automation_runs r LEFT JOIN automation_tasks t ON t.id = r.task_id ORDER BY r.started_at DESC, r.id DESC LIMIT ?",
+            arrayOf(limit.toString())
+        ).use { c ->
+            while (c.moveToNext()) {
+                val run = AutomationRun(c.getLong(0), c.getLong(1), c.getLong(2), c.getLong(3), c.getString(4), c.getString(5), c.getString(6), c.getString(7))
+                out.add(run to c.getString(8))
+            }
+        }
+        return out
+    }
+
+    fun allJobResults(limit: Int = 200): List<JobResult> {
+        val out = mutableListOf<JobResult>()
+        readableDatabase.query("job_results", arrayOf("id", "job_id", "job_text", "result_text", "created_at", "delivered", "notified"), null, null, null, null, "created_at DESC, id DESC", limit.toString()).use { c ->
+            while (c.moveToNext()) out.add(JobResult(c.getLong(0), c.getLong(1), c.getString(2), c.getString(3), c.getLong(4), c.getInt(5) != 0, c.getInt(6) != 0))
+        }
+        return out
+    }
+
     companion object {
         private const val NAME = "fixer_memory.db"
-        private const val VERSION = 3
+        private const val VERSION = 4
     }
 }

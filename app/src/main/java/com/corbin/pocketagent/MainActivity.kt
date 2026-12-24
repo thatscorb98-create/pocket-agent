@@ -86,6 +86,8 @@ class MainActivity : AppCompatActivity() {
     private val client = ModelClient()
     private lateinit var db: MemoryDb
     private lateinit var memory: MemoryService
+    private var activeBot: Bot = Bot(BotRules.ROOK_ID, "Rook", "", "blue", false, 0L)
+    private val usedSkills = mutableListOf<String>()
     private lateinit var fileStore: FileStore
     private var activeTeam: AgentTeam? = null
     private var busy = false
@@ -243,9 +245,11 @@ class MainActivity : AppCompatActivity() {
         fileStore = FileStore(docsDir, File(cacheDir, "incognito_files")) { store.isIncognito() }
         db = MemoryDb(this)
         JobApp.context = applicationContext
-        memory = MemoryService(db, incognito = { store.isIncognito() })
+        activeBot = BotRules.resolveActive(db.bots(), BotPrefs.active(this))
+        memory = MemoryService(db, incognito = { store.isIncognito() }, botId = activeBot.id)
 
         adapter = ChatAdapter()
+        adapter.onSaveSkill = { text -> saveSkillFromCard(text) }
         chatList.layoutManager = LinearLayoutManager(this)
         chatList.adapter = adapter
         adapter.imageLoader = { name -> fileStore.find(name) }
@@ -318,6 +322,8 @@ class MainActivity : AppCompatActivity() {
         AttachBridge.pick = { pickAttachments()?.attachments?.firstOrNull() }
 
         settingsButton.setOnClickListener { openSettings() }
+        titleText.setOnClickListener { openBots() }
+        titleText.contentDescription = "Bot. Tap to switch or edit bots."
         scheduledButton.setOnClickListener { openTools() }
         filesButton.setOnClickListener { openFiles() }
         PhoneBridge.enabledCheck = { PhoneAccessibilityService.isEnabled(this) }
@@ -421,18 +427,8 @@ class MainActivity : AppCompatActivity() {
             }
         }
 
-        // Restore the saved Normal chat. In-memory only for incognito.
-        val saved = memory.recentMessages(40)
-        if (saved.isEmpty()) {
-            store.items().add(UiItem.Welcome(greeting))
-        } else {
-            for (m in saved) {
-                store.history().add(m)
-                if (m.role == "user") store.items().add(UiItem.User(m.content))
-                else store.items().add(UiItem.Agent(m.content))
-            }
-        }
-        loggedMessageCount = store.history().size
+        // Restore the active bot's saved Normal chat. In-memory only for incognito.
+        loadActiveChat()
         if (!BuiltInKeys.hasAny()) {
             store.items().add(
                 UiItem.Agent(
@@ -458,6 +454,7 @@ class MainActivity : AppCompatActivity() {
         super.onResume()
         internalNavigation = false
         // A chat task may have finished while Settings or the browser was open.
+        syncActiveBot()
         applyMode(animate = false)
         refreshOpenTasks()
         val target = openResultId
@@ -494,6 +491,7 @@ class MainActivity : AppCompatActivity() {
         adapter.onShareFile = null
         adapter.onSheetAction = null
         adapter.onSuggestion = null
+        adapter.onSaveSkill = null
         adapter.imageLoader = null
         AskBridge.show = null
         AttachBridge.pick = null
@@ -686,6 +684,7 @@ class MainActivity : AppCompatActivity() {
         setLauncherIcon(store.mode)
 
         titleText.setTextColor(p.textPrimary)
+        updateBotTitle()
 
         modePill.text = p.pillText
         modePill.background = Ui.gradient(d, p.accentTop, p.accentBottom, null, 0f, 8f)
@@ -950,6 +949,15 @@ class MainActivity : AppCompatActivity() {
             "com.corbin.pocketagent.OPEN_TOOLS" -> {
                 startActivity(Intent(this, ToolsActivity::class.java).putExtra("mode", store.mode.name))
             }
+            "com.corbin.pocketagent.OPEN_BOT" -> {
+                val id = intent.getLongExtra("bot_id", -1L)
+                if (id > 0 && !store.isIncognito() && !busy) {
+                    BotPrefs.setActive(this, id)
+                    syncActiveBot()
+                    applyMode(animate = false)
+                }
+            }
+            "com.corbin.pocketagent.OPEN_BOTS" -> openBots()
             Intent.ACTION_SEND -> handleShareIntent(intent)
             Notifier.ACTION_OPEN_RESULT -> {
                 val id = intent.getLongExtra(Notifier.EXTRA_RESULT_ID, -1L)
@@ -1042,6 +1050,75 @@ class MainActivity : AppCompatActivity() {
         startActivity(Intent(this, ToolsActivity::class.java).putExtra("mode", store.mode.name))
     }
 
+    private fun openBots() {
+        if (store.isIncognito()) {
+            Ui.bottomSheet(
+                this,
+                Palettes.forMode(store.mode),
+                "Abliterated mode belongs to the phone",
+                "Bots, memory and skills are off in Abliterated mode, so nothing from this chat is saved to any bot. Switch to Normal to pick, create or edit a bot.",
+                "Got it"
+            )
+            return
+        }
+        if (busy) {
+            Toast.makeText(this, "Wait for the current task to finish first.", Toast.LENGTH_SHORT).show()
+            return
+        }
+        internalNavigation = true
+        startActivity(Intent(this, BotsActivity::class.java).putExtra("mode", store.mode.name))
+    }
+
+    /** Loads the active bot's history and welcome line. Never called in Abliterated mode. */
+    private fun loadActiveChat() {
+        store.history().clear()
+        store.items().clear()
+        val saved = memory.recentMessages(40)
+        if (saved.isEmpty()) {
+            val hi = if (activeBot.id == BotRules.ROOK_ID) greeting
+            else "Hi Corbin. I'm ${activeBot.name}." + if (activeBot.job.isNotBlank()) " ${activeBot.job}" else ""
+            store.items().add(UiItem.Welcome(hi))
+        } else {
+            for (m in saved) {
+                store.history().add(m)
+                if (m.role == "user") store.items().add(UiItem.User(m.content))
+                else store.items().add(UiItem.Agent(m.content))
+            }
+        }
+        loggedMessageCount = store.history().size
+    }
+
+    /** Picks up a bot switched or renamed in the Bots screen, and swaps chat + memory with no leakage. */
+    private fun syncActiveBot() {
+        db.bot(activeBot.id)?.let { activeBot = it }
+        val wanted = BotRules.resolveActive(db.bots(), BotPrefs.active(this))
+        if (wanted.id != activeBot.id && !busy && !store.isIncognito()) {
+            activeBot = wanted
+            memory = MemoryService(db, incognito = { store.isIncognito() }, botId = activeBot.id)
+            loadActiveChat()
+            adapter.bind(store.items())
+            refreshOpenTasks()
+        }
+        updateBotTitle()
+    }
+
+    private fun updateBotTitle() {
+        titleText.text = if (store.isIncognito()) "Rook" else activeBot.name
+    }
+
+    private fun saveSkillFromCard(reply: String) {
+        if (store.isIncognito()) return
+        SkillDialog.show(this, Palettes.forMode(store.mode), reply, activeBot.name) { name, whenToUse, steps ->
+            val err = SkillRules.validate(name, whenToUse, steps, db.skills(activeBot.id))
+            if (err != null) "Error: $err"
+            else {
+                db.addSkill(activeBot.id, name.trim(), whenToUse.trim(), steps.trim(), System.currentTimeMillis())
+                Toast.makeText(this, "Saved skill \"${name.trim()}\" for ${activeBot.name}.", Toast.LENGTH_SHORT).show()
+                "Saved"
+            }
+        }
+    }
+
     private fun openScheduled() {
         internalNavigation = true
         startActivity(Intent(this, ScheduledActivity::class.java).putExtra("mode", store.mode.name))
@@ -1055,6 +1132,12 @@ class MainActivity : AppCompatActivity() {
     /** Adds a real Open/Share card for a file just made by make_file. */
     private fun offerMadeFile(file: File) {
         if (isFinishing || isDestroyed) return
+        if (!store.isIncognito()) {
+            try {
+                db.recordFile(file.name, activeBot.id, System.currentTimeMillis())
+            } catch (e: Exception) {
+            }
+        }
         val add = {
             if (!isFinishing && !isDestroyed) {
                 store.items().add(UiItem.FileOffer(file.name))
@@ -1324,7 +1407,8 @@ class MainActivity : AppCompatActivity() {
         // Save the task as open BEFORE any model call so it survives a restart.
         val taskId = if (isNormal) memory.startTask(shownText) else null
         if (isNormal) memory.saveMessage("user", shownText)
-        val system = if (isNormal) AgentPrompt.withMemory(memory.promptBlock(modelText)) else AgentPrompt.abliterated()
+        usedSkills.clear()
+        val system = if (isNormal) BotPrompt.single(activeBot, memory.promptBlock(modelText), db.skills(activeBot.id)) else AgentPrompt.abliterated()
 
         store.items().add(UiItem.Typing)
         busy = true
@@ -1347,12 +1431,13 @@ class MainActivity : AppCompatActivity() {
                             team = team,
                             agentName = helperName,
                             depth = depth,
-                            onFileMade = { file -> offerMadeFile(file) }
+                            onFileMade = { file -> offerMadeFile(file) },
+                            onSkillUsed = { name -> usedSkills.add(name) }
                         )
                         val helperSystem = AgentPrompt.helperPrompt(
                             helperName, brief, depth,
                             if (isNormal) memory.promptBlock(brief) else "",
-                            if (isNormal) AgentPrompt.SYSTEM else AgentPrompt.abliterated()
+                            if (isNormal) BotPrompt.single(activeBot, "", db.skills(activeBot.id)) else AgentPrompt.abliterated()
                         )
                         Agent(client).run(
                             endpoints = endpoints,
@@ -1410,7 +1495,8 @@ class MainActivity : AppCompatActivity() {
                     team = newTeam,
                     agentName = "main",
                     depth = 0,
-                    onFileMade = { file -> offerMadeFile(file) }
+                    onFileMade = { file -> offerMadeFile(file) },
+                    onSkillUsed = { name -> usedSkills.add(name) }
                 )
                 val agent = Agent(client)
                 val finalText = agent.run(
@@ -1450,13 +1536,14 @@ class MainActivity : AppCompatActivity() {
                         }
                     }
                 )
+                val shownAnswer = finalText + SkillRules.feedbackLine(usedSkills)
                 if (store.mode == activeMode) {
-                    store.history().add(ChatMessage("assistant", finalText))
-                    store.items().add(UiItem.Agent(finalText))
+                    store.history().add(ChatMessage("assistant", shownAnswer))
+                    store.items().add(UiItem.Agent(shownAnswer))
                     speakFinalAnswer(finalText)
                 }
                 if (isNormal) {
-                    memory.saveMessage("assistant", finalText)
+                    memory.saveMessage("assistant", shownAnswer)
                     memory.finishTask(taskId, TaskStatus.DONE, "Answered.")
                 }
             } catch (e: CancellationException) {

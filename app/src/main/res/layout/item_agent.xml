@@ -24,5 +24,20 @@
             android:lineSpacingExtra="4dp"
             android:textIsSelectable="true"
             android:textSize="15sp" />
+
+        <Button
+            android:id="@+id/agentSaveSkill"
+            android:layout_width="wrap_content"
+            android:layout_height="wrap_content"
+            android:layout_marginTop="6dp"
+            android:minHeight="36dp"
+            android:minWidth="0dp"
+            android:paddingStart="12dp"
+            android:paddingEnd="12dp"
+            android:paddingTop="6dp"
+            android:paddingBottom="6dp"
+            android:text="Save as skill"
+            android:textSize="12sp"
+            android:visibility="gone" />
     </LinearLayout>
 </FrameLayout>

@@ -228,6 +228,10 @@ class ToolsActivity : RookScreen("Tools") {
         }
         val calSub = "Reads and writes the phone's own calendar with no sign-in. Google Calendar is optional."
         val rows = listOf(
+            Triple(R.drawable.ic_people, "Bots", "Named bots with their own chat, memory and skills. Rook is always the primary bot.") to BotsActivity::class.java,
+            Triple(R.drawable.ic_star, "Skills", "Saved methods in plain words: name, when to use, steps. Per bot, with copy.") to SkillsActivity::class.java,
+            Triple(R.drawable.ic_search, "Search", "One field across chats, bots, files, skills, routines and run history. Works offline.") to SearchActivity::class.java,
+            Triple(R.drawable.ic_library, "Library", "Everything Rook made or received: files, images, docs, sheets, links. Filter by kind or bot.") to LibraryActivity::class.java,
             Triple(R.drawable.ic_mail, "Mail", mailSub) to MailActivity::class.java,
             Triple(R.drawable.ic_calendar, "Calendar", calSub) to CalendarActivity::class.java,
             Triple(R.drawable.ic_people, "Contacts & SMS", "Search contacts, review a text, then send or open your messaging app.") to ContactsActivity::class.java,
