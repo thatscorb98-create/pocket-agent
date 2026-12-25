@@ -3,6 +3,7 @@ package com.corbin.pocketagent
 import android.util.Log
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.CoroutineScope
+import kotlinx.coroutines.CoroutineStart
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.channels.Channel
@@ -82,7 +83,7 @@ class AgentTeam(
             onStart(clean, cleanBrief)
         } catch (e: Exception) {
         }
-        val job = scope.launch(Dispatchers.Default) {
+        val job = scope.launch(Dispatchers.Default, start = CoroutineStart.LAZY) {
             var finished = false
             try {
                 val out = withTimeoutOrNull(timeCapMs) { runHelper(clean, cleanBrief, helperDepth) }
@@ -145,6 +146,7 @@ class AgentTeam(
             }
         }
         synchronized(lock) { jobs[clean] = job }
+        job.start()
         return "Started helper '$clean' (depth $helperDepth) on this brief: $cleanBrief. " +
             "It runs in the background. Its result will arrive in your inbox; call read_inbox with wait_ms to wait for it."
     }
