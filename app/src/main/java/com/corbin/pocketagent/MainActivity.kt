@@ -1340,7 +1340,7 @@ class MainActivity : AppCompatActivity() {
                 }
             }
             "com.corbin.pocketagent.OPEN_BOTS" -> openBots()
-            Intent.ACTION_SEND -> handleShareIntent(intent)
+            Intent.ACTION_SEND, Intent.ACTION_SEND_MULTIPLE -> handleShareIntent(intent)
             Notifier.ACTION_OPEN_RESULT -> {
                 val id = intent.getLongExtra(Notifier.EXTRA_RESULT_ID, -1L)
                 if (id > 0) {
@@ -1351,31 +1351,128 @@ class MainActivity : AppCompatActivity() {
         }
     }
 
-    private fun handleShareIntent(intent: Intent) {
-        val stream: Uri? = if (Build.VERSION.SDK_INT >= 33) {
-            intent.getParcelableExtra(Intent.EXTRA_STREAM, Uri::class.java)
-        } else {
-            @Suppress("DEPRECATION")
-            intent.getParcelableExtra(Intent.EXTRA_STREAM)
+    private class SharedRead(val bytes: ByteArray?, val error: String?)
+
+    private fun sharedDisplayName(uri: Uri): String {
+        var name = ""
+        try {
+            contentResolver.query(uri, arrayOf(OpenableColumns.DISPLAY_NAME), null, null, null)?.use { c ->
+                if (c.moveToFirst()) {
+                    val i = c.getColumnIndex(OpenableColumns.DISPLAY_NAME)
+                    if (i >= 0) name = c.getString(i)?.takeIf { it.isNotBlank() }.orEmpty()
+                }
+            }
+        } catch (e: Exception) {
         }
+        return name.ifBlank { uri.lastPathSegment?.substringAfterLast('/')?.takeIf { it.isNotBlank() } ?: "shared file" }
+    }
+
+    private fun sharedUris(intent: Intent): List<Uri> {
+        val out = ArrayList<Uri>()
+        if (intent.action == Intent.ACTION_SEND_MULTIPLE) {
+            val list: List<Uri>? = if (Build.VERSION.SDK_INT >= 33) {
+                intent.getParcelableArrayListExtra(Intent.EXTRA_STREAM, Uri::class.java)
+            } else {
+                @Suppress("DEPRECATION")
+                intent.getParcelableArrayListExtra(Intent.EXTRA_STREAM)
+            }
+            if (list != null) out.addAll(list)
+        } else {
+            val one: Uri? = if (Build.VERSION.SDK_INT >= 33) {
+                intent.getParcelableExtra(Intent.EXTRA_STREAM, Uri::class.java)
+            } else {
+                @Suppress("DEPRECATION")
+                intent.getParcelableExtra(Intent.EXTRA_STREAM)
+            }
+            if (one != null) out.add(one)
+        }
+        if (out.isEmpty()) {
+            val clip = intent.clipData
+            if (clip != null) {
+                for (i in 0 until clip.itemCount) clip.getItemAt(i).uri?.let { out.add(it) }
+            }
+        }
+        return out
+    }
+
+    private fun readSharedBytes(uri: Uri): SharedRead {
+        return try {
+            val input = contentResolver.openInputStream(uri) ?: return SharedRead(null, "it could not be opened.")
+            input.use { stream ->
+                val out = ByteArrayOutputStream()
+                val buf = ByteArray(8192)
+                var total = 0L
+                while (true) {
+                    val n = stream.read(buf)
+                    if (n < 0) break
+                    total += n
+                    if (total > FileViewerRules.MAX_SHARED_BYTES) return SharedRead(null, "it is too large (over 25 MB).")
+                    out.write(buf, 0, n)
+                }
+                return SharedRead(out.toByteArray(), null)
+            }
+        } catch (e: SecurityException) {
+            SharedRead(null, "Android did not give access to it.")
+        } catch (e: OutOfMemoryError) {
+            SharedRead(null, "it is too large (over 25 MB).")
+        } catch (e: Exception) {
+            SharedRead(null, e.message ?: "it could not be read.")
+        }
+    }
+
+    private fun handleShareIntent(intent: Intent) {
+        val uris = sharedUris(intent)
         val sharedText = intent.getCharSequenceExtra(Intent.EXTRA_TEXT)?.toString()?.trim().orEmpty()
-        if (stream != null) {
+        if (uris.isNotEmpty()) {
             lifecycleScope.launch {
-                val pack = withContext(Dispatchers.IO) { readAttachmentPack(stream, intent.type) }
-                if (pack.error != null) {
-                    store.items().add(UiItem.Agent(pack.error, true))
-                    notifyAndScroll()
-                } else if (pack.attachments.isNotEmpty()) {
-                    if (pack.note != null) {
-                        store.items().add(UiItem.Agent(pack.note))
-                        notifyAndScroll()
+                val incognito = store.mode == Mode.ABLITERATED
+                val names = ArrayList<String>()
+                val errors = ArrayList<String>()
+                val atts = ArrayList<Attachment>()
+                var prompt = ""
+                for (uri in uris) {
+                    val name = sharedDisplayName(uri)
+                    val read = withContext(Dispatchers.IO) { readSharedBytes(uri) }
+                    if (read.error != null) {
+                        errors.add(FileViewerRules.shareErrorLine(name, read.error))
+                        continue
                     }
+                    val saved = withContext(Dispatchers.IO) { fileStore.saveSharedBytes(name, read.bytes ?: ByteArray(0)) }
+                    if (!saved.ok || saved.file == null) {
+                        errors.add(FileViewerRules.shareErrorLine(name, saved.message.removePrefix("Error: ")))
+                        continue
+                    }
+                    names.add(saved.file.name)
+                    if (!incognito) {
+                        try { db.recordFile(saved.file.name, activeBot.id, System.currentTimeMillis()) } catch (e: Exception) { }
+                    }
+                    val pack = withContext(Dispatchers.IO) { readAttachmentPack(uri, intent.type) }
+                    if (pack.attachments.isNotEmpty()) {
+                        atts.addAll(pack.attachments)
+                        if (prompt.isBlank()) prompt = pack.prompt
+                    }
+                }
+                if (names.isNotEmpty()) {
+                    val line = FileViewerRules.savedLine(names, incognito)
+                    store.history().add(ChatMessage("assistant", line))
+                    store.items().add(UiItem.Agent(line))
+                    if (!incognito) {
+                        try { memory.saveMessage("assistant", line); SyncHooks.saved() } catch (e: Exception) { }
+                    }
+                    if (atts.isNotEmpty()) {
+                        pendingAttachments = atts
+                        pendingPrompt = prompt
+                        updateAttachStatus()
+                    }
+                }
+                for (e in errors) store.items().add(UiItem.Agent(e, true))
+                notifyAndScroll()
+                if (sharedText.isNotBlank() && atts.isNotEmpty() && !busy) {
                     sendInternal(
                         inputText = sharedText,
-                        attachments = pack.attachments,
-                        defaultPrompt = pack.prompt,
-                        extraPrompt = pack.prompt,
-                        shownOverride = sharedText.takeIf { it.isNotBlank() }
+                        attachments = atts,
+                        defaultPrompt = prompt,
+                        shownOverride = sharedText
                     )
                 }
             }
@@ -2563,9 +2660,11 @@ class MainActivity : AppCompatActivity() {
             return
         }
 
+        val hasImages = attachments.any { it.base64 != null }
+        val isPdf = attachments.any { AttachmentRules.kind(it.mime, it.name) == AttachmentKind.PDF }
         val baseEndpoints: List<Endpoint> =
             if (activeMode == Mode.ABLITERATED) listOfNotNull(abliteratedEndpoint()) else BuiltInKeys.normalEndpoints()
-        if (baseEndpoints.isEmpty()) {
+        if (baseEndpoints.isEmpty() && !hasImages) {
             val msg = if (activeMode == Mode.ABLITERATED) {
                 "Abliterated mode needs its built-in model key or a custom endpoint in Settings."
             } else {
@@ -2575,9 +2674,13 @@ class MainActivity : AppCompatActivity() {
             notifyAndScroll()
             return
         }
-        val hasImages = attachments.any { it.base64 != null }
-        val isPdf = attachments.any { AttachmentRules.kind(it.mime, it.name) == AttachmentKind.PDF }
-        val endpoints = Endpoints.forAttachments(baseEndpoints, hasImages)
+        // A picture always goes to the baked vision model, in Normal and Abliterated. Abliterated keeps it temporary and unsynced.
+        val endpoints = if (hasImages) {
+            val vision = Endpoints.forAttachments(BuiltInKeys.normalEndpoints(), true)
+            if (vision.isNotEmpty()) vision else Endpoints.forAttachments(baseEndpoints, true)
+        } else {
+            Endpoints.forAttachments(baseEndpoints, false)
+        }
         if (endpoints.isEmpty()) {
             val what = if (isPdf) "PDF" else "image"
             val msg = "I could not read that $what: no model on this phone can take images."
@@ -2591,7 +2694,8 @@ class MainActivity : AppCompatActivity() {
         if (isNormal) memory.saveMessage("user", shownText)
         usedSkills.clear()
         cloudStepIndex = -1
-        val system = if (isNormal) BotPrompt.single(activeBot, memory.promptBlock(modelText), db.skills(activeBot.id)) else AgentPrompt.abliterated()
+        val visionNote = if (hasImages) "\n\nA picture is attached to this message. Look only at that picture and answer from what is really visible: name what is there, read text, and describe what it looks like. If it is blurry or unclear, say so plainly. If the model refuses, say it refused. Never invent details that are not in the picture." else ""
+        val system = (if (isNormal) BotPrompt.single(activeBot, memory.promptBlock(modelText), db.skills(activeBot.id)) else AgentPrompt.abliterated()) + visionNote
 
         store.items().add(UiItem.Typing)
         busy = true

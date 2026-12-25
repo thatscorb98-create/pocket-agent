@@ -180,6 +180,7 @@ class ModelClient {
             val reason = first.optString("finishReason", "unknown")
             throw ModelException("Gemini gave an empty answer (finish reason: $reason).")
         }
+        logVision(endpoint, messages, answer)
         return answer
     }
 
@@ -230,7 +231,21 @@ class ModelClient {
         if (content.isEmpty()) {
             throw ModelException("$name gave an empty answer: ${extractError(text).take(200)}")
         }
+        logVision(endpoint, messages, content)
         return content
+    }
+
+    private fun logVision(endpoint: Endpoint, messages: List<ChatMessage>, answer: String) {
+        val imgs = messages.flatMap { it.attachments }.filter { it.base64 != null }
+        if (imgs.isEmpty()) return
+        val q = messages.lastOrNull { it.role != "assistant" }?.content?.take(300).orEmpty()
+        val line = "VISION_REQUEST provider=${endpoint.provider} model=${endpoint.model} images=${imgs.size} mime=${imgs.first().mime} bytes~=${(imgs.first().base64?.length ?: 0) * 3 / 4} question=$q"
+        val resp = "VISION_RESPONSE provider=${endpoint.provider} model=${endpoint.model} answer=" + answer.take(1200).replace("\n", " | ")
+        try {
+            Log.i("RookVision", line)
+            Log.i("RookVision", resp)
+        } catch (e: Exception) {
+        }
     }
 
     private fun extractError(raw: String): String {

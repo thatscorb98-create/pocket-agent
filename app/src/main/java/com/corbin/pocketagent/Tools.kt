@@ -611,7 +611,6 @@ class ToolRunner(
                 "read_image" -> {
                     val name = a.optString("name", a.optString("file", "")).trim()
                     if (name.isEmpty()) ToolResult("Error: read_image needs a picture file name from Rook's files folder or the chat attachment.", false)
-                    else if (memory.isIncognito()) ToolResult("Error: Photo reading uses the Normal mode vision model (Gemini). Switch to Normal mode to read photos.", false)
                     else {
                         val clean = files.sanitize(name)
                         val file = if (clean != null) files.find(clean) else null
@@ -628,7 +627,6 @@ class ToolRunner(
                 "extract_text" -> {
                     val name = a.optString("name", a.optString("file", "")).trim()
                     if (name.isEmpty()) ToolResult("Error: extract_text needs a picture or screenshot file name from Rook's files folder.", false)
-                    else if (memory.isIncognito()) ToolResult("Error: Text extraction from images uses the Normal mode vision model (Gemini). Switch to Normal mode to use it.", false)
                     else {
                         val clean = files.sanitize(name)
                         val file = if (clean != null) files.find(clean) else null

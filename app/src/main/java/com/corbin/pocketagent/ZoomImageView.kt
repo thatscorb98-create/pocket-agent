@@ -16,6 +16,11 @@ class ZoomImageView @JvmOverloads constructor(
     attrs: AttributeSet? = null,
     defStyle: Int = 0
 ) : AppCompatImageView(context, attrs, defStyle) {
+    /** Called on a fast left swipe while the image is at fit size. */
+    var onSwipeLeft: (() -> Unit)? = null
+    /** Called on a fast right swipe while the image is at fit size. */
+    var onSwipeRight: (() -> Unit)? = null
+
     private val matrix = Matrix()
     private var baseScale = 1f
     private var zoom = 1f
@@ -26,7 +31,7 @@ class ZoomImageView @JvmOverloads constructor(
 
     private val scaleDetector = ScaleGestureDetector(context, object : ScaleGestureDetector.SimpleOnScaleGestureListener() {
         override fun onScale(detector: ScaleGestureDetector): Boolean {
-            zoom = (zoom * detector.scaleFactor).coerceIn(1f, 6f)
+            zoom = (zoom * detector.scaleFactor).coerceIn(1f, 8f)
             applyMatrix()
             return true
         }
@@ -39,6 +44,18 @@ class ZoomImageView @JvmOverloads constructor(
                 transY -= distanceY
                 applyMatrix()
                 return true
+            }
+            return false
+        }
+
+        override fun onFling(e1: MotionEvent?, e2: MotionEvent, velocityX: Float, velocityY: Float): Boolean {
+            if (zoom <= 1.05f && e1 != null) {
+                val dx = e2.x - e1.x
+                val dy = e2.y - e1.y
+                if (kotlin.math.abs(dx) > kotlin.math.abs(dy) * 1.4f && kotlin.math.abs(dx) > 80f) {
+                    if (velocityX < -300f || dx < -120f) { onSwipeLeft?.invoke(); return true }
+                    if (velocityX > 300f || dx > 120f) { onSwipeRight?.invoke(); return true }
+                }
             }
             return false
         }

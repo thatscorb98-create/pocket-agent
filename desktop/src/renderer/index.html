@@ -82,8 +82,19 @@
     </main>
   </div>
   <div id="bubbleMenu" class="bubble-menu hidden"></div>
-  <div id="imageLightbox" class="image-lightbox hidden" role="dialog" aria-modal="true" aria-label="Picture full size">
-    <img id="imageLightboxImg" alt="Picture full size" />
+  <div id="imageLightbox" class="image-lightbox hidden" role="dialog" aria-modal="true" aria-label="File viewer">
+    <div class="viewer-panel">
+      <div class="viewer-bar">
+        <div class="viewer-heading"><span id="viewerTitle"></span><span id="viewerMeta"></span></div>
+        <div class="viewer-controls">
+          <button id="viewerZoomOut" class="mini-btn" type="button">Zoom out</button>
+          <button id="viewerZoomIn" class="mini-btn" type="button">Zoom in</button>
+          <button id="viewerFit" class="mini-btn" type="button">Fit</button>
+          <button id="viewerClose" class="mini-btn" type="button">Close</button>
+        </div>
+      </div>
+      <div id="viewerStage" class="viewer-stage"></div>
+    </div>
   </div>
   <div id="skillSheet" class="sheet-backdrop hidden">
     <div class="skill-sheet" role="dialog" aria-modal="true" aria-label="Save as skill">

@@ -669,9 +669,12 @@ class FeaturesV120Test {
 
         val incog = deps(incognito = true)
         File(incog.files.tempDir, "secret.jpg").writeBytes(byteArrayOf(1, 2, 3))
-        val imgBlocked = tools(incog).run(call("read_image", """{"name":"secret.jpg"}"""))
-        assertFalse(imgBlocked.ok)
-        assertTrue(imgBlocked.text.contains("Normal mode"))
+        // Piece 16: picture reading works in Abliterated too, from the temp folder, with no shared-store row.
+        val imgIncog = tools(incog).run(call("read_image", """{"name":"secret.jpg"}"""))
+        assertTrue(imgIncog.ok)
+        assertTrue(imgIncog.text.contains("rook"))
+        val ocrIncog = tools(incog).run(call("extract_text", """{"name":"secret.jpg"}"""))
+        assertTrue(ocrIncog.ok)
         File(incog.files.tempDir, "s.csv").writeText("A,B\n1,2\n")
         assertTrue(tools(incog).run(call("read_sheet", """{"name":"s.csv"}""")).ok)
         assertFalse(tools(incog).run(call("summarize_sheet", """{"name":"s.csv"}""")).ok)

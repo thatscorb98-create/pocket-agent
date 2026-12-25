@@ -11,7 +11,7 @@ const MAX_IMAGE_BYTES = 8 * 1024 * 1024;
 function sanitizeForFile(name) {
   const base = String(name || '').trim().substring(String(name || '').trim().lastIndexOf('/') + 1).substring(String(name || '').trim().lastIndexOf('\\') + 1);
   if (!base || base === '.' || base === '..') return null;
-  const cleaned = base.replace(/[^A-Za-z0-9 ._-]/g, '_').trim().replace(/^\.+/, '').trim();
+  const cleaned = base.replace(/[^A-Za-z0-9 ._()-]/g, '_').trim().replace(/^\.+/, '').trim();
   if (!cleaned) return null;
   return cleaned.slice(0, 80);
 }
@@ -176,6 +176,23 @@ class FileStore {
       return { ok: true, file, message: `Made ${path.basename(file)} (${bytes.length} bytes, ${ext.toUpperCase()} image) in ${where}` };
     } catch (e) {
       return { ok: false, message: `Error: could not write ${fileName}: ${e.message}` };
+    }
+  }
+
+  saveSharedBytes(rawName, bytes) {
+    if (!bytes || bytes.length > 25 * 1024 * 1024) return { ok: false, message: 'Error: that file is too large to save (over 25 MB).' };
+    const safe = sanitizeForFile(rawName) || `shared-file-${Date.now()}`;
+    const dir = this.activeDir();
+    fs.mkdirSync(dir, { recursive: true });
+    const file = uniqueFile(dir, safe);
+    try {
+      fs.writeFileSync(file, bytes);
+      const where = this.incognito()
+        ? 'the temporary incognito folder. It will be deleted when you leave Abliterated mode.'
+        : "Rook's folder under Documents. Open it from Files to view it.";
+      return { ok: true, file, message: `Saved ${path.basename(file)} (${bytes.length} bytes) to ${where}` };
+    } catch (e) {
+      return { ok: false, message: `Error: could not write ${safe}: ${e.message}` };
     }
   }
 

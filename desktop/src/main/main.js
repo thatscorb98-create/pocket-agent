@@ -15,6 +15,7 @@ const Prompt = require('../lib/prompt');
 const Memory = require('../lib/memory');
 const Files = require('../lib/files');
 const Readers = require('../lib/readers');
+const Viewer = require('../lib/viewer');
 const Tools = require('../lib/tools');
 const GitHub = require('../lib/github');
 const { SyncService } = require('../lib/sync-service');
@@ -172,12 +173,17 @@ function state() {
   };
 }
 
-function systemFor(text) {
-  if (mode === ABLITERATED) return Prompt.abliteratedSystem();
-  return Prompt.normalSystem(memory.promptBlock(text));
+function systemFor(text, hasImages) {
+  const base = mode === ABLITERATED ? Prompt.abliteratedSystem() : Prompt.normalSystem(memory.promptBlock(text));
+  if (!hasImages) return base;
+  return base + '\n\nA picture is attached to this message. Look only at that picture and answer from what is really visible: name what is there, read text, and describe what it looks like. If it is blurry or unclear, say so plainly. If the model refuses, say it refused. Never invent details that are not in the picture.';
 }
 
 function endpointsFor(hasImages) {
+  if (hasImages) {
+    const vision = Endpoints.forAttachments(keysLib.normalEndpoints(keys), true);
+    if (vision.length) return vision;
+  }
   const all = keysLib.endpointsForMode(mode, keys);
   return Endpoints.forAttachments(all, hasImages);
 }
@@ -311,7 +317,7 @@ async function runTurn(text, attachments, retry) {
   try {
     const finalText = await Agent.run({
       endpoints: eps,
-      system: systemFor(modelText),
+      system: systemFor(modelText, (attachments || []).some((a) => a.base64)),
       history: historySnapshot,
       tools: runner,
       maxSteps: 12,
@@ -518,6 +524,11 @@ function registerIpc() {
     return err ? { ok: false, error: err } : { ok: true };
   });
 
+  ipcMain.handle('rook:fileView', async (e, { path: filePath }) => {
+    if (!filePath || !files.isInside(filePath) || !fs.existsSync(filePath) || !fs.statSync(filePath).isFile()) return { ok: false, error: 'That file is not in Rook\'s folder.' };
+    return Viewer.viewFile(filePath);
+  });
+
   ipcMain.handle('rook:fileDataUrl', async (e, { path: filePath }) => {
     if (!filePath || !files.isInside(filePath) || !fs.existsSync(filePath) || !fs.statSync(filePath).isFile()) return { ok: false, error: 'That file is not in Rook\'s folder.' };
     const name = path.basename(filePath);
@@ -547,7 +558,26 @@ function registerIpc() {
     for (const p of res.filePaths.slice(0, 6)) {
       const r = await Readers.attachmentForChat(p);
       if (r.error) errors.push(r.error);
-      else if (r.attachment) attachments.push(r.attachment);
+      else if (r.attachment) {
+        attachments.push(r.attachment);
+        if (r.kind === 'IMAGE') {
+          try {
+            const saved = files.saveSharedBytes(path.basename(p), fs.readFileSync(p));
+            if (saved.ok) {
+              sendEvent({ type: 'file', name: path.basename(saved.file), path: saved.file });
+              if (mode === NORMAL) {
+                const db = store.load();
+                if (!Array.isArray(db.files)) db.files = [];
+                if (!db.files.some((f) => f.name === path.basename(saved.file))) {
+                  db.files.push({ name: path.basename(saved.file), botId: 1, createdAt: Date.now() });
+                  store.save();
+                  syncService.requestSync();
+                }
+              }
+            }
+          } catch (e) { /* still send the picture */ }
+        }
+      }
     }
     return { ok: true, attachments, errors };
   });

@@ -258,18 +258,83 @@ function addStep(label, state, snippet) {
   return { row, txt, label };
 }
 
-function openImageLightbox(dataUrl) {
-  const box = $('imageLightbox');
-  if (!box) return;
-  $('imageLightboxImg').src = dataUrl;
-  box.classList.remove('hidden');
+const viewerState = { zoom: 1, x: 0, y: 0, img: null, dragging: false, sx: 0, sy: 0 };
+
+function applyViewerTransform() {
+  const img = viewerState.img;
+  if (!img) return;
+  img.style.transform = `translate(${viewerState.x}px, ${viewerState.y}px) scale(${viewerState.zoom})`;
+}
+
+function viewerFit() {
+  viewerState.zoom = 1; viewerState.x = 0; viewerState.y = 0;
+  applyViewerTransform();
+}
+
+function viewerZoom(delta) {
+  viewerState.zoom = Math.min(5, Math.max(0.5, viewerState.zoom + delta));
+  applyViewerTransform();
 }
 
 function closeImageLightbox() {
   const box = $('imageLightbox');
   if (!box) return;
   box.classList.add('hidden');
-  $('imageLightboxImg').removeAttribute('src');
+  const stage = $('viewerStage');
+  if (stage) stage.innerHTML = '';
+  viewerState.img = null; viewerState.zoom = 1; viewerState.x = 0; viewerState.y = 0;
+}
+
+async function openFileViewer(filePath) {
+  const r = await window.rook.fileView(filePath);
+  if (!r || !r.ok) { toast((r && r.error) || 'Could not open the file.'); return; }
+  const box = $('imageLightbox');
+  const stage = $('viewerStage');
+  const isImage = r.kind === 'image' && r.dataUrl && !r.error;
+  $('viewerTitle').textContent = r.name || 'File';
+  const bits = [r.type || 'File'];
+  if (typeof r.bytes === 'number') bits.push(`${r.bytes} bytes`);
+  if (r.kind === 'pdf' && r.pages) bits.push(`${r.pages} page${r.pages === 1 ? '' : 's'}`);
+  $('viewerMeta').textContent = bits.join(' · ');
+  for (const id of ['viewerZoomOut', 'viewerZoomIn', 'viewerFit']) {
+    const b = $(id);
+    if (b) b.classList.toggle('hidden', !isImage);
+  }
+  stage.innerHTML = '';
+  viewerState.img = null;
+  if (isImage) {
+    const img = el('img');
+    img.alt = r.name || 'Picture';
+    img.src = r.dataUrl;
+    img.draggable = false;
+    img.onerror = () => { stage.innerHTML = ''; const info = el('div', 'viewer-info', 'Rook could not read this image. It may be damaged.'); stage.appendChild(info); };
+    img.addEventListener('pointerdown', (e) => {
+      viewerState.dragging = true; viewerState.sx = e.clientX - viewerState.x; viewerState.sy = e.clientY - viewerState.y;
+      img.classList.add('dragging'); img.setPointerCapture(e.pointerId);
+    });
+    img.addEventListener('pointermove', (e) => {
+      if (!viewerState.dragging) return;
+      viewerState.x = e.clientX - viewerState.sx; viewerState.y = e.clientY - viewerState.sy;
+      applyViewerTransform();
+    });
+    img.addEventListener('pointerup', () => { viewerState.dragging = false; img.classList.remove('dragging'); });
+    img.addEventListener('dblclick', () => { if (viewerState.zoom > 1) viewerFit(); else { viewerState.zoom = 2; applyViewerTransform(); } });
+    img.addEventListener('wheel', (e) => { e.preventDefault(); viewerZoom(e.deltaY < 0 ? 0.25 : -0.25); }, { passive: false });
+    stage.appendChild(img);
+    viewerState.img = img;
+    viewerFit();
+  } else if (r.error) {
+    stage.appendChild(el('div', 'viewer-info', r.error));
+  } else {
+    if (r.partial) stage.appendChild(el('div', 'viewer-note', r.partial));
+    if (r.text && r.kind === 'other') {
+      stage.appendChild(el('div', 'viewer-info', r.text));
+    } else {
+      const pre = el('pre', 'viewer-text', r.text || (r.info || 'This file is empty.'));
+      stage.appendChild(pre);
+    }
+  }
+  box.classList.remove('hidden');
 }
 
 function addFileCard(name, path) {
@@ -285,7 +350,7 @@ function addFileCard(name, path) {
   meta.appendChild(el('div', 'file-sub', (isImg ? 'Image' : ext ? ext.toUpperCase() : 'File') + " · Rook's folder under Documents"));
   row.appendChild(icon);
   row.appendChild(meta);
-  row.appendChild(el('span', 'file-open', isImg ? 'View' : 'Open'));
+  row.appendChild(el('span', 'file-open', 'View'));
   if (isImg) {
     const thumb = el('img', 'file-thumb');
     thumb.alt = name;
@@ -296,16 +361,7 @@ function addFileCard(name, path) {
     }).catch(() => thumb.remove());
   }
   card.appendChild(row);
-  card.onclick = async () => {
-    if (isImg) {
-      const r = await window.rook.fileDataUrl(path);
-      if (r && r.ok && r.dataUrl) { openImageLightbox(r.dataUrl); return; }
-      toast((r && r.error) || 'Could not open the picture.');
-      return;
-    }
-    const r = await window.rook.openFile(path);
-    if (!r.ok) toast(r.error || 'Could not open the file.');
-  };
+  card.onclick = async () => { await openFileViewer(path); };
   $('messages').appendChild(card);
   scrollToBottom();
 }
@@ -682,17 +738,8 @@ async function renderMemory() {
     c.appendChild(el('h3', null, f.name));
     c.appendChild(el('div', 'muted', `${f.bytes} bytes · ${fmtDate(f.createdAt)}`));
     const row = el('div', 'card-actions');
-    const open = el('button', 'mini-btn', f.name.match(/\.(png|jpe?g|webp|gif)$/i) ? 'View full size' : 'Open');
-    open.onclick = async () => {
-      if (f.name.match(/\.(png|jpe?g|webp|gif)$/i)) {
-        const r = await window.rook.fileDataUrl(f.path);
-        if (r && r.ok && r.dataUrl) { openImageLightbox(r.dataUrl); return; }
-        toast((r && r.error) || 'Could not open the picture.');
-        return;
-      }
-      const r = await window.rook.openFile(f.path);
-      if (!r || !r.ok) toast((r && r.error) || 'Could not open the file.');
-    };
+    const open = el('button', 'mini-btn', 'View');
+    open.onclick = async () => { await openFileViewer(f.path); };
     row.appendChild(open);
     c.appendChild(row);
     body.appendChild(c);
@@ -703,7 +750,15 @@ async function renderMemory() {
     for (const r of recs) {
       const c = el('div', 'card');
       c.appendChild(el('h3', null, r.name));
-      c.appendChild(el('div', 'muted', `Synced file record · ${fmtDate(r.createdAt)}`));
+      const local = (m.files || []).find((f) => f.name === r.name);
+      c.appendChild(el('div', 'muted', local ? `Synced file record · ${fmtDate(r.createdAt)}` : `Synced file record · ${fmtDate(r.createdAt)} · file bytes are not on this laptop yet`));
+      if (local) {
+        const row = el('div', 'card-actions');
+        const open = el('button', 'mini-btn', 'View');
+        open.onclick = async () => { await openFileViewer(local.path); };
+        row.appendChild(open);
+        c.appendChild(row);
+      }
       body.appendChild(c);
     }
   }
@@ -906,7 +961,11 @@ async function init() {
   $('attachBtn').innerHTML = ICONS.attach;
   $('sendBtn').innerHTML = ICONS.send;
   const lightbox = $('imageLightbox');
-  if (lightbox) lightbox.onclick = closeImageLightbox;
+  if (lightbox) lightbox.onclick = (e) => { if (e.target === lightbox) closeImageLightbox(); };
+  if ($('viewerClose')) $('viewerClose').onclick = closeImageLightbox;
+  if ($('viewerZoomIn')) $('viewerZoomIn').onclick = () => viewerZoom(0.5);
+  if ($('viewerZoomOut')) $('viewerZoomOut').onclick = () => viewerZoom(-0.5);
+  if ($('viewerFit')) $('viewerFit').onclick = viewerFit;
 
   window.rook.onEvent(handleEvent);
   const s = await window.rook.init();
@@ -965,7 +1024,7 @@ async function init() {
     if (m && !m.classList.contains('hidden') && !m.contains(e.target)) hideBubbleMenu();
   });
   document.addEventListener('keydown', (e) => {
-    if (e.key === 'Escape') { hideBubbleMenu(); hideSkillSheet(); }
+    if (e.key === 'Escape') { hideBubbleMenu(); hideSkillSheet(); closeImageLightbox(); }
   });
   $('input').focus();
 }

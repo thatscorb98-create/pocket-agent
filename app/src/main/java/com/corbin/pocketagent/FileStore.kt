@@ -111,6 +111,26 @@ class FileStore(
         }
     }
 
+    /** Saves a file shared into Rook with its own display name in the active folder (temp in Abliterated). */
+    fun saveSharedBytes(rawName: String, bytes: ByteArray): MakeFileResult {
+        if (bytes.size > 25 * 1024 * 1024) return MakeFileResult(false, null, "Error: that file is too large to save (over 25 MB).")
+        val fallback = "shared-file-${System.currentTimeMillis()}"
+        val safe = sanitize(rawName) ?: sanitize(fallback) ?: fallback
+        val dir = activeDir()
+        dir.mkdirs()
+        val file = runCatching { uniqueFile(dir, safe) }.getOrNull()
+            ?: return MakeFileResult(false, null, "Error: could not write $safe.")
+        return try {
+            file.writeBytes(bytes)
+            val where = if (incognito()) "the temporary incognito folder. It will be deleted when you leave Abliterated mode."
+                else "the app's files folder. Tap it in Files to view it."
+            MakeFileResult(true, file, "Saved ${file.name} (${file.length()} bytes) to $where")
+        } catch (e: Exception) {
+            runCatching { file.delete() }
+            MakeFileResult(false, null, "Error: could not write $safe: ${e.message ?: "unknown error"}")
+        }
+    }
+
     /** Never overwrites a different file: adds a number before the extension. */
     private fun uniqueFile(dir: File, name: String): File {
         val first = File(dir, name)
@@ -152,7 +172,7 @@ class FileStore(
         fun sanitizeForFile(name: String): String? {
             val base = name.trim().substringAfterLast('/').substringAfterLast('\\')
             if (base.isEmpty() || base == "." || base == "..") return null
-            val cleaned = base.replace(Regex("[^A-Za-z0-9 ._\\-]"), "_").trim().trimStart('.')
+            val cleaned = base.replace(Regex("[^A-Za-z0-9 ._()\\-]"), "_").trim().trimStart('.')
             if (cleaned.isEmpty()) return null
             return cleaned.take(80)
         }
