@@ -135,6 +135,53 @@ class RealImagesTest {
     }
 
     @Test
+    fun contentFilteredStubShowsPlainLineAndWritesNoFile() = runBlocking {
+        val root = tempDir()
+        val docs = File(root, "docs")
+        val tmp = File(root, "tmp")
+        val files = FileStore(docs, tmp) { false }
+        val memory = MemoryService(InMemoryBackend())
+        val tools = ToolRunner(
+            memory = memory,
+            files = files,
+            imageBytes = {
+                ImageGen.checkImageBytes(
+                    "{\"finishReason\":\"CONTENT_FILTERED\"}".toByteArray(),
+                    "application/json",
+                    "{\"finishReason\":\"CONTENT_FILTERED\"}"
+                )
+                jpeg()
+            }
+        )
+        val r = tools.run(ToolCall("make_image", JSONObject("{\"prompt\":\"a harmless receipt\"}")))
+        assertFalse(r.ok)
+        assertEquals(ImageGen.REFUSED_LINE, r.text)
+        assertFalse(docs.exists() && docs.listFiles()?.isNotEmpty() == true)
+        assertEquals("The picture service refused this one. Try a different wording.", ImageGen.REFUSED_LINE)
+    }
+
+    @Test
+    fun blankPlaceholderImageIsRejectedAndRealSizeImagePasses() {
+        fun png(w: Int, h: Int): ByteArray {
+            val out = ByteArray(40)
+            out[0] = 0x89.toByte(); out[1] = 'P'.code.toByte(); out[2] = 'N'.code.toByte(); out[3] = 'G'.code.toByte()
+            out[19] = (w and 0xFF).toByte(); out[18] = ((w shr 8) and 0xFF).toByte()
+            out[23] = (h and 0xFF).toByte(); out[22] = ((h shr 8) and 0xFF).toByte()
+            return out
+        }
+        val tiny = png(1, 1)
+        assertTrue(ImageGen.looksLikeImage(tiny))
+        assertTrue(ImageGen.isBlankPlaceholder(tiny))
+        var msg = ""
+        try { ImageGen.checkImageBytes(tiny) } catch (e: ModelException) { msg = e.message.orEmpty() }
+        assertEquals(ImageGen.REFUSED_LINE, msg)
+        msg = ""
+        try { ImageGen.checkImageBytes(ByteArray(0)) } catch (e: ModelException) { msg = e.message.orEmpty() }
+        assertEquals(ImageGen.REFUSED_LINE, msg)
+        ImageGen.checkImageBytes(png(768, 768))
+    }
+
+    @Test
     fun imageUrlCarriesRequestedSizeAndSanaModelIsRecorded() {
         val url = Endpoints.pollinationsImageUrl("a receipt", 9, 432, 768)
         assertTrue(url.contains("width=432"))

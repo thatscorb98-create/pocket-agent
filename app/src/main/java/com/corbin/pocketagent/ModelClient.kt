@@ -97,6 +97,9 @@ class ModelClient {
 
     private fun openAiContent(m: ChatMessage): Any {
         val hasImage = m.attachments.any { it.base64 != null }
+        if (hasImage && BuildConfig.VISION_FORCE_FAILURE) {
+            throw ModelException("The picture service returned HTTP 401: bad test key.")
+        }
         if (!hasImage) {
             val extra = m.attachments.mapNotNull { a -> a.text?.let { "[Attached file ${a.name}]\n$it" } }
             return (listOf(m.content).filter { it.isNotEmpty() } + extra).joinToString("\n\n")

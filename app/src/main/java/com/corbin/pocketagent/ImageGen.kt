@@ -14,6 +14,7 @@ import java.util.concurrent.TimeUnit
 object ImageGen {
     private const val TAG = "RookImage"
     private const val MAX_BYTES = 8 * 1024 * 1024
+    const val REFUSED_LINE = "The picture service refused this one. Try a different wording."
     private val http = OkHttpClient.Builder()
         .connectTimeout(20, TimeUnit.SECONDS)
         .readTimeout(90, TimeUnit.SECONDS)
@@ -50,9 +51,8 @@ object ImageGen {
                     }
                     val bytes = response.body?.bytes() ?: ByteArray(0)
                     safeLog("provider=pollinations model=${Endpoints.POLLINATIONS_MODEL} http=$code ms=$ms bytes=${bytes.size} type=${type.substringBefore(';')}")
-                    if (bytes.isEmpty()) throw ModelException("The image service returned an empty image.")
-                    if (bytes.size > MAX_BYTES) throw ModelException("That image is too large to save (over 8 MB).")
-                    if (!looksLikeImage(bytes)) throw ModelException("The image service did not return an image. Try again in a moment.")
+                    val bodyText = if (type.startsWith("image/")) "" else String(bytes, Charsets.UTF_8)
+                    checkImageBytes(bytes, type, bodyText)
                     bytes
                 }
             } catch (e: IOException) {
@@ -90,6 +90,47 @@ object ImageGen {
         val prompt = (if (parsed is ParsedReply.Final) parsed.text else reply).trim().trim('"').trim()
         if (prompt.isEmpty()) throw ModelException("The model gave no image prompt for this edit.")
         return prompt.take(600)
+    }
+
+    /** One shared guard for every provider: refusal text, empty bytes or a blank placeholder is never a picture. */
+    fun checkImageBytes(bytes: ByteArray, contentType: String = "", bodyText: String = "") {
+        if (bytes.isEmpty()) throw ModelException(REFUSED_LINE)
+        if (bodyText.contains("CONTENT_FILTERED", ignoreCase = true) || String(bytes, Charsets.ISO_8859_1).contains("CONTENT_FILTERED", ignoreCase = true)) {
+            throw ModelException(REFUSED_LINE)
+        }
+        if (bytes.size > MAX_BYTES) throw ModelException("That image is too large to save (over 8 MB).")
+        if (!looksLikeImage(bytes) || isBlankPlaceholder(bytes)) throw ModelException(REFUSED_LINE)
+    }
+
+    /** True for tiny placeholder images (for example a 1x1 blank JPEG) that some services send on refusal. */
+    fun isBlankPlaceholder(bytes: ByteArray): Boolean {
+        val size = imageSize(bytes) ?: return true
+        return size.first <= 32 || size.second <= 32
+    }
+
+    private fun imageSize(bytes: ByteArray): Pair<Int, Int>? {
+        if (bytes.size >= 24 && bytes[0] == 0x89.toByte() && bytes[1] == 'P'.code.toByte()) {
+            val w = ((bytes[16].toInt() and 0xFF) shl 24) or ((bytes[17].toInt() and 0xFF) shl 16) or ((bytes[18].toInt() and 0xFF) shl 8) or (bytes[19].toInt() and 0xFF)
+            val h = ((bytes[20].toInt() and 0xFF) shl 24) or ((bytes[21].toInt() and 0xFF) shl 16) or ((bytes[22].toInt() and 0xFF) shl 8) or (bytes[23].toInt() and 0xFF)
+            return w to h
+        }
+        if (bytes.size > 4 && bytes[0] == 0xFF.toByte() && bytes[1] == 0xD8.toByte()) {
+            var i = 2
+            while (i + 8 < bytes.size) {
+                if (bytes[i] != 0xFF.toByte()) { i++; continue }
+                val marker = bytes[i + 1].toInt() and 0xFF
+                if (marker in 0xC0..0xC3 && i + 8 < bytes.size) {
+                    val h = ((bytes[i + 5].toInt() and 0xFF) shl 8) or (bytes[i + 6].toInt() and 0xFF)
+                    val w = ((bytes[i + 7].toInt() and 0xFF) shl 8) or (bytes[i + 8].toInt() and 0xFF)
+                    return w to h
+                }
+                val len = ((bytes[i + 2].toInt() and 0xFF) shl 8) or (bytes[i + 3].toInt() and 0xFF)
+                if (len < 2) return null
+                i += 2 + len
+            }
+            return null
+        }
+        return null
     }
 
     fun looksLikeImage(bytes: ByteArray): Boolean {

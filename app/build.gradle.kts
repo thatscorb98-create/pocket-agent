@@ -11,8 +11,8 @@ android {
         applicationId = "com.corbin.pocketagent"
         minSdk = 26
         targetSdk = 35
-        versionCode = 28
-        versionName = "1.16.0"
+        versionCode = 29
+        versionName = "1.17.0"
         // Real GitHub API by default; a local stub can be set for emulator proof builds only.
         manifestPlaceholders["githubApiBase"] = System.getenv("ROOK_GITHUB_API_BASE") ?: "https://api.github.com"
 
@@ -33,6 +33,9 @@ android {
         // Local emulator test hook only. CI never sets FIXER_MOCK_BASE_URL, so release builds have "".
         val mockBase = esc(System.getenv("FIXER_MOCK_BASE_URL") ?: "")
         buildConfigField("String", "MOCK_BASE_URL", "\"$mockBase\"")
+        // Test proof builds only: forces vision calls to fail with HTTP 401. Release CI leaves this false.
+        val visionForceFail = (System.getenv("ROOK_VISION_FORCE_FAILURE") ?: "false").trim().equals("true", ignoreCase = true)
+        buildConfigField("boolean", "VISION_FORCE_FAILURE", visionForceFail.toString())
         // Optional Google OAuth desktop-app client (can also be pasted once in Settings > Google sign-in).
         val googleClientId = esc(System.getenv("GOOGLE_OAUTH_CLIENT_ID") ?: "")
         val googleClientSecret = esc(System.getenv("GOOGLE_OAUTH_CLIENT_SECRET") ?: "")

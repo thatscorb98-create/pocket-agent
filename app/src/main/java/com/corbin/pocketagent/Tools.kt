@@ -496,6 +496,7 @@ class ToolRunner(
                         } catch (e: CancellationException) {
                             throw e
                         } catch (e: Exception) {
+                            if (e.message == ImageGen.REFUSED_LINE) return ToolResult(ImageGen.REFUSED_LINE, false)
                             return ToolResult("Error: could not $verb the picture. Failing step: $step. ${e.message ?: "unknown error"}", false)
                         }
                         val defaultName = ImageRequests.fileNameFor(prompt, isEdit, sourceFile?.name)

@@ -61,6 +61,7 @@ import kotlinx.coroutines.CompletableDeferred
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.launch
+import kotlinx.coroutines.runInterruptible
 import kotlinx.coroutines.suspendCancellableCoroutine
 import kotlinx.coroutines.withContext
 import kotlinx.coroutines.withTimeoutOrNull
@@ -1432,7 +1433,9 @@ class MainActivity : AppCompatActivity() {
                 var prompt = ""
                 for (uri in uris) {
                     val name = sharedDisplayName(uri)
-                    val read = withContext(Dispatchers.IO) { readSharedBytes(uri) }
+                    val read = withTimeoutOrNull(20_000L) {
+                        runInterruptible(Dispatchers.IO) { readSharedBytes(uri) }
+                    } ?: SharedRead(null, "it took too long to read (over 20 seconds).")
                     if (read.error != null) {
                         errors.add(FileViewerRules.shareErrorLine(name, read.error))
                         continue
@@ -3074,7 +3077,7 @@ class MainActivity : AppCompatActivity() {
                 } catch (e: CancellationException) {
                     throw e
                 } catch (e: Exception) {
-                    fail("Could not $verb the picture. Failing step: image generation. ${e.message ?: "unknown error"}")
+                    if (e.message == ImageGen.REFUSED_LINE) fail(e.message!!) else fail("Could not $verb the picture. Failing step: image generation. ${e.message ?: "unknown error"}")
                     return@launch
                 }
                 val madeName = ImageRequests.fileNameFor(modelText, isEdit, sourceName)
