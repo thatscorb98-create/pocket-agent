@@ -22,6 +22,14 @@ sealed class UiItem {
         val id: Long, val action: String, val target: String, val detail: String,
         var status: String = "waiting", val payload: String = "", val restored: Boolean = false
     ) : UiItem()
+    data class Handoff(
+        val pieceId: String,
+        val callerBotId: Long,
+        val targetBotId: Long,
+        val targetName: String,
+        val task: String,
+        val status: String
+    ) : UiItem()
     data object Typing : UiItem()
 }
 

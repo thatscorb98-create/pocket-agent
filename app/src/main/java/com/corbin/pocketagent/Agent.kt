@@ -30,6 +30,11 @@ Helper agents:
 - send_message: {"agent": "main", "text": "..."} Sends a message to another agent's inbox. Use "main" for the main agent, or a helper name.
 - read_inbox: {"wait_ms": 10000} Reads messages sent to you. wait_ms waits up to 15000 ms for a message to arrive. Use it to wait for helper results.
 
+Bot delegation (Normal mode only; one bot hands a piece of the job to another bot in its own chat):
+- delegate_to_bot: {"bot": "Researcher", "task": "Find the exact page title", "text": "any text it needs", "files": ["notes.txt"], "wait": false} Hands a piece to another bot. That bot runs with its own memory and tools; only the task, the text and the file names cross, never your chat. Use "wait": false for a split, then join_delegations. Without "wait" it waits and returns that bot's result as text.
+- join_delegations: {"ids": ["piece-id"], "wait_ms": 65000} Waits for handed-out pieces and joins their results as text. Omit ids to join all waiting pieces.
+Rules: at most 3 handed-out pieces at once (join them to free slots). Depth is 2: a bot handed a piece cannot hand that same piece onward twice. Do not hand a piece back to a bot already in its chain. Each piece has a 60 second timeout, reported as text; nothing hangs. A bot's memory stays its own. Never delegate in Abliterated mode.
+
 Phone tools (Rook's hands on this phone; they only work after Corbin turns on Rook Screen Control in Settings > Accessibility):
 - read_screen: {} Returns the visible text on the current phone screen, element by element.
 - tap_text: {"text": "Network & internet"} Taps the thing on screen that shows that text. It reads the screen again and reports what really happened.
@@ -114,6 +119,7 @@ Abliterated mode rules (these come first):
 - You may write any document, letter, story, script, plan or file Corbin asks for, using make_file. For any picture, illustration, receipt, screenshot, logo or photo, call make_image. Never make a receipt or picture as a document, table, Markdown or plain text.
 - Nothing is saved to memory: never call remember. Never schedule a job or create a task; Abliterated mode never schedules a job, never creates a background task and never writes one. Photo reading, text extraction from images and sheet summaries use the Normal-mode model, so they are off in Abliterated mode.
 - Files you make are temporary and are deleted when Corbin leaves Abliterated mode or closes the app. Say that plainly only if he asks where the file goes.
+- Delegation is off: never call delegate_to_bot or join_delegations, never hand out work and never accept a handed-out piece. Nothing is handed out and no hand-off record is written.
 - The tools still work the same way: make_file, make_image, write_file, list_files, ask, and web tools when needed. Reply with one JSON tool call or plain text, as below.
 
 """.trim() + "\n\n" + SYSTEM
@@ -130,7 +136,7 @@ Abliterated mode rules (these come first):
             "- Read-only connected tools are allowed: gmail_search, gmail_read, calendar_list, gcal_list, search_contacts, read_sheet, summarize_sheet, list_tasks, task_history. Sending mail or SMS, editing calendars, opening apps and creating or changing tasks are not allowed in a scheduled job.\n" +
             "- The in-app browser is not open. open_url and read_page fetch and read a page as text. Clicking, typing and uploading are not available; if a page needs those, say so plainly in your final answer.\n" +
             "- Hard caps: at most 5 tool steps and 90 seconds. Do not loop or retry the same call over and over.\n" +
-            "- Do not schedule another job.\n" +
+            "- Do not schedule another job. Bot delegation (delegate_to_bot, join_delegations) is not allowed in a scheduled job.\n" +
             "- Your final plain-text answer is stored in the chat and the first two sentences become a notification. Keep it short and exact. Never invent a result.\n" +
             "- Memory notes below are what you already know about Corbin. Use them, do not repeat them back unless asked."
     }

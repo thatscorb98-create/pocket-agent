@@ -8,7 +8,7 @@ const path = require('node:path');
 const Endpoints = require('./endpoints');
 const { looksLikeImage } = require('./files');
 
-const TOOL_NAMES = ['open_url', 'remember', 'recall', 'list_files', 'read_file', 'write_file', 'make_file', 'make_image', 'open_file'];
+const TOOL_NAMES = ['open_url', 'remember', 'recall', 'list_files', 'read_file', 'write_file', 'make_file', 'make_image', 'open_file', 'delegate_to_bot', 'join_delegations'];
 
 function stripHtml(html) {
   const titleMatch = /<title[^>]*>([\s\S]*?)<\/title>/i.exec(html);
@@ -52,7 +52,7 @@ async function fetchImage(prompt, { seed = Date.now() % 1000000, fetchImpl = fet
 }
 
 class ToolRunner {
-  constructor({ memory, files, readers, fetchImpl = fetch, imageBytes = null, onFileMade = null, openFile = null, docsDir = null, tempDir = null }) {
+  constructor({ memory, files, readers, fetchImpl = fetch, imageBytes = null, onFileMade = null, openFile = null, docsDir = null, tempDir = null, delegation = null }) {
     this.memory = memory;
     this.files = files;
     this.readers = readers;
@@ -62,6 +62,7 @@ class ToolRunner {
     this.openFile = openFile;
     this.docsDir = docsDir;
     this.tempDir = tempDir;
+    this.delegation = delegation;
   }
 
   async run(call) {
@@ -116,6 +117,31 @@ class ToolRunner {
           if (!this.openFile) return { text: `File is at ${file}. Opening apps is not available here.`, ok: true, file };
           const r = await this.openFile(file);
           return { text: r, ok: true, file };
+        }
+        case 'delegate_to_bot': {
+          if (this.memory && this.memory.isIncognito && this.memory.isIncognito()) {
+            return { text: 'Error: delegation is off in Abliterated mode. Nothing was handed out.', ok: false };
+          }
+          if (!this.delegation) return { text: 'Error: bot delegation is not available in this chat.', ok: false };
+          const bot = String(a.bot || a.name || a.agent || a.to || '').trim();
+          const task = String(a.task || a.brief || '').trim();
+          if (!bot) return { text: 'Error: say which bot should take the piece (bot name or id).', ok: false };
+          if (!task) return { text: 'Error: say what the piece is in plain words (task).', ok: false };
+          const inputText = String(a.text || a.input || a.context || a.notes || '');
+          const files = Array.isArray(a.files) ? a.files : (a.files ? [a.files] : []);
+          const wait = a.wait === undefined ? true : a.wait !== false;
+          const out = await this.delegation.delegate({ target: bot, task, text: inputText, files, wait, parentId: String(a.parent_id || a.parentId || '') });
+          return { text: String(out), ok: !String(out).startsWith('Error') };
+        }
+        case 'join_delegations': {
+          if (this.memory && this.memory.isIncognito && this.memory.isIncognito()) {
+            return { text: 'Error: delegation is off in Abliterated mode. Nothing was joined.', ok: false };
+          }
+          if (!this.delegation) return { text: 'Error: bot delegation is not available in this chat.', ok: false };
+          const ids = Array.isArray(a.ids) ? a.ids : (a.ids ? [a.ids] : []);
+          const waitMs = a.wait_ms != null ? Number(a.wait_ms) : undefined;
+          const out = await this.delegation.join({ ids, waitMs });
+          return { text: String(out), ok: !String(out).startsWith('Error') };
         }
         case 'open_url': {
           const url = String(a.url || '').trim();

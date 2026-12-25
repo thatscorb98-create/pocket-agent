@@ -275,6 +275,31 @@ object BotPrompt {
             sb.append("\n- You only see your own memory shelf and this bot's own chat. You never see another bot's memory.")
             sb.append("\n- You have the same tools as Rook. Act as ").append(bot.name).append(" in your replies.")
         }
+        sb.append("\n\nBot delegation (Normal mode): you can hand a piece of a long job to another bot in its own chat.")
+        sb.append("\n- delegate_to_bot: {\"bot\": \"Name or id\", \"task\": \"plain task\", \"text\": \"any text it needs\", \"files\": [\"notes.txt\"], \"wait\": false}.")
+        sb.append("\n- Use wait false for a split, then join_delegations {\"ids\": [\"piece id\"]}. Without wait it waits and returns that bot's result as text.")
+        sb.append("\n- At most ${DelegationRules.ACTIVE_LIMIT} handed-out pieces at once; depth is ${DelegationRules.MAX_DEPTH}; never hand back to a bot already in the chain; each piece times out in 60 seconds. Abliterated never delegates.")
+        val sk = SkillRules.promptBlock(skills)
+        if (sk.isNotBlank()) sb.append("\n\n").append(sk)
+        return sb.toString()
+    }
+
+    /** System prompt for a bot handed a piece by another bot. It sees only its own memory and this task. */
+    fun delegated(bot: Bot, memoryBlock: String, skills: List<Skill>, callerName: String, depth: Int, others: List<Bot> = emptyList()): String {
+        val sb = StringBuilder(AgentPrompt.SYSTEM)
+        if (memoryBlock.isNotBlank()) sb.append("\n\n").append(memoryBlock.trim())
+        sb.append("\n\nYou are \"").append(bot.name).append("\", a bot inside Rook on Corbin's phone.")
+        if (bot.job.isNotBlank()) sb.append(" Your one-line job: ").append(bot.job.trim())
+        sb.append("\nYou were handed this piece by ").append(callerName.ifBlank { "another bot" })
+            .append(". Only the task, the text and the file names crossed to you. You do not see the caller's chat. Your own memory is yours alone.")
+        sb.append("\nYou are at hand-off depth ").append(depth).append(" of ").append(DelegationRules.MAX_DEPTH).append(". ")
+        if (depth < DelegationRules.MAX_DEPTH) {
+            sb.append("You may hand a piece to another active bot with delegate_to_bot, never back to a bot already in this chain.")
+        } else {
+            sb.append("You cannot hand this piece onward; the depth limit is reached.")
+        }
+        if (others.isNotEmpty()) sb.append(" Other active bots: ").append(others.joinToString(", ") { it.name }).append(".")
+        sb.append("\nComplete this piece with your own tools and reply with the result as plain text. Do not ask Corbin for permission to start.")
         val sk = SkillRules.promptBlock(skills)
         if (sk.isNotBlank()) sb.append("\n\n").append(sk)
         return sb.toString()

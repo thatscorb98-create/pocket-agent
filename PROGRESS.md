@@ -2,6 +2,22 @@
 
 Newest first. Each entry says what changed, what passed, and what is open.
 
+## 2026-12-25 - Milestone 25: Rook agent delegation (phone v1.13.0, desktop v0.4.0)
+
+Status: built and locally checked; release pending CI.
+
+Done:
+1. Backup branch `backup-before-delegation-v1130` created from live main `1d7abeff`.
+2. Phone: `Delegation.kt` rules/session/records, `Tools.kt` tools and Abliterated block, `Sync.kt` reserved `dlg-` records in `tasks`, `MainActivity.kt` target runner with own memory and hand-off UI, `ChatAdapter.kt`/`item_handoff.xml`, `Bots.kt`/`Agent.kt` prompts. 9 new `DelegationTest.kt` tests.
+3. Desktop: `delegation.js`, `tools.js`, `prompt.js`, `sync.js`, `sync-service.js`, `main.js` target runner/hand-offs/botChat IPC, renderer hand-off lines/bot chat/Memory Hand-offs. 9 new `test/delegation.test.js` tests.
+4. Checks: full phone unit suite passes; full desktop suite passes (64 pass, 2 smoke skipped). Emulator UI proof `out/v1300/phone_0*.png` and `phone_*_ui.txt`: Rook delegated note.txt to Researcher, target chat showed task and result, target remembered a fact, final answer used the result, hand-off line tapped open Researcher chat; Abliterated refused delegation and DB/store hashes stayed identical. Mock two-client proof `out/v1300/proof.txt`: real hand-off, split 3 joined + 4th cap refused, loop/depth-2 refusal, 183 ms timeout reported, handed-out laptop order approval card then approved, Abliterated local/remote/control hashes and request count unchanged.
+5. Versions bumped: phone 1.13.0 versionCode 25; desktop 0.4.0; workflow artifact/tag names and docs updated.
+
+Open / unverified:
+- Real GitHub sync and a real Windows GUI/laptop approval run are unverified; mock GitHub API and Node harness used.
+- Electron window was not launched in this Linux VM (no display); desktop UI covered by syntax, tests and packaged asar check.
+- Release tags `v1.13.0` and `desktop-v0.4.0`, CI green and emulator install-over from official v1.12.0 to be confirmed after CI.
+
 ## 2026-12-25 - Milestone 24: Rook laptop control (phone v1.12.0, desktop v0.3.0)
 
 Status: done. Desktop and phone tests green, Windows/Android CI builds green, releases v1.12.0 and desktop-v0.3.0 published, two-client mock proof passed, phone install-over and Laptop screen checked on emulator.

@@ -9,6 +9,7 @@ contextBridge.exposeInMainWorld('rook', {
   send: (text, attachments, retry) => ipcRenderer.invoke('rook:send', { text, attachments, retry: !!retry }),
   stop: () => ipcRenderer.invoke('rook:stop'),
   memory: () => ipcRenderer.invoke('rook:memory'),
+  botChat: (botId) => ipcRenderer.invoke('rook:botChat', { botId }),
   deleteFact: (id) => ipcRenderer.invoke('rook:deleteFact', { id }),
   syncNow: () => ipcRenderer.invoke('rook:syncNow'),
   githubSignIn: () => ipcRenderer.invoke('rook:githubSignIn'),

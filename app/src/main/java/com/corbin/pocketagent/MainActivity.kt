@@ -106,6 +106,7 @@ class MainActivity : AppCompatActivity() {
     private val usedSkills = mutableListOf<String>()
     private lateinit var fileStore: FileStore
     private var activeTeam: AgentTeam? = null
+    private var pendingHandoffBotId: Long? = null
     private var busy = false
     private var currentStepIndex = -1
     private var internalNavigation = false
@@ -350,6 +351,7 @@ class MainActivity : AppCompatActivity() {
             }
         }
         adapter.onApprovalDecide = { id, approve -> decideApproval(id, approve) }
+        adapter.onOpenHandoff = { botId -> openHandoffChat(botId) }
         adapter.onBrowserTakeOver = { browser?.takeOver() }
         adapter.onBrowserDone = { browser?.doneIn() }
         adapter.onBrowserExpand = { openBrowserSheet() }
@@ -2017,6 +2019,41 @@ class MainActivity : AppCompatActivity() {
         startActivity(intent)
     }
 
+    /** Tapping a hand-off line opens that bot's own chat. If a job is running, opens when it finishes. */
+    private fun openHandoffChat(botId: Long) {
+        if (store.isIncognito()) return
+        val target = db.bot(botId)
+        if (target == null || target.archived) {
+            Toast.makeText(this, "That bot is not active any more.", Toast.LENGTH_SHORT).show()
+            return
+        }
+        if (busy) {
+            pendingHandoffBotId = botId
+            Toast.makeText(this, "Will open ${target.name}'s chat when this job finishes.", Toast.LENGTH_SHORT).show()
+            return
+        }
+        switchBotFromMenu(botId)
+    }
+
+    /** Live hand-off line in the caller's chat: running first, then done, timeout or failed. */
+    private fun handleDelegationRecord(activeMode: Mode, expectedCallerId: Long, rec: SyncRecord) {
+        if (activeMode != Mode.NORMAL || store.mode != activeMode || store.isIncognito()) return
+        val v = DelegationRules.parseRecord(rec) ?: return
+        if (v.callerBotId != expectedCallerId) return
+        runOnUiThread {
+            if (store.mode != activeMode || store.isIncognito() || activeBot.id != expectedCallerId) return@runOnUiThread
+            val idx = store.items().indexOfFirst { it is UiItem.Handoff && it.pieceId == v.pieceId }
+            val item = UiItem.Handoff(v.pieceId, v.callerBotId, v.targetBotId, v.targetName, v.task, v.status)
+            if (idx >= 0) {
+                store.items()[idx] = item
+                adapter.notifyItemChanged(idx)
+            } else {
+                store.items().add(item)
+                notifyAndScroll()
+            }
+        }
+    }
+
     /** Tapping a bot contact or a past chat opens that bot's chat in Normal mode. */
     private fun switchBotFromMenu(botId: Long) {
         closeSideMenu()
@@ -2101,6 +2138,15 @@ class MainActivity : AppCompatActivity() {
             }
         }
         if (!store.isIncognito()) {
+            try {
+                val rows = SyncManager.delegationRecords()
+                    .mapNotNull { DelegationRules.parseRecord(it) }
+                    .filter { it.callerBotId == activeBot.id }
+                    .sortedBy { it.createdAt }
+                for (v in rows) {
+                    store.items().add(UiItem.Handoff(v.pieceId, v.callerBotId, v.targetBotId, v.targetName, v.task, v.status))
+                }
+            } catch (e: Exception) { }
             try {
                 for (rec in approvalGate?.restoreWaiting().orEmpty()) {
                     val payload = rec.payload
@@ -2524,11 +2570,91 @@ class MainActivity : AppCompatActivity() {
         refreshSendState()
         refreshOpenTasks()
         val historySnapshot = store.history().toList()
+        val jobBotId = activeBot.id
 
         activeJob = lifecycleScope.launch {
             var team: AgentTeam? = null
+            var delegationSession: DelegationSession? = null
             try {
                 val helperLines = HashMap<String, Int>()
+                var sessionRef: DelegationSession? = null
+                if (isNormal) {
+                    val session = DelegationSession(
+                        scope = lifecycleScope,
+                        botsProvider = { db.bots().filter { !it.archived }.ifEmpty { listOf(activeBot) } },
+                        runPiece = { piece, depth, lineage ->
+                            val target = db.bot(piece.targetBotId) ?: throw IllegalStateException("Bot ${piece.targetName} is no longer active.")
+                            if (target.archived) throw IllegalStateException("Bot ${target.name} is archived.")
+                            if (store.mode != Mode.NORMAL || store.isIncognito()) throw IllegalStateException("Abliterated mode never runs handed-out pieces.")
+                            val targetMemory = MemoryService(db, incognito = { store.isIncognito() }, botId = target.id)
+                            val givenText = StringBuilder(piece.text)
+                            for (name in piece.files) {
+                                if (!DelegationRules.isTextFile(name)) continue
+                                try {
+                                    val f = fileStore.find(name)
+                                    if (f != null && f.isFile && f.length() in 1L..65536L) {
+                                        givenText.append("\n\nContents of ").append(name).append(":\n").append(f.readText())
+                                    }
+                                } catch (e: Exception) { }
+                            }
+                            val taskMessage = DelegationRules.contextMessage(piece.callerName, piece.task, givenText.toString(), piece.files)
+                            val prior = targetMemory.recentMessages(20).filter { it.role == "user" || it.role == "assistant" }
+                            targetMemory.saveMessage("user", taskMessage)
+                            val targetOps = ScopedDelegationOps(
+                                sessionRef ?: throw IllegalStateException("Delegation is not ready."),
+                                target.id, target.name, depth, lineage, piece.pieceId
+                            )
+                            val targetTools = ToolRunner(
+                                memory = targetMemory,
+                                files = fileStore,
+                                team = null,
+                                delegation = targetOps,
+                                agentName = target.name,
+                                depth = depth,
+                                onFileMade = { file -> offerMadeFile(file) },
+                                onSkillUsed = { name -> usedSkills.add(name) }
+                            )
+                            val targetSystem = BotPrompt.delegated(
+                                target,
+                                targetMemory.promptBlock(piece.task),
+                                db.skills(target.id),
+                                piece.callerName,
+                                depth,
+                                db.bots().filter { !it.archived && it.id != target.id }
+                            )
+                            val out = Agent(client).run(
+                                endpoints = endpoints,
+                                maxSteps = 8,
+                                history = prior + ChatMessage("user", taskMessage),
+                                tools = targetTools,
+                                system = targetSystem,
+                                onStepStart = { label -> safeLog("DELEGATE ${target.name} CALL: ${label.take(140)}") },
+                                onStepEnd = { label, ok, snippet ->
+                                    safeLog("DELEGATE ${target.name} END ok=$ok: ${label.take(140)}")
+                                    if (snippet.isNotBlank()) {
+                                        safeLog("DELEGATE ${target.name} RESULT: " + snippet.take(220).replace("\n", " | "))
+                                    }
+                                }
+                            )
+                            if (store.mode != Mode.NORMAL || store.isIncognito()) throw IllegalStateException("Abliterated mode never stores handed-out pieces.")
+                            targetMemory.saveMessage("assistant", out)
+                            SyncHooks.saved()
+                            out
+                        },
+                        publish = { rec ->
+                            if (store.mode == Mode.NORMAL && !store.isIncognito()) {
+                                lifecycleScope.launch {
+                                    try { SyncManager.submitDelegationRecord(rec) } catch (e: Exception) { }
+                                }
+                            }
+                        },
+                        onChange = { rec -> handleDelegationRecord(activeMode, jobBotId, rec) },
+                        isNormal = { isNormal && store.mode == Mode.NORMAL },
+                        isIncognito = { store.isIncognito() }
+                    )
+                    sessionRef = session
+                    delegationSession = session
+                }
                 val newTeam = AgentTeam(
                     scope = lifecycleScope,
                     memory = memory,
@@ -2598,10 +2724,14 @@ class MainActivity : AppCompatActivity() {
                 )
                 team = newTeam
                 activeTeam = newTeam
+                val rootOps = delegationSession?.let { s ->
+                    ScopedDelegationOps(s, activeBot.id, activeBot.name, 0, listOf(activeBot.id), "")
+                }
                 val mainTools = ToolRunner(
                     memory = memory,
                     files = fileStore,
                     team = newTeam,
+                    delegation = rootOps,
                     agentName = "main",
                     depth = 0,
                     onFileMade = { file -> offerMadeFile(file) },
@@ -2678,6 +2808,7 @@ class MainActivity : AppCompatActivity() {
                 }
             } finally {
                 team?.shutdown()
+                delegationSession?.shutdown()
                 if (activeTeam === team) activeTeam = null
                 store.items().removeAll { it is UiItem.Typing }
                 busy = false
@@ -2693,6 +2824,11 @@ class MainActivity : AppCompatActivity() {
                 refreshSendState()
                 notifyAndScroll()
                 refreshOpenTasks()
+                val pending = pendingHandoffBotId
+                if (pending != null && isNormal && store.mode == activeMode && !store.isIncognito()) {
+                    pendingHandoffBotId = null
+                    openHandoffChat(pending)
+                }
             }
         }
     }

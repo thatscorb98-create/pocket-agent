@@ -45,6 +45,9 @@ object SyncRules {
     fun remotePath(kind: String): String = "$REMOTE_DIR/$kind.json.enc"
     /** Reserved laptop-control records live in the tasks kind, not in user tasks. */
     fun isControlRecord(id: String): Boolean = id.startsWith("ctl-")
+    /** Reserved bot-delegation records live in the tasks kind too, never in user tasks. */
+    fun isDelegationRecord(id: String): Boolean = id.startsWith("dlg-")
+    fun isReservedTaskRecord(id: String): Boolean = isControlRecord(id) || isDelegationRecord(id)
     fun recordId(deviceId: String, kind: String, localId: String): String = "$deviceId-$kind-$localId"
     fun chatRecordId(botId: Long): String = "chat-bot-$botId"
     fun rookBotRecordId(): String = "bot-${BotRules.ROOK_ID}"
@@ -530,6 +533,7 @@ class SyncDbMirror(private val db: MemoryDb) {
                     sweep(records, kind, ids, present, now)
                 }
                 "tasks" -> {
+                    // Reserved ctl- and dlg- records already in the store are kept untouched by sweep.
                     val rows = db.syncTaskRows()
                     val present = HashSet<String>()
                     for (r in rows) {
@@ -640,7 +644,7 @@ class SyncDbMirror(private val db: MemoryDb) {
                 }
             }
             "tasks" -> {
-                if (SyncRules.isControlRecord(rec.id)) return
+                if (SyncRules.isReservedTaskRecord(rec.id)) return
                 val localId = ids.localFor(kind, rec.id)
                 if (rec.deleted) {
                     localId?.toLongOrNull()?.let { db.syncTaskDelete(it) }
@@ -828,6 +832,38 @@ object SyncManager {
         if (incognito()) return emptyList()
         val st = store ?: return emptyList()
         return st.read("tasks").filter { SyncRules.isControlRecord(it.id) }
+    }
+
+    /** Reads hand-off records stored in the existing tasks kind. Abliterated always sees none. */
+    fun delegationRecords(): List<SyncRecord> {
+        if (incognito()) return emptyList()
+        val st = store ?: return emptyList()
+        return st.read("tasks").filter { SyncRules.isDelegationRecord(it.id) && !it.deleted }.sortedBy { it.updatedAt }
+    }
+
+    /**
+     * Bot delegation (v1.13.0): reserved dlg- records in the existing tasks kind.
+     * Abliterated never writes them. The local store is written even before sign-in; sync runs when a token exists.
+     */
+    suspend fun submitDelegationRecord(record: SyncRecord): Boolean {
+        if (!SyncRules.isDelegationRecord(record.id)) return false
+        if (incognito()) return false
+        val st = store ?: return false
+        val wrote = mutex.withLock {
+            if (incognito()) false else {
+                val map = LinkedHashMap<String, SyncRecord>()
+                for (r in st.read("tasks")) map[r.id] = r
+                map[record.id] = record
+                st.write("tasks", map.values.toList())
+                true
+            }
+        }
+        if (!wrote) return false
+        if (!GitHubSession.token().isNullOrBlank()) {
+            runOne("delegation")
+            return !lastFailed
+        }
+        return true
     }
 
     suspend fun submitControlRecord(record: SyncRecord): Boolean {

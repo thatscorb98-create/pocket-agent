@@ -444,6 +444,7 @@ class DesktopMirror {
         }
         this.sweep(records, kind, ids, present, now);
       } else if (kind === 'tasks') {
+        // Reserved ctl- and dlg- records already in the store are kept untouched by sweep.
         const rows = Array.isArray(db.tasks) ? db.tasks : [];
         const present = new Set();
         for (const r of rows) {
@@ -538,8 +539,8 @@ class DesktopMirror {
         }
       }
     } else if (kind === 'tasks') {
-      // Reserved laptop-control records live in tasks but are not user tasks.
-      if (String(rec.id || '').startsWith('ctl-')) return;
+      // Reserved laptop-control and bot-delegation records live in tasks but are not user tasks.
+      if (String(rec.id || '').startsWith('ctl-') || String(rec.id || '').startsWith('dlg-')) return;
       const old = localId != null ? num(localId) : null;
       if (rec.deleted) {
         if (old != null) { const n = db.tasks.length; db.tasks = db.tasks.filter((t) => t.id !== old); changed = db.tasks.length !== n; }

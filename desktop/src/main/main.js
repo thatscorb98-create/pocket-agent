@@ -20,6 +20,7 @@ const GitHub = require('../lib/github');
 const { SyncService } = require('../lib/sync-service');
 const { SyncRules } = require('../lib/sync');
 const Control = require('../lib/control');
+const Delegation = require('../lib/delegation');
 
 const VERSION = require('../../package.json').version;
 const NORMAL = 'NORMAL';
@@ -69,7 +70,7 @@ const syncService = new SyncService({
   onPulled: () => {
     if (mode !== NORMAL) return;
     loadNormalSession();
-    sendEvent({ type: 'sync', chat: displayItems(), sync: syncService.status() });
+    sendEvent({ type: 'sync', chat: displayItems(), handoffs: syncService.delegationRecords(), sync: syncService.status() });
   },
   onStatus: () => {
     if (mode !== NORMAL) return;
@@ -162,6 +163,7 @@ function state() {
     version: VERSION,
     busy,
     chat: displayItems(),
+    handoffs: mode === ABLITERATED ? [] : syncService.delegationRecords(),
     keys: st,
     sync: syncService.status(),
     control: controlService.uiState(),
@@ -177,6 +179,68 @@ function systemFor(text) {
 function endpointsFor(hasImages) {
   const all = keysLib.endpointsForMode(mode, keys);
   return Endpoints.forAttachments(all, hasImages);
+}
+
+function activeBots() {
+  const db = store.load();
+  return Array.isArray(db.bots) && db.bots.length ? db.bots : [{ id: 1, name: 'Rook', job: 'Primary bot.', archived: false }];
+}
+
+function makeDelegationOps(session, bot, depth, lineage, parentId) {
+  return {
+    delegate: (args) => session.delegate({
+      ...args,
+      callerBotId: Number(bot.id),
+      callerName: String(bot.name || 'Rook'),
+      depth,
+      lineage,
+      parentId: args.parentId || parentId || '',
+    }),
+    join: (args) => session.join(args),
+  };
+}
+
+/** Runs one handed-out piece in the target bot's own chat with its own memory and tools. */
+async function runDelegatedPiece(session, piece, depth, lineage, signal, parentId) {
+  if (mode === ABLITERATED) throw new Error('Abliterated mode never runs handed-out pieces.');
+  const db = store.load();
+  const bot = (Array.isArray(db.bots) ? db.bots : []).find((b) => Number(b.id) === Number(piece.targetBotId));
+  if (!bot || bot.archived) throw new Error(`Bot ${piece.targetName || piece.targetBotId} is no longer active.`);
+  const targetMemory = new Memory.MemoryService(store, {
+    incognito: () => mode === ABLITERATED,
+    botId: Number(bot.id),
+  });
+  if (mode === ABLITERATED) throw new Error('Abliterated mode never runs handed-out pieces.');
+  const taskMessage = Delegation.DelegationRules.contextMessage(piece.callerName, piece.task, piece.text, piece.files);
+  const prior = targetMemory.recentMessages(20)
+    .filter((m) => m.role === 'user' || m.role === 'assistant')
+    .map((m) => ({ role: m.role, content: m.content, attachments: [] }));
+  targetMemory.saveMessage('user', taskMessage);
+  const history = [...prior, { role: 'user', content: taskMessage, attachments: [] }];
+  const targetRunner = new Tools.ToolRunner({
+    memory: targetMemory,
+    files,
+    readers: Readers,
+    delegation: makeDelegationOps(session, { id: Number(bot.id), name: bot.name }, depth, lineage, parentId),
+  });
+  const eps = endpointsFor(false);
+  if (!eps.length) throw new Error('No model key is available for a handed-out piece.');
+  const out = await Agent.run({
+    endpoints: eps,
+    system: Prompt.delegatedSystem(bot, targetMemory.promptBlock(piece.task), piece.callerName, depth),
+    history,
+    tools: targetRunner,
+    maxSteps: 8,
+    chatImpl: Models.chat,
+    signal,
+    onStepStart: (label) => { if (mode === NORMAL) sendEvent({ type: 'botStep', botId: Number(bot.id), state: 'running', label }); },
+    onStepEnd: (label, ok) => { if (mode === NORMAL) sendEvent({ type: 'botStep', botId: Number(bot.id), state: ok ? 'done' : 'failed', label }); },
+  });
+  if (mode === ABLITERATED) throw new Error('Abliterated mode never stores handed-out pieces.');
+  const result = String(out || '').trim();
+  targetMemory.saveMessage('assistant', result);
+  syncService.requestSync();
+  return result;
 }
 
 async function runTurn(text, attachments, retry) {
@@ -212,10 +276,28 @@ async function runTurn(text, attachments, retry) {
   const taskId = isNormal ? memory.startTask(shownText || 'Read the attached file') : null;
   if (isNormal) memory.saveMessage('user', shownText || 'Read the attached file');
 
+  let delegationSession = null;
+  if (isNormal) {
+    delegationSession = new Delegation.DelegationSession({
+      bots: () => activeBots(),
+      runPiece: (piece, depth, lineage, signal) => runDelegatedPiece(delegationSession, piece, depth, lineage, signal, piece.pieceId),
+      publish: async (record) => {
+        if (mode !== NORMAL) return;
+        await syncService.upsertDelegation(record);
+      },
+      onChange: (record) => {
+        if (mode !== NORMAL) return;
+        sendEvent({ type: 'handoff', handoff: Delegation.DelegationRules.parseRecord(record) });
+      },
+      isNormal: () => activeMode === NORMAL && mode === NORMAL,
+      isIncognito: () => mode === ABLITERATED,
+    });
+  }
   const runner = new Tools.ToolRunner({
     memory,
     files,
     readers: Readers,
+    delegation: delegationSession ? makeDelegationOps(delegationSession, { id: 1, name: 'Rook' }, 0, [1], '') : null,
     onFileMade: (file) => sendEvent({ type: 'file', name: path.basename(file), path: file }),
     openFile: async (file) => {
       const err = await shell.openPath(file);
@@ -267,6 +349,7 @@ async function runTurn(text, attachments, retry) {
     }
     return { ok: true };
   } finally {
+    if (delegationSession) { try { await delegationSession.shutdown(); } catch (e) { /* ignore */ } }
     busy = false;
     abort = null;
     sendEvent({ type: 'done' });
@@ -329,7 +412,18 @@ function registerIpc() {
     const bots = inc ? [] : (db.bots || []).map((b) => ({ id: b.id, name: b.name, job: b.job, color: b.color, archived: !!b.archived, createdAt: b.createdAt }));
     const skills = inc ? [] : (db.skills || []).map((x) => ({ id: x.id, botId: x.botId, name: x.name, whenToUse: x.whenToUse, steps: x.steps, updatedAt: x.updatedAt }));
     const chats = syncService.chatsSummary();
-    return { facts, tasks, bots, skills, chats, path: path.join(appDataDir(), 'memory.json'), syncFolder: path.join(appDataDir(), 'sync'), incognito: inc };
+    const handoffs = inc ? [] : syncService.delegationRecords();
+    return { facts, tasks, bots, skills, chats, handoffs, path: path.join(appDataDir(), 'memory.json'), syncFolder: path.join(appDataDir(), 'sync'), incognito: inc };
+  });
+
+  ipcMain.handle('rook:botChat', (e, { botId }) => {
+    if (mode === ABLITERATED) return { ok: false, error: 'Bot chats are off in Abliterated mode.' };
+    const bot = activeBots().find((b) => Number(b.id) === Number(botId));
+    if (!bot) return { ok: false, error: 'That bot is not in the bot list yet. Sync with the phone first.' };
+    const botMemory = new Memory.MemoryService(store, { incognito: () => false, botId: Number(bot.id) });
+    const messages = botMemory.recentMessages(100).map((m) => ({ id: m.id, role: m.role, content: m.content, createdAt: m.createdAt }));
+    const handoffs = syncService.delegationRecords().filter((h) => Number(h.callerBotId) === Number(bot.id) || Number(h.targetBotId) === Number(bot.id));
+    return { ok: true, bot: { id: Number(bot.id), name: bot.name || 'Bot', job: bot.job || '' }, messages, handoffs };
   });
 
   ipcMain.handle('rook:deleteFact', (e, { id }) => {
@@ -372,7 +466,7 @@ function registerIpc() {
     });
     if (result.ok) {
       await syncService.pull();
-      sendEvent({ type: 'sync', chat: mode === NORMAL ? displayItems() : [], sync: syncService.status() });
+      sendEvent({ type: 'sync', chat: mode === NORMAL ? displayItems() : [], handoffs: mode === NORMAL ? syncService.delegationRecords() : [], sync: syncService.status() });
     }
     return { ...result, sync: syncService.status() };
   });

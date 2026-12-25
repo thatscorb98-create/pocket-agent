@@ -28,6 +28,9 @@ class ChatAdapter : RecyclerView.Adapter<RecyclerView.ViewHolder>() {
     /** Called when Corbin taps Approve (true) or Deny (false) on an approval card. */
     var onApprovalDecide: ((Long, Boolean) -> Unit)? = null
 
+    /** Called when Corbin taps a hand-off line; opens that bot's chat. */
+    var onOpenHandoff: ((Long) -> Unit)? = null
+
     /** Live browser card actions: take over, finish taking over, expand, and attach the WebView slot. */
     var onBrowserTakeOver: (() -> Unit)? = null
     var onBrowserDone: (() -> Unit)? = null
@@ -96,6 +99,7 @@ class ChatAdapter : RecyclerView.Adapter<RecyclerView.ViewHolder>() {
         is UiItem.Suggestion -> 8
         is UiItem.Approval -> 9
         is UiItem.Browser -> 10
+        is UiItem.Handoff -> 11
         UiItem.Typing -> 7
     }
 
@@ -112,6 +116,7 @@ class ChatAdapter : RecyclerView.Adapter<RecyclerView.ViewHolder>() {
             8 -> R.layout.item_suggestion
             9 -> R.layout.item_approval
             10 -> R.layout.item_browser_card
+            11 -> R.layout.item_handoff
             else -> R.layout.item_typing
         }
         val view = inflater.inflate(layout, parent, false)
@@ -535,6 +540,21 @@ class ChatAdapter : RecyclerView.Adapter<RecyclerView.ViewHolder>() {
                 }
             }
             is UiItem.Browser -> bindBrowser(holder, item, true)
+            is UiItem.Handoff -> {
+                val card = holder.itemView.findViewById<LinearLayout>(R.id.handoffCard)
+                card.background = Ui.cardBackground(density, palette.stepFill, palette.stepFill, palette.stepStroke, 18f)
+                val tv = holder.itemView.findViewById<TextView>(R.id.handoffText)
+                tv.text = DelegationRules.handoffLine(item.targetName, item.task, item.status)
+                tv.setTextColor(
+                    when (item.status) {
+                        "failed", "timeout" -> palette.errorText
+                        "done" -> palette.successText
+                        else -> palette.textSecondary
+                    }
+                )
+                card.setOnClickListener { onOpenHandoff?.invoke(item.targetBotId) }
+                card.contentDescription = "Hand-off to ${item.targetName}. Tap to open its chat."
+            }
             UiItem.Typing -> {
                 val card = holder.itemView.findViewById<LinearLayout>(R.id.typingCard)
                 card.background = Ui.cardBackground(density, palette.cardTop, palette.cardBottom, palette.cardStroke, 18f)

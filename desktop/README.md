@@ -1,21 +1,31 @@
-# Rook for Windows (desktop 0.3.0)
+# Rook for Windows (desktop 0.4.0)
 
-Rook 0.3.0 for Windows 10 and 11 x64. Same look, free models, tools and behaviour as the Rook Android app, and now the same shared memory as the phone. Plain JavaScript Electron app, no build step.
+Rook 0.4.0 for Windows 10 and 11 x64. Same look, free models, tools and behaviour as the Rook Android app, the same shared memory as the phone, laptop control, and agent delegation between bots. Plain JavaScript Electron app, no build step.
 
 All desktop code is in this `desktop/` folder. One workflow, `.github/workflows/desktop.yml`, builds and releases it. No Android file is changed.
 
 ## Install (for Corbin)
 
-1. Open the desktop 0.2.0 release: <https://github.com/thatscorb98-create/pocket-agent/releases/tag/desktop-v0.3.0>
-   Direct installer link: <https://github.com/thatscorb98-create/pocket-agent/releases/download/desktop-v0.3.0/Rook-Setup-0.3.0.exe>
-2. Download **`Rook-Setup-0.3.0.exe`** and run it. Choose the folder if you want, then Next and Install. Rook adds a Desktop shortcut and a Start menu shortcut.
-   - Or download **`Rook-0.3.0-win.zip`**, unzip it anywhere, and run `Rook.exe` (portable: nothing is installed).
+1. Open the desktop 0.4.0 release: <https://github.com/thatscorb98-create/pocket-agent/releases/tag/desktop-v0.4.0>
+   Direct installer link: <https://github.com/thatscorb98-create/pocket-agent/releases/download/desktop-v0.4.0/Rook-Setup-0.4.0.exe>
+2. Download **`Rook-Setup-0.4.0.exe`** and run it. Choose the folder if you want, then Next and Install. Rook adds a Desktop shortcut and a Start menu shortcut.
+   - Or download **`Rook-0.4.0-win.zip`**, unzip it anywhere, and run `Rook.exe` (portable: nothing is installed).
 3. Open **Rook**. The model keys and the shared-memory key are baked into the build. There is no key setup.
 4. In **Settings** tap **Sign in to GitHub** once if the laptop is not signed in. The browser opens `github.com/login/device`; enter the code shown in Settings. No token typing. If GitHub is already connected on the phone, this is the only step needed on the laptop.
 
 Windows may show "Windows protected your PC" because the installer is not code-signed. Click **More info** then **Run anyway**.
 
-## What is in 0.3.0
+## What is in 0.4.0
+
+- **Agent delegation (piece 13)** (`src/lib/delegation.js`, `src/lib/tools.js`): same rules as the phone. `delegate_to_bot` (bot name or id, plain task, optional text and file names) and `join_delegations`. The target bot runs in its own bot chat with its own memory and tools; only the task and result cross. At most 3 handed-out pieces at once, depth cap 2 (loops refused), 60 s timeout per piece and 65 s join timeout.
+- **Hand-off lines and bot chat**: the caller chat shows `→ <bot> took: <task> · running/done/timed out`; tap it to open that bot's chat. `rook:botChat` IPC and a bot chat view show the target's synced `bot_messages`. Memory shows a Hand-offs section. Hand-off lines are saved with the chat.
+- **Sync**: hand-offs are reserved `dlg-` records inside the existing `tasks` kind, shared with the phone. Desktop mirror skips `ctl-` and `dlg-` in user tasks.
+- **Abliterated**: never delegates, never accepts, never sees a hand-off; local/remote hashes, request count and control state unchanged.
+- **Laptop control**: a handed-out piece can send a control order; it still shows the approval card on the laptop and requires Corbin's approval.
+- **Tests**: `test/delegation.test.js` (9 tests) covers cap, depth, timeout, join, Abliterated block and store round trip. Full suite plus the existing sync/control tests.
+- Everything from 0.3.0 (laptop control, shared memory, GitHub sign-in) stays.
+
+## What was in 0.3.0
 
 - **Laptop control from the phone (OFF by default)** (`src/lib/control.js`, `src/lib/control-log.js`):
   - Settings has one switch: **Let Rook control this laptop**. It starts OFF. When OFF, phone orders do nothing and the phone row shows Control: OFF.
@@ -98,7 +108,7 @@ npm ci
 npm run dist
 ```
 
-Output in `desktop\dist\`: `Rook-Setup-0.3.0.exe` (NSIS installer, x64) and `Rook-0.3.0-win.zip` (portable zip).
+Output in `desktop\dist\`: `Rook-Setup-0.4.0.exe` (NSIS installer, x64) and `Rook-0.4.0-win.zip` (portable zip).
 
 ## How this maps to the phone app
 
@@ -113,8 +123,8 @@ Output in `desktop\dist\`: `Rook-Setup-0.3.0.exe` (NSIS installer, x64) and `Roo
 | `Tools.kt` | `tools.js` |
 | `Palette.kt` | `src/renderer/styles.css` |
 
-## What is not in 0.3.0
+## What is not in 0.4.0
 
-- Named bot switching on the laptop is not built yet; the synced bots are stored and shown in Memory.
+- Named bot switching outside a hand-off is not built yet; the synced bots are stored and shown in Memory, and a hand-off line opens the target bot chat.
 - The desktop does not edit skills or bots; it stores, shows and re-shares the phone's records.
 - Laptop control has no registry, admin or uninstall actions by design.

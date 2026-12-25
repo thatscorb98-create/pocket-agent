@@ -192,6 +192,35 @@ class SyncService {
       .sort((a, b) => b.updatedAt - a.updatedAt);
   }
 
+  /** Hand-off records stored in the existing tasks kind as reserved dlg- records. Empty in Abliterated. */
+  delegationRecords() {
+    if (this.isAbliterated()) return [];
+    const { DelegationRules } = require('./delegation');
+    return this.store.read('tasks')
+      .filter((r) => !r.deleted && DelegationRules.isRecord(r.id))
+      .map((r) => DelegationRules.parseRecord(r))
+      .filter(Boolean)
+      .sort((a, b) => a.createdAt - b.createdAt);
+  }
+
+  /** Saves a handed-out piece so the phone and laptop see it. Never writes in Abliterated mode. */
+  async upsertDelegation(record) {
+    if (this.isAbliterated()) return false;
+    const { DelegationRules } = require('./delegation');
+    if (!record || !DelegationRules.isRecord(record.id)) return false;
+    await this.applyLocal((store) => {
+      if (this.isAbliterated()) return;
+      const rows = store.read('tasks');
+      const at = Math.max(1, Number(record.updatedAt) || Date.now());
+      const idx = rows.findIndex((r) => r.id === record.id);
+      const next = { id: record.id, deleted: false, updatedAt: at, data: record.data || {} };
+      if (idx >= 0) rows[idx] = next; else rows.push(next);
+      store.write('tasks', rows);
+    });
+    this.requestSync();
+    return true;
+  }
+
   stop() {
     if (this._debounceTimer) { clearTimeout(this._debounceTimer); this._debounceTimer = null; }
     if (this._retryTimer) { clearTimeout(this._retryTimer); this._retryTimer = null; }

@@ -25,6 +25,10 @@ let pendingAttachments = [];
 let currentView = 'chat';
 let syncState = null;
 let lastGithubCode = null;
+let currentHandoffs = [];
+let handoffNodes = new Map();
+let botChat = null;
+let pendingBotChat = null;
 
 function el(tag, cls, text) {
   const n = document.createElement(tag);
@@ -181,14 +185,109 @@ function markLastAgentRetry() {
   last.appendChild(retry);
 }
 
+function handoffLineText(h) {
+  const target = (h && h.targetName) || 'bot';
+  const task = String((h && h.task) || '').replace(/\s+/g, ' ').trim();
+  const short = task.length > 70 ? task.slice(0, 69).trimEnd() + '…' : task;
+  const status = String((h && h.status) || 'running');
+  const suffix = status === 'running' ? '' : status === 'done' ? ' · done' : status === 'timeout' ? ' · timed out' : status === 'cancelled' ? ' · stopped' : ' · failed';
+  return `→ ${target} took: ${short}${suffix}`;
+}
+
+function addHandoffLine(h) {
+  if (mode === 'ABLITERATED' || !h) return;
+  const key = String(h.pieceId || h.recordId || '');
+  const existing = key ? handoffNodes.get(key) : null;
+  const text = handoffLineText(h);
+  if (existing) {
+    existing.textContent = text;
+    existing.dataset.status = h.status || 'running';
+    return;
+  }
+  const line = el('button', 'handoff-line', text);
+  line.type = 'button';
+  line.dataset.status = h.status || 'running';
+  line.dataset.pieceId = key;
+  line.title = 'Open ' + ((h.targetName) || 'bot') + "'s chat";
+  line.onclick = () => openBotChat(h.targetBotId);
+  $('messages').appendChild(line);
+  if (key) handoffNodes.set(key, line);
+  scrollToBottom();
+}
+
+function renderBotChat(r) {
+  const head = $('botChatHead');
+  head.innerHTML = '';
+  const top = el('div', 'botchat-top');
+  const back = el('button', 'mini-btn botchat-back', '← Back to Rook');
+  back.onclick = () => showView('chat');
+  top.appendChild(back);
+  top.appendChild(el('h2', 'botchat-title', (r.bot.name || 'Bot') + ' — own chat'));
+  head.appendChild(top);
+  if (r.bot.job && r.bot.job.trim()) head.appendChild(el('div', 'muted', r.bot.job));
+  head.appendChild(el('div', 'page-lead', 'This bot has its own memory and chat. Only the handed-out task, the text and the result cross between bots, never the whole chat.'));
+  const box = $('botChatMessages');
+  box.innerHTML = '';
+  if (!r.messages || r.messages.length === 0) {
+    box.appendChild(el('div', 'empty', 'No messages in this bot\'s chat yet.'));
+  } else {
+    for (const m of r.messages) {
+      const row = el('div', 'bubble-row ' + (m.role === 'user' ? 'user' : 'agent'));
+      const b = el('div', 'bubble ' + (m.role === 'user' ? 'user-bubble' : 'agent-bubble'));
+      b.appendChild(el('p', 'bubble-text', m.content));
+      row.appendChild(b);
+      box.appendChild(row);
+    }
+  }
+  for (const h of (r.handoffs || [])) {
+    if (Number(h.callerBotId) === Number(r.bot.id)) {
+      const line = el('button', 'handoff-line', handoffLineText(h));
+      line.type = 'button';
+      line.onclick = () => openBotChat(h.targetBotId);
+      box.appendChild(line);
+    }
+  }
+}
+
+async function openBotChat(botId) {
+  if (mode === 'ABLITERATED') return;
+  if (busy) {
+    pendingBotChat = botId;
+    toast('Wait for the current task to finish first.');
+    return;
+  }
+  const r = await window.rook.botChat(botId);
+  if (!r.ok) { toast(r.error || 'Could not open that bot chat.'); return; }
+  botChat = r;
+  currentView = 'botChat';
+  for (const v of ['chat', 'memory', 'settings', 'botChat']) {
+    $(v + 'View').classList.toggle('hidden', v !== 'botChat');
+  }
+  document.querySelectorAll('.tab-btn').forEach((b) => b.classList.remove('active'));
+  $('memoryBtn').classList.remove('active');
+  $('settingsBtn').classList.remove('active');
+  renderBotChat(r);
+  const sc = $('botChatView').querySelector('.chat-scroll');
+  if (sc) sc.scrollTop = sc.scrollHeight;
+}
+
 function renderChat(items) {
   $('messages').innerHTML = '';
   live = null;
-  if (!items || items.length === 0) { renderWelcome(); return; }
-  items.forEach((m, i) => {
-    if (m.role === 'user') addUserBubble(m.content, null);
-    else addAgentBubble(m.content, false, i === items.length - 1);
-  });
+  handoffNodes = new Map();
+  if (!items || items.length === 0) {
+    renderWelcome();
+  } else {
+    items.forEach((m, i) => {
+      if (m.role === 'user') addUserBubble(m.content, null);
+      else addAgentBubble(m.content, false, i === items.length - 1);
+    });
+  }
+  if (mode === 'NORMAL') {
+    for (const h of currentHandoffs) {
+      if (Number(h.callerBotId) === 1) addHandoffLine(h);
+    }
+  }
   scrollToBottom();
 }
 
@@ -280,21 +379,37 @@ function handleEvent(ev) {
     if (live && !live.step) { live.row.remove(); live = null; }
     live = null;
     addAgentBubble(ev.text, true, false);
+  } else if (ev.type === 'handoff') {
+    if (mode === 'NORMAL' && ev.handoff) {
+      const h = ev.handoff;
+      const idx = currentHandoffs.findIndex((x) => String(x.pieceId) === String(h.pieceId));
+      if (idx >= 0) currentHandoffs[idx] = h; else currentHandoffs.push(h);
+      if (Number(h.callerBotId) === 1 && (currentView === 'chat' || handoffNodes.has(String(h.pieceId)))) addHandoffLine(h);
+      if (currentView === 'memory') renderMemory();
+      if (currentView === 'botChat' && botChat && (Number(botChat.bot.id) === Number(h.targetBotId) || Number(botChat.bot.id) === Number(h.callerBotId))) {
+        window.rook.botChat(botChat.bot.id).then((r) => { if (r.ok && currentView === 'botChat') { botChat = r; renderBotChat(r); } });
+      }
+    }
   } else if (ev.type === 'done') {
     if (live && live.step) live = null;
     if (live && !live.t.textContent.trim()) { live.row.remove(); live = null; }
     setBusy(false);
     autoGrow();
     markLastAgentRetry();
+    if (pendingBotChat != null) { const id = pendingBotChat; pendingBotChat = null; openBotChat(id); }
   } else if (ev.type === 'githubCode') {
     lastGithubCode = ev;
     const hint = $('syncAuthHint');
     if (hint) hint.textContent = `Enter code ${ev.userCode} at github.com/login/device (browser opened). Waiting for approval...`;
   } else if (ev.type === 'sync') {
     syncState = ev.sync || syncState;
+    if (ev.handoffs) currentHandoffs = ev.handoffs;
     if (ev.chat && !busy && currentView === 'chat' && mode === 'NORMAL') renderChat(ev.chat);
     if (currentView === 'settings') renderSettings();
     else if (currentView === 'memory') renderMemory();
+    else if (currentView === 'botChat' && botChat) {
+      window.rook.botChat(botChat.bot.id).then((r) => { if (r.ok && currentView === 'botChat') { botChat = r; renderBotChat(r); } });
+    }
   } else if (ev.type === 'syncStatus') {
     syncState = ev.sync || syncState;
     if (currentView === 'settings') renderSettings();
@@ -308,6 +423,11 @@ async function switchMode(target) {
   const r = await window.rook.setMode(target);
   if (!r.ok) { toast(r.error || 'Could not switch mode.'); return; }
   applyMode(r.mode);
+  currentHandoffs = r.handoffs || [];
+  pendingBotChat = null;
+  botChat = null;
+  if (r.mode === 'ABLITERATED') currentHandoffs = [];
+  showView('chat');
   renderChat(r.chat);
   pendingAttachments = [];
   renderAttachStatus();
@@ -322,9 +442,10 @@ async function switchMode(target) {
 
 function showView(view) {
   currentView = view;
-  for (const v of ['chat', 'memory', 'settings']) {
+  for (const v of ['chat', 'memory', 'settings', 'botChat']) {
     $(v + 'View').classList.toggle('hidden', v !== view);
   }
+  if (view !== 'botChat') { botChat = null; }
   document.querySelectorAll('.tab-btn').forEach((b) => b.classList.toggle('active', b.dataset.view === view));
   $('memoryBtn').classList.toggle('active', view === 'memory');
   $('settingsBtn').classList.toggle('active', view === 'settings');
@@ -399,6 +520,20 @@ async function renderMemory() {
     c.appendChild(el('h3', null, sk.name));
     if (sk.whenToUse && sk.whenToUse.trim()) c.appendChild(el('div', 'muted', 'When: ' + sk.whenToUse));
     if (sk.steps && sk.steps.trim()) c.appendChild(el('p', null, sk.steps));
+    body.appendChild(c);
+  }
+  body.appendChild(el('div', 'page-section-title', `Hand-offs (${(m.handoffs || []).length})`));
+  if (!m.handoffs || m.handoffs.length === 0) body.appendChild(el('div', 'empty', 'No handed-out pieces yet. In Normal mode a bot can hand a piece to another bot with delegate_to_bot.'));
+  for (const h of (m.handoffs || [])) {
+    const c = el('div', 'card handoff-card');
+    c.appendChild(el('h3', null, `→ ${h.targetName || 'bot'} took: ${(h.task || '').slice(0, 90)}`));
+    c.appendChild(el('div', 'muted', `From ${h.callerName || 'bot'} · ${h.status} · piece ${h.pieceId}`));
+    if (h.result && h.result.trim()) c.appendChild(el('p', null, h.result.trim().slice(0, 500)));
+    const row = el('div', 'card-actions');
+    const open = el('button', 'mini-btn', `Open ${h.targetName || 'bot'} chat`);
+    open.onclick = () => openBotChat(h.targetBotId);
+    row.appendChild(open);
+    c.appendChild(row);
     body.appendChild(c);
   }
   body.appendChild(el('div', 'page-section-title', 'Store files'));
@@ -589,6 +724,7 @@ async function init() {
   window.rook.onEvent(handleEvent);
   const s = await window.rook.init();
   syncState = s.sync || null;
+  currentHandoffs = s.handoffs || [];
   applyMode(s.mode);
   renderChat(s.chat);
 

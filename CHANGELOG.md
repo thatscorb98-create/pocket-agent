@@ -2,6 +2,31 @@
 
 All versions of Rook (formerly Fixer) for Android (`com.corbin.pocketagent`). Newest first.
 
+## Desktop 0.4.0 - 2026-12-25
+
+Rook for Windows desktop 0.4.0: agent delegation between bots, matching phone 1.13.0.
+
+### Delegation
+- New `desktop/src/lib/delegation.js`: `DelegationRules`, `DelegationSession`, reserved `dlg-` records in the existing `tasks` sync kind. Cap 3 handed-out pieces at once, depth 2 with loop refusal, 60 s piece timeout, 65 s join timeout.
+- `desktop/src/lib/tools.js`: `delegate_to_bot` and `join_delegations` with Abliterated block. `desktop/src/lib/prompt.js`: delegation note for Normal; explicitly off in Abliterated.
+- `desktop/src/main/main.js`: target bot piece runs in its own bot chat with its own memory and tools; `activeBots` and `handoffs` in state/memory; `rook:botChat` IPC. `desktop/src/lib/sync-service.js`: delegation records and guarded upsert; `sync.js` mirror skips `ctl-`/`dlg-` user-task records.
+- Renderer: hand-off lines in chat (`→ Bot took: task · status`), clicking opens the bot chat, Hand-offs section in Memory.
+- A handed-out laptop-control order still shows the approval card and waits for Corbin.
+- `desktop/test/delegation.test.js` (9 tests): cap, depth, timeout, join, Abliterated block, store round trip. Full desktop suite locally: 64 pass, 2 smoke skipped without keys, 0 fail.
+- Two-client mock proof `out/v1300/proof.txt`: real hand-off, split 3 joined + 4th cap refusal, loop/depth-2 refusal, timeout reported, handed-out laptop order approval card and approval, Abliterated local/remote/control hashes and request count unchanged.
+- Release tag `desktop-v0.4.0`. Real GitHub use and a real Windows GUI run remain unverified; mock GitHub API used.
+
+## 1.13.0 - 2026-12-25
+
+Rook phone 1.13.0: Rook agent delegation (piece 13).
+
+- New `Delegation.kt`: `DelegationRules`, `DelegationSession`, `ScopedDelegationOps`; records are reserved `dlg-` records in the existing `tasks` sync kind, so phone and laptop see them with no new kind or crypto change.
+- `Tools.kt`: `delegate_to_bot` (bot name/id, plain task, text, files; `wait=false` returns a piece id) and `join_delegations`. Cap 3 handed-out pieces at once, depth 2, loop refusal, 60 s piece timeout, 65 s join timeout. Abliterated refuses to hand out, accept or see a hand-off.
+- `MainActivity.kt`: target bot runs the piece in its own chat with its own `MemoryService`, own `bot_messages`, own tools and memory; small handed text files are included in the task message. Only task and result cross. Caller chat shows a tappable hand-off line (`→ Bot took: ... · done`); tapping opens that bot's chat; lines persist with the chat. `ChatAdapter.kt`/`item_handoff.xml` render the line.
+- `Bots.kt`/`Agent.kt`: delegated target prompt; Normal job prompt includes delegation; Abliterated delegation explicitly off.
+- `Sync.kt`: reserved `dlg-` records skipped in user task lists; `SyncManager.delegationRecords`/`submitDelegationRecord` guard Abliterated and missing token.
+- Tests: `DelegationTest.kt` (9 tests) for cap, depth, timeout, join, Abliterated block and store round trip. Full local suite locally: 254 pass. Emulator UI proof in `out/v1300/`: hand-off line, tap opened Researcher chat with task and result, final answer in Rook chat, Abliterated refusal with unchanged DB/store hashes. Mock two-client proof in `out/v1300/proof.txt`; handed-out laptop-control order still shows the approval card. Version 1.13.0, versionCode 25, installs over v1.12.0. Real GitHub sync and a real Windows GUI run remain unverified; mock GitHub API used.
+
 ## Desktop 0.3.0 - 2026-12-25
 
 Rook for Windows desktop 0.3.0: optional laptop control from the phone.

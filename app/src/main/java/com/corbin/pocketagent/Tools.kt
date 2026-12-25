@@ -248,6 +248,7 @@ class ToolRunner(
     private val picker: suspend () -> Attachment? = { AttachBridge.pickFile() },
     private val web: WebOps = BrowserWeb,
     private val team: TeamOps? = null,
+    private val delegation: DelegationOps? = null,
     private val agentName: String = "main",
     private val depth: Int = 0,
     private val phone: PhoneOps = PhoneBridge,
@@ -342,6 +343,44 @@ class ToolRunner(
                     } else {
                         val wait = if (a.has("wait_ms")) a.optLong("wait_ms", 0L).coerceIn(0L, 15_000L) else 0L
                         val r = team.readInbox(agentName, wait)
+                        ToolResult(r, !r.startsWith("Error"))
+                    }
+                }
+                "delegate_to_bot" -> {
+                    if (memory.isIncognito()) {
+                        ToolResult("Error: delegation is off in Abliterated mode. Nothing was handed out.", false)
+                    } else if (delegation == null) {
+                        ToolResult("Error: bot delegation is not available in this chat.", false)
+                    } else {
+                        val bot = a.optString("bot", a.optString("name", a.optString("agent", a.optString("to", "")))).trim()
+                        val task = a.optString("task", a.optString("brief", "")).trim()
+                        if (bot.isEmpty()) ToolResult("Error: say which bot should take the piece (bot name or id).", false)
+                        else if (task.isEmpty()) ToolResult("Error: say what the piece is in plain words (task).", false)
+                        else {
+                            val text = a.optString("text", a.optString("input", a.optString("context", a.optString("notes", ""))))
+                            val files = DelegationRules.filesFrom(a)
+                            val wait = if (a.has("wait")) a.optBoolean("wait", true) else true
+                            val parent = a.optString("parent_id", a.optString("parentId", ""))
+                            val r = delegation.delegate(bot, task, text, files, wait, parent)
+                            ToolResult(r, !r.startsWith("Error"))
+                        }
+                    }
+                }
+                "join_delegations" -> {
+                    if (memory.isIncognito()) {
+                        ToolResult("Error: delegation is off in Abliterated mode. Nothing was joined.", false)
+                    } else if (delegation == null) {
+                        ToolResult("Error: bot delegation is not available in this chat.", false)
+                    } else {
+                        val ids = mutableListOf<String>()
+                        val arr = a.optJSONArray("ids")
+                        if (arr != null) {
+                            for (i in 0 until arr.length()) arr.optString(i).trim().takeIf { it.isNotEmpty() }?.let { ids.add(it) }
+                        } else {
+                            a.optString("ids", "").split(",").map { it.trim() }.filter { it.isNotEmpty() }.forEach { ids.add(it) }
+                        }
+                        val waitMs = if (a.has("wait_ms")) a.optLong("wait_ms", DelegationRules.JOIN_TIMEOUT_MS).coerceIn(0L, 120_000L) else DelegationRules.JOIN_TIMEOUT_MS
+                        val r = delegation.join(ids, waitMs)
                         ToolResult(r, !r.startsWith("Error"))
                     }
                 }
@@ -928,7 +967,7 @@ class ToolRunner(
                     }
                 }
                 else -> ToolResult(
-                    "Error: unknown tool '${call.name}'. Available tools: open_url, read_page, click, type_into, upload_file, scroll, wait_for, go_back, describe_screen, spawn_agent, send_message, read_inbox, remember, recall, make_file, make_image, write_file, list_files, share_file, attach_files, notify, ask, schedule_job, read_screen, tap_text, tap_xy, swipe, back, home, recents, open_app, read_sheet, summarize_sheet, read_image, extract_text, gmail_search, gmail_read, gmail_send, gmail_draft, calendar_list, calendar_create, calendar_update, calendar_delete, gcal_list, gcal_create, gcal_update, gcal_delete, search_contacts, send_sms, open_sms_draft, share_message, create_task, list_tasks, pause_task, resume_task, run_task_now, delete_task, task_history, use_skill, save_skill, list_skills, github_list_repos, github_read_file, github_list_issues, github_read_issue, github_read_pull, github_create_issue, github_comment, github_close_issue, mcp_list_tools, mcp_call, request_payment, cloud_run.",
+                    "Error: unknown tool '${call.name}'. Available tools: open_url, read_page, click, type_into, upload_file, scroll, wait_for, go_back, describe_screen, spawn_agent, send_message, read_inbox, delegate_to_bot, join_delegations, remember, recall, make_file, make_image, write_file, list_files, share_file, attach_files, notify, ask, schedule_job, read_screen, tap_text, tap_xy, swipe, back, home, recents, open_app, read_sheet, summarize_sheet, read_image, extract_text, gmail_search, gmail_read, gmail_send, gmail_draft, calendar_list, calendar_create, calendar_update, calendar_delete, gcal_list, gcal_create, gcal_update, gcal_delete, search_contacts, send_sms, open_sms_draft, share_message, create_task, list_tasks, pause_task, resume_task, run_task_now, delete_task, task_history, use_skill, save_skill, list_skills, github_list_repos, github_read_file, github_list_issues, github_read_issue, github_read_pull, github_create_issue, github_comment, github_close_issue, mcp_list_tools, mcp_call, request_payment, cloud_run.",
                     false
                 )
             }
@@ -1009,7 +1048,7 @@ class ToolRunner(
         val BACKGROUND_BLOCKED = setOf(
             "read_screen", "tap_text", "tap_xy", "swipe", "back", "home", "recents", "open_app",
             "schedule_job", "ask", "attach_files", "share_file", "notify", "make_file", "make_image",
-            "spawn_agent", "send_message", "read_inbox",
+            "spawn_agent", "send_message", "read_inbox", "delegate_to_bot", "join_delegations",
             "gmail_send", "gmail_draft", "send_sms", "open_sms_draft", "share_message",
             "calendar_create", "calendar_update", "calendar_delete",
             "gcal_create", "gcal_update", "gcal_delete",

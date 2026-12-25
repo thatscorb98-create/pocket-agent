@@ -98,7 +98,7 @@ Abliterated mode rules (these come first):
 // Desktop-only rules. The phone-only tools above are not present on the computer.
 const DESKTOP_NOTE = String.raw`
 Desktop rules (Rook for Windows, these come first):
-- You are running on Corbin's Windows laptop. You have no phone, no screen control, no SMS, no Gmail, no Calendar and no helper agents here. Ignore the phone and helper tool sections above; they are copied from the phone app and are not available on this computer.
+- You are running on Corbin's Windows laptop. You have no phone, no screen control, no SMS, no Gmail, no Calendar and no same-chat helper agents (spawn_agent/send_message) here. Ignore the phone and helper tool sections above. Bot delegation (delegate_to_bot and join_delegations) IS available in Normal mode.
 - Desktop tools you can call (one JSON object per reply, same format as above):
   - open_url: {"url": "https://..."} Fetches the page text and returns URL, title and visible text. There is no separate read_page on the desktop.
   - remember: {"text": "one short line"} Saves one durable fact in Rook's memory on this laptop (Normal mode only).
@@ -117,12 +117,32 @@ function withMemory(block) {
   return block && block.trim() ? SYSTEM + '\n\n' + block.trim() : SYSTEM;
 }
 
+const DELEGATION_NOTE = String.raw`
+Bot delegation (Normal mode only):
+- delegate_to_bot: {"bot": "Researcher", "task": "Find the exact page title", "text": "any text it needs", "files": ["notes.txt"], "wait": false} Hands a piece of the job to another bot. That bot runs in its own chat with its own memory and tools; only the task, the text and the file names cross, never your chat. Use "wait": false to hand out pieces for a split, then join_delegations. Without "wait" it waits and returns that bot's result as text.
+- join_delegations: {"ids": ["piece-id"], "wait_ms": 65000} Waits for handed-out pieces and joins their results as text. Omit ids to join all waiting pieces.
+Rules: at most 3 handed-out pieces at once (join them to free slots). Depth is 2: a bot handed a piece cannot hand that same piece onward twice. Do not hand a piece back to a bot already in its chain. Each piece has a 60 second timeout, reported as text; nothing hangs. A bot's memory stays its own. Never use delegation in Abliterated mode.
+`.trim();
+
 function normalSystem(memoryBlock = '') {
-  return withMemory(memoryBlock) + '\n\n' + DESKTOP_NOTE;
+  return withMemory(memoryBlock) + '\n\n' + DESKTOP_NOTE + '\n\n' + DELEGATION_NOTE;
+}
+
+function delegatedSystem(bot, memoryBlock = '', callerName = 'another bot', depth = 1) {
+  const name = (bot && bot.name) || 'Bot';
+  const job = (bot && bot.job) ? String(bot.job) : '';
+  const head = [
+    `You are "${name}", a named bot inside Rook on Corbin's Windows laptop.`,
+    job ? `Your job: ${job}` : '',
+    `You were handed this piece by ${callerName}. Only the task, the text and the file names crossed to you. You do not see the caller's chat. Your own memory is yours alone.`,
+    `You are at hand-off depth ${depth} of 2. You may hand a piece to another bot only if depth is below 2, using delegate_to_bot, and you must not hand work back to a bot already in this chain.`,
+    'Complete this piece with your own tools and reply with the result as plain text. Do not ask Corbin for permission to start.',
+  ].filter(Boolean).join('\n');
+  return head + '\n\n' + normalSystem(memoryBlock);
 }
 
 function abliteratedSystem() {
-  return ABLITERATED_RULES + '\n\n' + SYSTEM + '\n\n' + DESKTOP_NOTE;
+  return ABLITERATED_RULES + '\n\n' + SYSTEM + '\n\n' + DESKTOP_NOTE + '\n\nAbliterated delegation rule: delegation is off. Never call delegate_to_bot or join_delegations, never hand out work and never accept a handed-out piece. Nothing is handed out and no hand-off record is written.';
 }
 
-module.exports = { SYSTEM, ABLITERATED_RULES, DESKTOP_NOTE, withMemory, normalSystem, abliteratedSystem };
+module.exports = { SYSTEM, ABLITERATED_RULES, DESKTOP_NOTE, DELEGATION_NOTE, withMemory, normalSystem, abliteratedSystem, delegatedSystem };
