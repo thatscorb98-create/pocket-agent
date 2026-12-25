@@ -4,7 +4,7 @@ enum class Mode { NORMAL, ABLITERATED }
 
 sealed class UiItem {
     data class User(val text: String, val attachName: String? = null) : UiItem()
-    data class Agent(val text: String, val isError: Boolean = false) : UiItem()
+    data class Agent(val text: String, val isError: Boolean = false, val offerSkill: Boolean = false) : UiItem()
     data class Step(val label: String, val state: StepState) : UiItem()
     data class Ask(val id: Long, val question: String, var answer: String? = null) : UiItem()
     data class PhoneSetup(val text: String) : UiItem()

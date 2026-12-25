@@ -1,7 +1,10 @@
 package com.corbin.pocketagent
 
 import android.Manifest
+import android.content.ClipData
+import android.content.ClipboardManager
 import android.content.ComponentName
+import android.content.Context
 import android.content.Intent
 import android.content.pm.PackageManager
 import android.graphics.Bitmap
@@ -250,6 +253,10 @@ class MainActivity : AppCompatActivity() {
 
         adapter = ChatAdapter()
         adapter.onSaveSkill = { text -> saveSkillFromCard(text) }
+        adapter.onCopyText = { text -> copyBubbleText(text) }
+        adapter.onRetryItem = { index -> retryFrom(index) }
+        adapter.onShareText = { text -> shareBubbleText(text) }
+        adapter.onDeleteItem = { index -> deleteBubble(index) }
         chatList.layoutManager = LinearLayoutManager(this)
         chatList.adapter = adapter
         adapter.imageLoader = { name -> fileStore.find(name) }
@@ -492,6 +499,10 @@ class MainActivity : AppCompatActivity() {
         adapter.onSheetAction = null
         adapter.onSuggestion = null
         adapter.onSaveSkill = null
+        adapter.onCopyText = null
+        adapter.onRetryItem = null
+        adapter.onShareText = null
+        adapter.onDeleteItem = null
         adapter.imageLoader = null
         AskBridge.show = null
         AttachBridge.pick = null
@@ -1106,8 +1117,73 @@ class MainActivity : AppCompatActivity() {
         titleText.text = if (store.isIncognito()) "Rook" else activeBot.name
     }
 
+    private fun copyBubbleText(text: String) {
+        val cm = getSystemService(Context.CLIPBOARD_SERVICE) as? ClipboardManager
+        if (cm == null || text.isBlank()) return
+        cm.setPrimaryClip(ClipData.newPlainText("Rook", text))
+        Toast.makeText(this, "Copied.", Toast.LENGTH_SHORT).show()
+    }
+
+    private fun shareBubbleText(text: String) {
+        if (text.isBlank()) return
+        try {
+            if (store.isIncognito()) internalNavigation = true
+            val send = Intent(Intent.ACTION_SEND).apply {
+                type = "text/plain"
+                putExtra(Intent.EXTRA_TEXT, text)
+            }
+            startActivity(Intent.createChooser(send, "Share"))
+        } catch (e: Exception) {
+            internalNavigation = false
+            Toast.makeText(this, "Could not open the share sheet.", Toast.LENGTH_SHORT).show()
+        }
+    }
+
+    /** Long-press menu Delete: removes that bubble (and its saved history line). */
+    private fun deleteBubble(index: Int) {
+        if (busy) {
+            Toast.makeText(this, "Wait for the current task to finish first.", Toast.LENGTH_SHORT).show()
+            return
+        }
+        val items = store.items()
+        val item = items.getOrNull(index) ?: return
+        items.removeAt(index)
+        val h = store.history()
+        if (item is UiItem.Agent) {
+            val i = h.indexOfLast { it.role == "assistant" && (it.content == item.text || it.content.startsWith(item.text)) }
+            if (i >= 0) h.removeAt(i)
+        } else if (item is UiItem.User) {
+            val i = h.indexOfLast { it.role == "user" && (it.content == item.text || it.content.startsWith(item.text)) }
+            if (i >= 0) h.removeAt(i)
+        }
+        adapter.notifyDataSetChanged()
+    }
+
+    /** Long-press menu Retry on a bot bubble: sends the user message before it again. */
+    private fun retryFrom(index: Int) {
+        if (busy) {
+            Toast.makeText(this, "Wait for the current task to finish first.", Toast.LENGTH_SHORT).show()
+            return
+        }
+        val items = store.items()
+        if (items.getOrNull(index) !is UiItem.Agent) return
+        var u = index - 1
+        while (u >= 0 && items[u] !is UiItem.User) u--
+        if (u < 0) return
+        val text = (items[u] as UiItem.User).text
+        while (items.size > u) items.removeAt(items.size - 1)
+        val h = store.history()
+        val hi = h.indexOfLast { it.role == "user" && (it.content == text || it.content.startsWith(text)) }
+        if (hi >= 0) while (h.size > hi) h.removeAt(h.size - 1)
+        adapter.notifyDataSetChanged()
+        sendInternal(inputText = text, attachments = emptyList(), defaultPrompt = text)
+    }
+
     private fun saveSkillFromCard(reply: String) {
-        if (store.isIncognito()) return
+        if (store.isIncognito()) {
+            Toast.makeText(this, "Skills are off in Abliterated mode. Nothing is saved.", Toast.LENGTH_SHORT).show()
+            return
+        }
         SkillDialog.show(this, Palettes.forMode(store.mode), reply, activeBot.name) { name, whenToUse, steps ->
             val err = SkillRules.validate(name, whenToUse, steps, db.skills(activeBot.id))
             if (err != null) "Error: $err"
@@ -1381,6 +1457,13 @@ class MainActivity : AppCompatActivity() {
         val userMessage = ChatMessage("user", modelText, attachments)
         store.history().add(userMessage)
 
+        // Image work always goes to the free image path, in Normal and Abliterated, so it never ends as text or a document.
+        val imageKind = ImageRequests.classify(modelText, attachments.any { it.base64 != null }, imageFilesInFolder())
+        if (imageKind != ImageRequests.Kind.NONE) {
+            startImageTurn(activeMode, shownText, modelText, attachments, imageKind)
+            return
+        }
+
         val baseEndpoints: List<Endpoint> =
             if (activeMode == Mode.ABLITERATED) listOfNotNull(abliteratedEndpoint()) else BuiltInKeys.normalEndpoints()
         if (baseEndpoints.isEmpty()) {
@@ -1539,7 +1622,7 @@ class MainActivity : AppCompatActivity() {
                 val shownAnswer = finalText + SkillRules.feedbackLine(usedSkills)
                 if (store.mode == activeMode) {
                     store.history().add(ChatMessage("assistant", shownAnswer))
-                    store.items().add(UiItem.Agent(shownAnswer))
+                    store.items().add(UiItem.Agent(shownAnswer, offerSkill = isNormal && agent.lastOfferSkill))
                     speakFinalAnswer(finalText)
                 }
                 if (isNormal) {
@@ -1585,6 +1668,138 @@ class MainActivity : AppCompatActivity() {
                 refreshOpenTasks()
             }
         }
+    }
+
+    private fun imageFilesInFolder(): List<String> =
+        fileStore.newestFirst().map { it.name }.filter { n ->
+            n.substringAfterLast('.', "").lowercase() in setOf("png", "jpg", "jpeg", "webp", "gif", "bmp")
+        }
+
+    private fun imageMimeFor(name: String): String = when (name.substringAfterLast('.', "").lowercase()) {
+        "png" -> "image/png"
+        "webp" -> "image/webp"
+        "gif" -> "image/gif"
+        else -> "image/jpeg"
+    }
+
+    /**
+     * Makes or edits a real picture file through the free image path, in both modes.
+     * Abliterated stores nothing in memory and keeps its files in the temp folder (deleted on exit).
+     */
+    private fun startImageTurn(
+        activeMode: Mode,
+        shownText: String,
+        modelText: String,
+        attachments: List<Attachment>,
+        kind: ImageRequests.Kind
+    ) {
+        val isNormal = activeMode == Mode.NORMAL
+        val isEdit = kind == ImageRequests.Kind.EDIT
+        val attachment = if (isEdit) attachments.firstOrNull { it.base64 != null } else null
+        val fileName = if (isEdit) ImageRequests.sourceFileIn(modelText, imageFilesInFolder()) else null
+        val file = if (isEdit && attachment == null && fileName != null) fileStore.find(fileName) else null
+        if (isEdit && attachment == null && file == null) {
+            store.items().add(
+                UiItem.Agent(
+                    "To edit a picture, attach it with the paperclip or name a picture already in Rook's files folder (for example photo.jpg).",
+                    true
+                )
+            )
+            notifyAndScroll()
+            return
+        }
+        val taskId = if (isNormal) memory.startTask(shownText) else null
+        if (isNormal) memory.saveMessage("user", shownText)
+        store.items().add(UiItem.Typing)
+        busy = true
+        refreshSendState()
+        refreshOpenTasks()
+        activeJob = lifecycleScope.launch {
+            try {
+                val prompt = if (isEdit) {
+                    val source: Attachment = if (attachment != null) {
+                        val bytes = withContext(Dispatchers.IO) { Base64.decode(attachment.base64, Base64.DEFAULT) }
+                        Attachment(attachment.name, imageMimeFor(attachment.name), base64 = Base64.encodeToString(bytes, Base64.NO_WRAP))
+                    } else {
+                        val f = file!!
+                        val bytes = withContext(Dispatchers.IO) { f.readBytes() }
+                        if (bytes.isEmpty()) throw ModelException("That picture is empty.")
+                        if (bytes.size > 8 * 1024 * 1024) throw ModelException("That picture is too large to edit (over 8 MB).")
+                        Attachment(f.name, imageMimeFor(f.name), base64 = Base64.encodeToString(bytes, Base64.NO_WRAP))
+                    }
+                    prepareEditPrompt(modelText, source)
+                } else {
+                    ImageRequests.generatePrompt(modelText)
+                }
+                val bytes = withContext(Dispatchers.IO) { ImageGen.fetch(prompt) }
+                val madeName = ImageRequests.fileNameFor(modelText, isEdit)
+                val made = withContext(Dispatchers.IO) { fileStore.saveImageBytes(madeName, bytes) }
+                if (!made.ok || made.file == null) {
+                    if (isNormal) memory.finishTask(taskId, TaskStatus.FAILED, made.message)
+                    if (store.mode == activeMode) {
+                        store.items().add(UiItem.Agent(if (made.message.startsWith("Error")) made.message else "Error: ${made.message}", true))
+                        notifyAndScroll()
+                    }
+                    return@launch
+                }
+                offerMadeFile(made.file)
+                val line = if (isNormal) {
+                    if (isEdit) "Here is the edited picture: ${made.file.name}" else "Here is the picture: ${made.file.name}"
+                } else {
+                    "Picture ${made.file.name} came from the Normal image model (free Pollinations image service). Nothing is saved to memory, and the file is deleted when you leave Abliterated mode."
+                }
+                if (store.mode == activeMode) {
+                    store.history().add(ChatMessage("assistant", line))
+                    store.items().add(UiItem.Agent(line))
+                    speakFinalAnswer(if (isNormal) "Here is the picture." else "Picture made.")
+                }
+                if (isNormal) {
+                    memory.saveMessage("assistant", line)
+                    memory.finishTask(taskId, TaskStatus.DONE, "Answered.")
+                }
+            } catch (e: CancellationException) {
+                if (isNormal) memory.finishTask(taskId, TaskStatus.FAILED, if (stoppedByUser) "Stopped by STOP." else "Cancelled.")
+                if (stoppedByUser && store.mode == activeMode) {
+                    store.items().add(UiItem.Agent("Stopped by STOP.", true))
+                    notifyAndScroll()
+                }
+                throw e
+            } catch (e: Exception) {
+                val err = "Could not make the picture: ${e.message ?: "unknown error"}"
+                if (isNormal) memory.finishTask(taskId, TaskStatus.FAILED, err)
+                if (store.mode == activeMode) {
+                    store.items().add(UiItem.Agent(err, true))
+                    notifyAndScroll()
+                }
+            } finally {
+                store.items().removeAll { it is UiItem.Typing }
+                busy = false
+                activeJob = null
+                if (stoppedByUser || voiceStatus.text?.toString().orEmpty().startsWith("Stopping")) setVoiceStatus("", false)
+                stoppedByUser = false
+                refreshSendState()
+                notifyAndScroll()
+                refreshOpenTasks()
+            }
+        }
+    }
+
+    /** Turns an edit request into one image prompt with the Normal vision model (Gemini in release builds). */
+    private suspend fun prepareEditPrompt(instruction: String, source: Attachment): String {
+        val eps = Endpoints.forAttachments(BuiltInKeys.normalEndpoints(), true)
+        val ep = eps.firstOrNull()
+            ?: throw ModelException("Editing a picture needs the Normal vision model, and this build has no key for it.")
+        val reply = withContext(Dispatchers.IO) {
+            ModelClient().chat(
+                ep,
+                ImageRequests.EDIT_SYSTEM,
+                listOf(ChatMessage("user", ImageRequests.editAsk(instruction), listOf(source)))
+            )
+        }
+        val parsed = Agent.parseReply(reply)
+        val prompt = (if (parsed is ParsedReply.Final) parsed.text else reply).trim().trim('"').trim()
+        if (prompt.isEmpty()) throw ModelException("The model gave no image prompt for this edit.")
+        return prompt.take(600)
     }
 
     private fun debugJobFast(): Boolean = BuildConfig.DEBUG && BuildConfig.MOCK_BASE_URL.isNotBlank()

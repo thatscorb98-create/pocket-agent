@@ -20,7 +20,13 @@ object BuiltInKeys {
     fun normalEndpoint(): Endpoint? = normalEndpoints().firstOrNull()
 
     /** Hard-wired free Abliterated endpoint. No phone setup is needed when the build has its key. */
-    fun abliteratedEndpoint(): Endpoint? = Endpoints.kitani(kitani)
+    fun abliteratedEndpoint(): Endpoint? {
+        Endpoints.kitani(kitani)?.let { return it }
+        // Local emulator proof only: a debug build pointed at the fake local server can also enter Abliterated mode.
+        val mock = BuildConfig.MOCK_BASE_URL.trim()
+        if (mock.isNotEmpty()) return Endpoints.custom(mock, "mock-key", "mock-model")
+        return null
+    }
 
     fun hasAny(): Boolean = normalEndpoint() != null
 
@@ -34,7 +40,7 @@ object BuiltInKeys {
         } else {
             "Normal: " + all.joinToString(" then ") { "${it.displayName} (${it.model})" }
         }
-        val ab = abliteratedEndpoint()
+        val ab = Endpoints.kitani(kitani)
         val ablit = if (ab == null) {
             "Abliterated: missing built-in key in this build"
         } else {

@@ -2,6 +2,25 @@
 
 All versions of Rook (formerly Fixer) for Android (`com.corbin.pocketagent`). Newest first.
 
+## 1.3.1 - 2026-12-25
+
+Rook 1.3.1: two fixes from Corbin's phone test of v1.3.0. Nothing else changed; bots, group chat, skills, search, library, tools hub, both palettes and install-over stay.
+
+### 1. Save as skill is no longer on every reply
+- Removed the "Save as skill" button that showed on every agent card.
+- New long-press on any reply bubble (his or the bot's) opens a small Grok-style popup anchored to the bubble: Copy, Save as skill, Retry (bot replies only), Share, Delete. Pops above the bubble when there is no room below. Red Abliterated styling, same 24dp line icons. No text selection on long-press; a normal tap works as before.
+- Save as skill in the menu opens the existing prefilled skill form for that reply.
+- Automatic offer: the model ends a final reply with `OFFER_SKILL: yes` only when the answer really is a repeatable step-by-step method (or structured `{"final":"...","skill":true}`). `Agent.parseReply` strips the marker and sets `Final.offerSkill`; the offer button shows only on that reply in Normal mode (never in Abliterated, never on errors). Prompt rule added so plain answers carry no marker.
+- New `BubbleRules.kt` (pure menu and offer rules) and `ui/FeaturesV131Test.kt` coverage: plain answer shows no offer, a genuine method shows one, every bubble has the menu.
+
+### 2. Abliterated mode makes and edits real images
+- Cause: `make_image` (free Pollinations, keyless) already existed and worked in both modes, but Abliterated's Kitani model answered image asks with text or a make_file document (the prompt even grouped receipts with documents), and an attached picture in Abliterated was filtered out because Kitani is not an image model.
+- Fix: new `ImageRequests.kt` recognises generate and edit requests before the chat model is called (receipt, picture, logo, poster, screenshot, dark mode YouTube screenshot, "make this photo look like...", "edit this image", a named picture from Library). Those turns go straight to the same free image path Normal uses: Pollinations fetch, real image file, file card, in-app viewer.
+- Abliterated says one plain line in chat: the picture came from the Normal image model (free Pollinations image service). Nothing goes to memory; files stay in the temp folder and are deleted when leaving Abliterated.
+- Editing: attach a picture or name one in Rook's files folder. The Normal vision model turns the edit request and the source picture into one image prompt, Pollinations renders it, and the result is saved as a new file (for example `edited-image.jpg`).
+- Prompt updated: receipts, screenshots and pictures must use make_image, never make_file or text.
+- Emulator proof at 390x844 (debug build with local fake model server; Pollinations is real): generated `receipt.jpg` in Abliterated and opened it in the viewer; edited it with "make receipt.jpg look like a phone screenshot" into `edited-image.jpg` and opened it. Screenshots in `screenshots/v131/`.
+
 ## desktop 0.1.0 - 2026-12-24
 
 Rook for Windows 10 and 11 x64. New code lives in `desktop/` only plus `.github/workflows/desktop.yml`; no Android file changes.

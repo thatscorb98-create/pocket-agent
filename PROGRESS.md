@@ -2,6 +2,20 @@
 
 Newest first. Each entry says what changed, what passed, and what is open.
 
+## 2026-12-25 - Milestone 14: Rook v1.3.1 (skill menu and Abliterated images)
+
+Status: RELEASED v1.3.1 (versionCode 15)
+
+Done:
+1. Backup branch `backup-before-v131` created from live main `9d4ab8bd7e3a4ffd4934f0ae6dc2c3683b51bac3` before any edit. Temporary branch `sync-desktop` deleted.
+2. Skill button removed from every reply. `BubbleRules.kt` defines the long-press menu (Copy, Save as skill, Retry on bot replies only, Share, Delete) and the auto-offer rule. `ChatAdapter` opens an anchored PopupWindow with 24dp line icons and the mode palette; text selection is off on bubbles. `MainActivity` handles copy, retry (re-sends the user message before that reply), share, delete, and Save as skill opens the existing prefilled `SkillDialog`.
+3. `Agent`: `ParsedReply.Final(text, offerSkill)`, `splitOffer` strips `OFFER_SKILL: yes`, structured `{"final":...,"skill":true}` also works, `Agent.lastOfferSkill`; prompt rule tells the model to add the marker only for a real repeatable method. Offer button shows only on that Normal-mode reply.
+4. Abliterated images: cause was the Kitani text model answering image asks as text or make_file, and attached images being filtered out for Abliterated. New `ImageRequests.kt` classifies generate/edit requests before the model call; both modes then use the free Pollinations path (`ImageGen.fetch` + `FileStore.saveImageBytes`), real file, card, viewer. Abliterated shows one plain line naming the Normal image model and still saves nothing to memory; files stay in the temp folder and are wiped on leaving.
+5. Editing: source picture from attachment or named file in Rook's folder; Normal vision model (`ModelClient` with the image) writes one text-to-image prompt; Pollinations renders a new file (`edited-image.jpg`).
+6. Tests: 159 unit tests pass (144 old + 15 new in `FeaturesV131Test.kt`): plain answer no offer, genuine method one offer, marker stripped, every bubble menu, retry only on bot replies, receipt/screenshot/edit classifiers, non-image requests stay normal, prompt lines.
+7. Emulator proof at 390x844 (debug build with local fake OpenAI-compatible server for text/vision; Pollinations real): `screenshots/v131/01` plain answer with no skill offer; `02` long-press menu on the bot bubble with Copy/Save as skill/Retry/Share/Delete; `03` method reply with the one offer button and no marker text; `04` Abliterated `generate a receipt`: real `receipt.jpg` card plus the plain line that it came from the Normal image model; `05` receipt opened in the in-app image viewer; `06` Abliterated edit request `make receipt.jpg look like a phone screenshot`: new `edited-image.jpg` card; `07` edited image in the viewer; `08` red Abliterated long-press menu; `09` Save as skill from the menu opens the prefilled form.
+Open / unverified: no physical phone; emulator used the local fake server for chat and for the vision prompt step (no keys in the sandbox), so real Kitani and real Gemini vision for the edit step are proven in CI smoke only, not in the emulator; Pollinations image fetch itself was live. Pixel-level retouching is not done: edit renders a new image from a vision-model prompt.
+
 ## 2026-12-24 - Milestone 13: Rook desktop v0.1.0 for Windows
 
 Status: BUILT (desktop workflow on windows-latest; release desktop-v0.1.0)

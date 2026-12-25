@@ -41,6 +41,14 @@ Switch with the **Normal / Abliterated** buttons at the top of the chat screen. 
 
 Rook also runs on Windows 10 and 11 x64. Download `Rook-Setup-0.1.0.exe` or the portable zip from <https://github.com/thatscorb98-create/pocket-agent/releases/tag/desktop-v0.1.0>. It has the same look, system prompt, free models and Abliterated rules as the phone app, plus computer tools and memory in `%APPDATA%\Rook`. All desktop code is in `desktop/`; see `desktop/README.md` for install, run, test and build steps, and for what the phone sync piece must touch.
 
+## What is in version 1.3.1
+
+Two fixes from Corbin's phone test of v1.3.0. Nothing else changed.
+
+- **Save as skill moved to a long-press menu.** The button no longer sits on every reply. Long-press any reply bubble (yours or Rook's) for a small popup anchored to the bubble: Copy, Save as skill, Retry (Rook's replies only), Share, Delete. Save as skill opens the prefilled skill form. Rook offers the skill button by itself only when the model marks a reply as a real repeatable step-by-step method.
+- **Abliterated makes and edits real images.** Requests like "generate a receipt", "dark mode YouTube screenshot" or "make this photo look like a phone screenshot" go to the free image path (Pollinations) in both modes, so the result is a real image file with a card and the in-app viewer. Abliterated says one plain line that the picture came from the Normal image model, saves nothing to memory, and deletes the file on exit. To edit, attach a picture or name one in Rook's folder; the Normal vision model turns the request into an image prompt and the result is saved as a new file.
+- Download: <https://github.com/thatscorb98-create/pocket-agent/releases/tag/v1.3.1> (`pocket-agent.apk`, versionCode 15).
+
 ## What is in version 1.3.0
 
 - **Named bots.** Tap the bot name at the top of the chat to open **Bots** (or use Tools > Bots). Create, rename, change job and colour, archive and switch. Rook is the primary bot and cannot be deleted. Each bot has its own chat history, memory shelf and skills; switching swaps them with no leakage. Abliterated mode belongs to the phone: bots are off there and nothing is saved to any bot.

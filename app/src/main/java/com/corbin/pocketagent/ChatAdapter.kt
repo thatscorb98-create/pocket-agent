@@ -1,6 +1,9 @@
 package com.corbin.pocketagent
 
+import android.content.res.ColorStateList
 import android.graphics.BitmapFactory
+import android.graphics.Typeface
+import android.view.Gravity
 import android.view.LayoutInflater
 import android.view.View
 import android.view.ViewGroup
@@ -8,6 +11,7 @@ import android.widget.Button
 import android.widget.EditText
 import android.widget.ImageView
 import android.widget.LinearLayout
+import android.widget.PopupWindow
 import android.widget.TextView
 import androidx.recyclerview.widget.RecyclerView
 import java.io.File
@@ -32,8 +36,14 @@ class ChatAdapter : RecyclerView.Adapter<RecyclerView.ViewHolder>() {
     /** Called when Corbin taps an empty-state suggestion. */
     var onSuggestion: ((String) -> Unit)? = null
 
-    /** Called when Corbin taps Save as skill on a finished answer card. */
+    /** Called when Corbin taps Save as skill on a finished answer card or in the long-press menu. */
     var onSaveSkill: ((String) -> Unit)? = null
+
+    /** Bubble long-press menu callbacks. */
+    var onCopyText: ((String) -> Unit)? = null
+    var onRetryItem: ((Int) -> Unit)? = null
+    var onShareText: ((String) -> Unit)? = null
+    var onDeleteItem: ((Int) -> Unit)? = null
 
     /** Finds a file so picture cards can show their picture. */
     var imageLoader: ((String) -> File?)? = null
@@ -87,7 +97,90 @@ class ChatAdapter : RecyclerView.Adapter<RecyclerView.ViewHolder>() {
         name.substringAfterLast('.', "").lowercase() in setOf("png", "jpg", "jpeg", "webp", "gif", "bmp")
 
     private fun tint(v: ImageView, color: Int) {
-        v.imageTintList = android.content.res.ColorStateList.valueOf(color)
+        v.imageTintList = ColorStateList.valueOf(color)
+    }
+
+    /** Long-press on a bubble opens the anchored popup menu. No text selection, no change to a normal tap. */
+    private fun attachLongPress(card: View, item: UiItem, holder: RecyclerView.ViewHolder) {
+        card.isLongClickable = true
+        card.setOnLongClickListener {
+            val pos = holder.bindingAdapterPosition
+            if (pos == RecyclerView.NO_POSITION) return@setOnLongClickListener true
+            showBubbleMenu(card, item, pos)
+            true
+        }
+    }
+
+    private fun iconFor(action: BubbleAction): Int = when (action) {
+        BubbleAction.COPY -> R.drawable.ic_file
+        BubbleAction.SAVE_SKILL -> R.drawable.ic_star
+        BubbleAction.RETRY -> R.drawable.ic_clock
+        BubbleAction.SHARE -> R.drawable.ic_share
+        BubbleAction.DELETE -> R.drawable.ic_trash
+    }
+
+    private fun showBubbleMenu(anchor: View, item: UiItem, position: Int) {
+        val ctx = anchor.context
+        val d = ctx.resources.displayMetrics.density
+        fun dp(v: Int) = (v * d).toInt()
+        val box = LinearLayout(ctx).apply {
+            orientation = LinearLayout.VERTICAL
+            setPadding(dp(6), dp(6), dp(6), dp(6))
+            background = Ui.pressable(Ui.cardBackground(d, palette.cardTop, palette.cardBottom, palette.cardStroke, 14f), 0x22FFFFFF)
+        }
+        Ui.elevate(box, d, 6f, palette.glow)
+        val popup = PopupWindow(box, ViewGroup.LayoutParams.WRAP_CONTENT, ViewGroup.LayoutParams.WRAP_CONTENT, true)
+        popup.isOutsideTouchable = true
+        popup.elevation = 8f * d
+        for (action in BubbleRules.actionsFor(item)) {
+            val row = LinearLayout(ctx).apply {
+                orientation = LinearLayout.HORIZONTAL
+                gravity = Gravity.CENTER_VERTICAL
+                setPadding(dp(10), dp(9), dp(18), dp(9))
+                isClickable = true
+            }
+            val icon = ImageView(ctx).apply {
+                setImageResource(iconFor(action))
+                imageTintList = ColorStateList.valueOf(palette.accentTop)
+            }
+            row.addView(icon, LinearLayout.LayoutParams(dp(24), dp(24)))
+            val label = TextView(ctx).apply {
+                text = BubbleRules.label(action)
+                textSize = 14f
+                setTextColor(palette.textOnCard)
+                setPadding(dp(12), 0, 0, 0)
+                setTypeface(typeface, Typeface.NORMAL)
+            }
+            row.addView(label, LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f))
+            row.setOnClickListener {
+                popup.dismiss()
+                val text = when (item) {
+                    is UiItem.User -> if (item.attachName != null) "${item.text}\n[Attached: ${item.attachName}]".trim() else item.text
+                    is UiItem.Agent -> item.text
+                    else -> ""
+                }
+                when (action) {
+                    BubbleAction.COPY -> onCopyText?.invoke(text)
+                    BubbleAction.SAVE_SKILL -> onSaveSkill?.invoke(text)
+                    BubbleAction.RETRY -> onRetryItem?.invoke(position)
+                    BubbleAction.SHARE -> onShareText?.invoke(text)
+                    BubbleAction.DELETE -> onDeleteItem?.invoke(position)
+                }
+            }
+            box.addView(row)
+        }
+        // Measure the popup, then place it right below the bubble; flip above if it would run off screen.
+        val spec = View.MeasureSpec.makeMeasureSpec(0, View.MeasureSpec.UNSPECIFIED)
+        box.measure(spec, spec)
+        val w = box.measuredWidth
+        val h = box.measuredHeight
+        val dm = ctx.resources.displayMetrics
+        val loc = IntArray(2)
+        anchor.getLocationOnScreen(loc)
+        val below = loc[1] + anchor.height + dp(2)
+        val y = if (below + h + dp(8) <= dm.heightPixels) below else (loc[1] - h - dp(2)).coerceAtLeast(dp(8))
+        val x = (loc[0] + dp(4)).coerceIn(dp(8), (dm.widthPixels - w - dp(8)).coerceAtLeast(dp(8)))
+        popup.showAtLocation(anchor, Gravity.NO_GRAVITY, x, y)
     }
 
     override fun onBindViewHolder(holder: RecyclerView.ViewHolder, position: Int) {
@@ -109,6 +202,8 @@ class ChatAdapter : RecyclerView.Adapter<RecyclerView.ViewHolder>() {
                 val tv = holder.itemView.findViewById<TextView>(R.id.messageText)
                 tv.text = if (item.attachName != null) "${item.text}\n[Attached: ${item.attachName}]".trim() else item.text
                 tv.setTextColor(palette.textOnUser)
+                tv.setTextIsSelectable(false)
+                attachLongPress(card, item, holder)
             }
             is UiItem.Agent -> {
                 val card = holder.itemView.findViewById<LinearLayout>(R.id.card)
@@ -117,11 +212,13 @@ class ChatAdapter : RecyclerView.Adapter<RecyclerView.ViewHolder>() {
                 val tv = holder.itemView.findViewById<TextView>(R.id.messageText)
                 tv.text = item.text
                 tv.setTextColor(if (item.isError) palette.errorText else palette.textOnCard)
-                val save = holder.itemView.findViewById<Button>(R.id.agentSaveSkill)
-                val show = !item.isError && onSaveSkill != null && !palette.showIncognitoBadge && item.text.isNotBlank()
+                tv.setTextIsSelectable(false)
+                attachLongPress(card, item, holder)
+                val save = holder.itemView.findViewById<Button>(R.id.agentOfferSkill)
+                val show = BubbleRules.shouldOfferSkill(item, !palette.showIncognitoBadge) && onSaveSkill != null
                 save.visibility = if (show) View.VISIBLE else View.GONE
                 if (show) {
-                    save.text = "Save as skill"
+                    save.text = "Save this method as a skill"
                     save.stateListAnimator = null
                     Ui.quietButton(save, palette, density, 10f)
                     save.setOnClickListener { onSaveSkill?.invoke(item.text) }
