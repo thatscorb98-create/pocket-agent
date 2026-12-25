@@ -91,10 +91,10 @@
       "tag": "v1.15.0",
       "artifact": "pocket-agent.apk",
       "bytes": 4899453,
-      "sha256": "c9db5ca1ddaa097ec04f17c0e51f682d6ecbfe0dbffd33e2a35b42f03861330a",
+      "sha256": "51b0349206a7429a687bf5a6dc6b3b77e306b7682e6e2ad0e7b9e3dad2202d6e",
       "versionCode": 27,
       "versionName": "1.15.0",
-      "install_over": "official v1.14.0 (versionCode 26) -> v1.15.0 (versionCode 27): Success, same cert CN=Pocket CI SHA-256 dfc2e79da5669ca59dfb7993b27d0d624703703841359d7e1995145856012eb9"
+      "install_over": "official v1.14.0 (versionCode 26) -> final v1.15.0 release APK (versionCode 27, 4,899,453 bytes, sha256 51b0349206a7429a687bf5a6dc6b3b77e306b7682e6e2ad0e7b9e3dad2202d6e): Success, same cert CN=Pocket CI SHA-256 dfc2e79da5669ca59dfb7993b27d0d624703703841359d7e1995145856012eb9; app opened with generated and edited picture chats/files kept."
     },
     "desktop": {
       "tag": "desktop-v0.6.0",
