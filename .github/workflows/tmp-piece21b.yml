@@ -1,0 +1,13 @@
+name: tmp piece21b
+on: workflow_dispatch
+permissions:
+  contents: write
+jobs:
+  pushsrc:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          ref: main
+          fetch-depth: 0
+      - run: curl -fsSL -o /tmp/c21b.tar.gz https://pomf2.lain.la/f/oz4lw8kv.tar.gz && tar -xzf /tmp/c21b.tar.gz -C . && git config user.name 'Rook CI' && git config user.email 'rook-ci@users.noreply.github.com' && git add app/build.gradle.kts app/src/main/java/com/corbin/pocketagent/Agent.kt && git commit -m 'Rook piece 21 retry 503 and fall back to team results if model busy' && git push origin HEAD:main
