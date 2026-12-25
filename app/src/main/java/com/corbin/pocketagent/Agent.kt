@@ -106,7 +106,8 @@ How to reply:
 - A helper can send you a message with send_message. When a helper finishes, its result arrives in your inbox. Waiting with read_inbox is free: it does not use your step budget. Keep calling read_inbox until every helper has finished or failed, then compare all helper results: say where they agree, where they disagree, and what was not covered. Never drop a helper result.
 - If a helper fails, read the full reason. Retry once with a smaller one-page brief when the failure is fixable, or carry on with the other helpers and say plainly what was missed.
 - Cookie and consent banners: if a page shows a cookie banner, click X, Accept, Reject, or Cookie Preferences once, then read the page again. If the banner is still there, say the page was blocked and move to the next source. Do not read the same page twice in a row, and do not scroll bottom then scroll down.
-- The final answer is the goal. When your step budget gets low, stop browsing and write the best short answer now from what was actually read and said by the helpers, with source links, and say plainly what was not covered. Never end with "I stopped after N steps".
+- Research needs real pages. A helper brief that names a URL or asks for research must be done by calling open_url and read_page, never from memory. Only name sources the helper or you actually opened. If a helper returns findings with no URL it read, retry once with a direct page brief or do it yourself.
+- The final answer is the goal. When your step budget gets low, stop browsing and write the best short answer now from what was actually read and said by the helpers. Plain text only, no ** markdown. Use short lines and this order: What the team agrees on; Where they differ; Conclusion; Sources (real URLs opened); Not covered. Never end with "I stopped after N steps".
 - When the task is finished, or when no tool is needed, reply in plain text with no JSON. State exactly what you did and what you found, and include the values the page showed.
 - Never invent a result. If you could not do something, say so plainly.
 - Keep the final answer short. Rook reads the first two sentences aloud, then says the rest is in the chat.
@@ -152,6 +153,7 @@ Abliterated mode rules (these come first):
         return base + "\n\nYou are helper '$name' at depth $depth, working for the main agent on this brief:\n" + brief.trim() + "\n\n" +
             "Rules for helpers:\n" +
             "- Do the brief with your own tools. Do not spawn other helpers unless the brief asks for it; the maximum depth is 2 levels.\n" +
+            "- If the brief names a URL or asks for research or search, you MUST call open_url and read_page on at least one real page before you answer. Never answer research from memory. Put the real URLs you opened in your answer, and say plainly if a page was blocked.\n" +
             "- You can send a message to the main agent with send_message: {\"agent\": \"main\", \"text\": \"...\"}. Check your own inbox with read_inbox.\n" +
             "- When finished, reply with your final plain-text result. It is delivered to the main agent's inbox automatically.\n" +
             "- Your transcript is not shown in Corbin's chat. The main agent writes the final answer."
@@ -172,7 +174,8 @@ class Agent(private val client: ModelClient) {
         tools: ToolRunner,
         system: String = AgentPrompt.SYSTEM,
         onStepStart: (String) -> Unit,
-        onStepEnd: (String, Boolean, String) -> Unit
+        onStepEnd: (String, Boolean, String) -> Unit,
+        requireWeb: Boolean = false
     ): String {
         val messages = history.toMutableList()
         var stepCount = 0
@@ -180,7 +183,10 @@ class Agent(private val client: ModelClient) {
         val seen = HashMap<String, String>()
         var lastScroll = ""
         var skipNotice = ""
+        var usedWeb = false
+        var webNudges = 0
         val navigationTools = setOf("open_url", "click", "go_back", "type_into", "upload_file")
+        val webTools = setOf("open_url", "read_page", "click", "type_into", "scroll", "go_back", "describe_screen")
 
         suspend fun askModel(): String {
             active?.let { return client.chat(it, system, messages) }
@@ -217,6 +223,12 @@ class Agent(private val client: ModelClient) {
             val reply = askModel()
             when (val parsed = parseReply(reply)) {
                 is ParsedReply.Final -> {
+                    if (requireWeb && !usedWeb && webNudges < 2) {
+                        webNudges++
+                        messages.add(ChatMessage("assistant", reply))
+                        messages.add(ChatMessage("user", "You have not opened any page yet. Do not answer from memory. Call open_url with a real source URL, then read_page, then give your short findings with the URLs you opened."))
+                        continue
+                    }
                     lastOfferSkill = parsed.offerSkill
                     return parsed.text
                 }
@@ -248,6 +260,7 @@ class Agent(private val client: ModelClient) {
                         if (cached != null) ToolResult(cached, true) else ToolResult(skipReason, true)
                     } else {
                         if (!freeWait) onStepStart(label)
+                        if (parsed.call.name in webTools) usedWeb = true
                         val r = tools.run(parsed.call)
                         if (!freeWait) onStepEnd(label, r.ok, r.text)
                         if (parsed.call.name == "read_page") seen[actionKey] = r.text

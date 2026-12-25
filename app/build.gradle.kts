@@ -11,8 +11,8 @@ android {
         applicationId = "com.corbin.pocketagent"
         minSdk = 26
         targetSdk = 35
-        versionCode = 31
-        versionName = "1.19.0"
+        versionCode = 32
+        versionName = "1.19.1"
         // Real GitHub API by default; a local stub can be set for emulator proof builds only.
         manifestPlaceholders["githubApiBase"] = System.getenv("ROOK_GITHUB_API_BASE") ?: "https://api.github.com"
 

@@ -2819,10 +2819,11 @@ class MainActivity : AppCompatActivity() {
                             onStepEnd = { label, ok, snippet ->
                                 safeLog("HELPER $helperName END ok=$ok: ${label.take(140)}")
                                 if (snippet.isNotBlank()) {
-                                    safeLog("HELPER $helperName RESULT: " + snippet.take(220).replace("\n", " | "))
+                                    safeLog("HELPER $helperName RESULT: " + snippet.take(1800).replace("\n", " | "))
                                     if (ok) team?.notePartial(helperName, snippet.take(500))
                                 }
-                            }
+                            },
+                            requireWeb = brief.contains("http", ignoreCase = true) || brief.contains("research", ignoreCase = true) || brief.contains("search", ignoreCase = true)
                         )
                     },
                     onStart = { helperName, brief ->

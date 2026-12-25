@@ -108,7 +108,7 @@ class AgentTeam(
                 } else {
                     finished = true
                     if (isNormal) memory.finishTask(taskId, TaskStatus.DONE, "Done.")
-                    safeLog("HELPER $clean DONE: ${out.take(300).replace("\n", " | ")}")
+                    safeLog("HELPER $clean DONE: ${out.take(1600).replace("\n", " | ")}")
                     deliver(clean, "main", "Helper '$clean' finished: ${out.take(2500)}")
                     try {
                         onDone(clean, true, oneLine(out))
@@ -157,7 +157,7 @@ class AgentTeam(
     private fun deliver(from: String, to: String, text: String) {
         val ch = synchronized(lock) { inboxes[to] } ?: return
         ch.trySend(AgentMessage(from, text))
-        safeLog("MSG $from -> $to: ${text.take(200).replace("\n", " | ")}")
+        safeLog("MSG $from -> $to: ${text.take(1600).replace("\n", " | ")}")
     }
 
     override suspend fun send(from: String, to: String, text: String): String {
