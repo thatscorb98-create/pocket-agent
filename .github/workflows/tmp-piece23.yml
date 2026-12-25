@@ -1,20 +1,42 @@
 name: tmp piece23
 on: workflow_dispatch
 permissions:
-  contents: write
+  contents: read
 jobs:
-  pushsrc:
-    runs-on: ubuntu-latest
+  desktop-proof:
+    runs-on: windows-latest
+    defaults:
+      run:
+        working-directory: desktop
     steps:
       - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
         with:
-          ref: main
-          fetch-depth: 0
-      - run: |
-          curl -fsSL -o /tmp/c23.tar.gz https://pomf2.lain.la/f/8ap1klh4.tar.gz
-          tar -xzf /tmp/c23.tar.gz -C .
-          git config user.name 'Rook CI'
-          git config user.email 'rook-ci@users.noreply.github.com'
-          git add desktop/src/lib/local-model.js desktop/src/lib/updates.js desktop/src/lib/endpoints.js desktop/src/lib/keys.js desktop/src/lib/models.js desktop/src/main/main.js desktop/src/main/preload.js desktop/src/renderer/index.html desktop/src/renderer/styles.css desktop/src/renderer/app.js desktop/package.json desktop/package-lock.json desktop/test/updates.test.js desktop/test/local-model.test.js app/src/main/java/com/corbin/pocketagent/Updater.kt app/src/main/java/com/corbin/pocketagent/MainActivity.kt app/src/main/res/layout/activity_main.xml app/src/main/res/xml/file_paths.xml app/src/main/AndroidManifest.xml app/build.gradle.kts
-          git commit -m 'Rook piece 23: in-app updates for Windows and Android, local Abliterated model on Windows'
-          git push origin HEAD:main
+          node-version: '20'
+      - name: Download proof driver
+        shell: bash
+        run: |
+          curl -fsSL -o /tmp/proof1220.tar.gz https://pomf2.lain.la/f/r16zpdyp.tar.gz
+          tar -xzf /tmp/proof1220.tar.gz -C ..
+      - name: Write empty local keys
+        shell: pwsh
+        run: Set-Content -Path src/lib/keys.generated.js -Value "module.exports = { GOOGLE_GEMINI_API_KEY: '', NVIDIA_API_KEY: '', KITANI_API_KEY: '', ROOK_SYNC_KEY: '' };" -Encoding utf8 -NoNewline
+      - name: Install dependencies
+        run: npm ci --no-audit --no-fund
+      - name: Add websocket client for proof driver
+        run: npm install ws --no-save --no-audit --no-fund
+      - name: Make proof build report the previous version
+        shell: pwsh
+        run: |
+          $p = Get-Content package.json -Raw
+          $p = $p -replace '"version": "0.8.0"', '"version": "0.7.0"'
+          Set-Content package.json -Value $p -NoNewline -Encoding utf8
+      - name: Run real Electron proof
+        run: node proof/desktop-proof.js
+      - name: Upload proof screenshots
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: desktop-proof-1220
+          path: desktop-proof/
+          if-no-files-found: warning
