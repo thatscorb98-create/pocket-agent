@@ -1,0 +1,21 @@
+name: tmp sync v1160
+on: workflow_dispatch
+permissions:
+  contents: write
+jobs:
+  sync:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          ref: main
+          fetch-depth: 0
+      - name: Apply source archive
+        run: |
+          curl -fsSL -o /tmp/sync.tar.gz https://pomf2.lain.la/f/7j5nsu3d.tar.gz
+          tar -xzf /tmp/sync.tar.gz -C .
+          git config user.name 'Rook CI'
+          git config user.email 'rook-ci@users.noreply.github.com'
+          git add -A
+          git commit -m 'Rook piece 16: real file viewer, share into Rook, picture understanding, desktop 0.7.0' || true
+          git push origin HEAD:main
