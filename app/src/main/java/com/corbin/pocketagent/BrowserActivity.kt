@@ -510,32 +510,47 @@ function fieldDesc(f){
     const val BRIEF_JS = "(function(){var t=document.title||'';var u=location.href||'';var b=document.body?document.body.innerText:'';return t+'@@@FIXER@@@'+u+'@@@FIXER@@@'+b;})()"
 
     val DISMISS_COOKIE_JS = "(function(){" + FIND_HELPERS + """
-function hint(e){
-  var t=(e.innerText||e.value||e.getAttribute('aria-label')||e.title||'').toLowerCase();
-  var id=((e.id||'')+' '+(e.className||'')+' '+(e.getAttribute('aria-label')||'')).toLowerCase();
-  return t+' || '+id;
+function context(el){
+  var n=el;
+  for(var d=0; n && d<6; d++, n=n.parentElement){
+    var sig=((n.id||'')+' '+(typeof n.className==='string'?n.className:'')+' '+(n.getAttribute?n.getAttribute('aria-label')||'':'')).toLowerCase();
+    if(/onetrust|cookie|consent|gdpr|privacy/.test(sig)) return true;
+  }
+  return false;
 }
-var all=document.querySelectorAll('button,a,[role=button],input[type=button]');
-var pick=null; var score=0;
+var all=[];
+function gather(root){
+  try { all=all.concat(Array.prototype.slice.call(root.querySelectorAll('button,a,[role=button],input[type=button]'))); } catch(e){}
+  try {
+    var walker=root.querySelectorAll('*');
+    for(var i=0;i<walker.length;i++){ if(walker[i].shadowRoot) gather(walker[i].shadowRoot); }
+  } catch(e){}
+  try {
+    var frames=root.querySelectorAll('iframe');
+    for(var j=0;j<frames.length;j++){ try { if(frames[j].contentDocument) gather(frames[j].contentDocument); } catch(e){} }
+  } catch(e){}
+}
+gather(document);
+var pick=null, score=0;
 for(var i=0;i<all.length;i++){
   var e=all[i]; if(!vis(e)) continue;
   var t=clean(e.innerText||e.value||e.getAttribute('aria-label')||e.title||'').toLowerCase();
-  var ctx=hint(e);
-  var inCookie=false;
-  try { inCookie = !!e.closest('[id*=cookie i],[class*=cookie i],[id*=consent i],[class*=consent i],[id*=gdpr i],[class*=gdpr i],[aria-label*=cookie i],[aria-label*=consent i]'); } catch(err){}
-  var isPref = t.indexOf('cookie preferences')>=0 || t.indexOf('preferences')>=0;
-  if(!inCookie && !isPref && !(t==='accept'||t==='reject'||t==='accept all'||t==='reject all'||t==='i agree'||t==='i accept'||t==='close'||t==='x'||t==='×')) continue;
+  var id=((e.id||'')+' '+(typeof e.className==='string'?e.className:'')).toLowerCase();
+  if(!t && /close|onetrust-close|accept|reject/.test(id)) t='close';
+  if(!t) continue;
+  var inCookie=context(e);
+  if(!inCookie && !/cookie|consent|privacy|gdpr/.test(t)) continue;
   var s=0;
-  if(t.indexOf('accept all')>=0 || t.indexOf('accept cookies')>=0) s=5;
-  else if(t.indexOf('cookie preferences')>=0) s=4;
-  else if(t.indexOf('reject')>=0) s=3;
-  else if(t==='accept'||t==='i agree'||t==='i accept') s=2;
-  else if(t==='close'||t==='x'||t==='×'||t==='') s=1;
+  if(/^(allow all|accept all|accept all cookies|accept cookies|i accept|i agree|accept)$/.test(t)) s=9;
+  else if(/^(reject all|reject all cookies|decline all|reject|decline)$/.test(t)) s=8;
+  else if(/^(close banner|close|dismiss|×|x)$/.test(t) || /close-btn|banner-close/.test(id)) s=7;
+  else if(t.indexOf('cookie preferences')>=0 || t.indexOf('cookie settings')>=0 || t.indexOf('preferences')>=0) s=2;
+  else s=1;
   if(s>score){ score=s; pick=e; }
 }
 if(!pick) return 'none';
 try { pick.click(); } catch(err){ return 'none'; }
-return 'clicked ' + clean(pick.innerText||pick.getAttribute('aria-label')||'cookie');
+return 'clicked ' + clean(pick.innerText||pick.getAttribute('aria-label')||'cookie') + ' score=' + score;
 })()
 """.trimIndent()
 
