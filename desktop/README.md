@@ -8,7 +8,7 @@ All desktop code is in this `desktop/` folder. One new workflow, `.github/workfl
 
 1. Open the latest desktop release: <https://github.com/thatscorb98-create/pocket-agent/releases/tag/desktop-v0.1.0>
 2. Download **`Rook-Setup-0.1.0.exe`** (the NSIS installer) and run it. Choose the folder if you want, then Next and Install. Rook adds a Desktop shortcut and a Start menu shortcut.
-   - Or download **`Rook-0.1.0-win-x64.zip`**, unzip it anywhere, and run `Rook.exe` (portable: nothing is installed).
+   - Or download **`Rook-0.1.0-win.zip`**, unzip it anywhere, and run `Rook.exe` (portable: nothing is installed).
 3. Open **Rook**. The free model keys are baked into the build. There is no key setup.
 
 Windows may show "Windows protected your PC" because the installer is not code-signed. Click **More info** then **Run anyway**.
@@ -75,7 +75,7 @@ npm ci
 npm run dist
 ```
 
-Output in `desktop\dist\`: `Rook-Setup-0.1.0.exe` (NSIS installer, x64) and `Rook-0.1.0-win-x64.zip` (portable zip).
+Output in `desktop\dist\`: `Rook-Setup-0.1.0.exe` (NSIS installer, x64) and `Rook-0.1.0-win.zip` (portable zip).
 
 ## How this maps to the phone app
 

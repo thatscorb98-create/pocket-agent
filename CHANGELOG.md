@@ -11,7 +11,7 @@ Rook for Windows 10 and 11 x64. New code lives in `desktop/` only plus `.github/
 - Computer tools in one module: remember, recall, file tools in `Documents\Rook`, reading text/md/csv/xlsx/pdf/docx/images, open with the default Windows app, `open_url` fetch, `make_image`. File cards open on click.
 - Memory stored in `%APPDATA%\Rook\memory.json` with the phone's v4 record shape (bots, facts, tasks, messages, notes, skills; Rook is bot 1), a Memory screen, and Settings with only "Check connection".
 - Abliterated saves nothing to memory, uses a temp folder and wipes it on leaving the mode or closing the app.
-- Windows workflow builds `Rook-Setup-0.1.0.exe` (NSIS) and portable `Rook-0.1.0-win-x64.zip` and attaches both to release `desktop-v0.1.0`. See `desktop/README.md`.
+- Windows workflow builds `Rook-Setup-0.1.0.exe` (NSIS) and portable `Rook-0.1.0-win.zip` and attaches both to release `desktop-v0.1.0`. See `desktop/README.md`.
 
 ## 1.3.0 - 2026-12-24
 
