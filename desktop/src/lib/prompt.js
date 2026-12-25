@@ -117,6 +117,10 @@ function withMemory(block) {
   return block && block.trim() ? SYSTEM + '\n\n' + block.trim() : SYSTEM;
 }
 
+const SKILL_NOTE = String.raw`
+Skill offer: only when your final answer really is a repeatable step-by-step method that worked (three or more ordered steps, or a finished multi-step job done for him), add one last line exactly: OFFER_SKILL: yes. Never offer for a chat, a question, a failed or cancelled turn. At most one offer per turn. For a plain answer, fact, chat reply or single-step reply, do not add that line.
+`.trim();
+
 const DELEGATION_NOTE = String.raw`
 Bot delegation (Normal mode only):
 - delegate_to_bot: {"bot": "Researcher", "task": "Find the exact page title", "text": "any text it needs", "files": ["notes.txt"], "wait": false} Hands a piece of the job to another bot. That bot runs in its own chat with its own memory and tools; only the task, the text and the file names cross, never your chat. Use "wait": false to hand out pieces for a split, then join_delegations. Without "wait" it waits and returns that bot's result as text.
@@ -125,7 +129,7 @@ Rules: at most 3 handed-out pieces at once (join them to free slots). Depth is 2
 `.trim();
 
 function normalSystem(memoryBlock = '') {
-  return withMemory(memoryBlock) + '\n\n' + DESKTOP_NOTE + '\n\n' + DELEGATION_NOTE;
+  return withMemory(memoryBlock) + '\n\n' + DESKTOP_NOTE + '\n\n' + DELEGATION_NOTE + '\n\n' + SKILL_NOTE;
 }
 
 function delegatedSystem(bot, memoryBlock = '', callerName = 'another bot', depth = 1) {
@@ -142,7 +146,7 @@ function delegatedSystem(bot, memoryBlock = '', callerName = 'another bot', dept
 }
 
 function abliteratedSystem() {
-  return ABLITERATED_RULES + '\n\n' + SYSTEM + '\n\n' + DESKTOP_NOTE + '\n\nAbliterated delegation rule: delegation is off. Never call delegate_to_bot or join_delegations, never hand out work and never accept a handed-out piece. Nothing is handed out and no hand-off record is written.';
+  return ABLITERATED_RULES + '\n\n' + SYSTEM + '\n\n' + DESKTOP_NOTE + '\n\nAbliterated delegation rule: delegation is off. Never call delegate_to_bot or join_delegations, never hand out work and never accept a handed-out piece. Nothing is handed out and no hand-off record is written.' + '\nAbliterated skill rule: skills are off. Never call save_skill, list_skills or use_skill, never offer to save a skill and never add an OFFER_SKILL line. Nothing is saved to any skill store.';
 }
 
-module.exports = { SYSTEM, ABLITERATED_RULES, DESKTOP_NOTE, DELEGATION_NOTE, withMemory, normalSystem, abliteratedSystem, delegatedSystem };
+module.exports = { SYSTEM, ABLITERATED_RULES, DESKTOP_NOTE, DELEGATION_NOTE, SKILL_NOTE, withMemory, normalSystem, abliteratedSystem, delegatedSystem };

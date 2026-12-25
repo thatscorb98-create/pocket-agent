@@ -2,6 +2,20 @@
 
 Newest first. Each entry says what changed, what passed, and what is open.
 
+## 2026-12-25 - Milestone 26: Rook Save as skill (phone v1.14.0, desktop v0.5.0)
+
+Status: built and locally checked; release pending CI.
+
+Done:
+1. Backup branch `backup-before-skill-v1140` created from live main `5e71d552`.
+2. Phone: `BubbleRules.kt` long-press actions/draft/offer rule; `Bots.kt` `SkillRules.prefill` and one-field-pair bottom sheet; `item_agent.xml`/`ChatAdapter.kt` green offer line with Save/No; `MainActivity.kt` `saveSkillFromDraft`/`dismissSkillOffer` with Abliterated block; `Agent.kt` offer and Abliterated skills-off prompt. `FeaturesV1140Test.kt` 8 tests; old menu assertions updated.
+3. Desktop: `skills.js` pure rules, `memory.js` `saveSkill`/`listSkills`, `agent.js` `splitOffer`/`onOfferSkill`, `prompt.js` skill note and Abliterated rule, `main.js` turn meta/offer and `rook:saveSkill` IPC, `preload.js` helper bridge, renderer long-press menu/prefilled sheet/green offer line. `test/skills.test.js` 7 tests incl. two-client skills sync both ways and Abliterated hash block.
+4. Checks: desktop suite 71 pass, 2 smoke skipped, 0 fail. Phone focused tests pass; full suite and emulator proof to follow.
+5. Versions bumped: phone 1.14.0 versionCode 26; desktop 0.5.0; workflow artifact/tag names and docs updated.
+
+Open / unverified:
+- Emulator UI proof, phone<->laptop skill sync proof and release CI pending.
+
 ## 2026-12-25 - Milestone 25: Rook agent delegation (phone v1.13.0, desktop v0.4.0)
 
 Status: built and locally checked; release pending CI.

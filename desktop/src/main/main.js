@@ -21,6 +21,7 @@ const { SyncService } = require('../lib/sync-service');
 const { SyncRules } = require('../lib/sync');
 const Control = require('../lib/control');
 const Delegation = require('../lib/delegation');
+const Skills = require('../lib/skills');
 
 const VERSION = require('../../package.json').version;
 const NORMAL = 'NORMAL';
@@ -305,6 +306,8 @@ async function runTurn(text, attachments, retry) {
     },
   });
 
+  const turnSteps = [];
+  let modelOffer = false;
   try {
     const finalText = await Agent.run({
       endpoints: eps,
@@ -314,19 +317,29 @@ async function runTurn(text, attachments, retry) {
       maxSteps: 12,
       chatImpl: Models.chat,
       signal: abort.signal,
+      onOfferSkill: (v) => { modelOffer = v === true; },
       onDelta: (t) => sendEvent({ type: 'delta', text: t }),
       onStepStart: (label) => {
         if (isNormal) memory.touchTask(taskId, Memory.TASK_STATUS.WORKING, label);
         sendEvent({ type: 'step', label, state: 'running' });
       },
       onStepEnd: (label, ok, snippet) => {
+        turnSteps.push({ label, ok: !!ok });
         if (isNormal) memory.touchTask(taskId, Memory.TASK_STATUS.WORKING, label);
         sendEvent({ type: 'step', label, state: ok ? 'done' : 'failed', text: String(snippet || '').slice(0, 300) });
       },
     });
+    const offer = Skills.shouldOfferSkill({
+      isNormal,
+      isError: false,
+      text: finalText,
+      offerSkill: modelOffer,
+      turnSteps,
+    });
+    const meta = { job: shownText || modelText, steps: turnSteps.map((s) => s.label) };
     if (mode === activeMode) {
-      sessions[activeMode].push({ role: 'assistant', content: finalText, at: Date.now() });
-      sendEvent({ type: 'final', text: finalText });
+      sessions[activeMode].push({ role: 'assistant', content: finalText, at: Date.now(), offerSkill: offer });
+      sendEvent({ type: 'final', text: finalText, offer, meta });
     }
     if (isNormal) {
       memory.saveMessage('assistant', finalText);
@@ -424,6 +437,14 @@ function registerIpc() {
     const messages = botMemory.recentMessages(100).map((m) => ({ id: m.id, role: m.role, content: m.content, createdAt: m.createdAt }));
     const handoffs = syncService.delegationRecords().filter((h) => Number(h.callerBotId) === Number(bot.id) || Number(h.targetBotId) === Number(bot.id));
     return { ok: true, bot: { id: Number(bot.id), name: bot.name || 'Bot', job: bot.job || '' }, messages, handoffs };
+  });
+
+  ipcMain.handle('rook:saveSkill', (e, { name, steps, whenToUse }) => {
+    if (mode === ABLITERATED) return { ok: false, error: 'Skills are off in Abliterated mode. Nothing is saved.' };
+    const r = memory.saveSkill(name, steps, { whenToUse: whenToUse || '' });
+    if (!r.ok) return { ok: false, error: r.message.replace(/^Error: /, '') };
+    syncService.requestSync();
+    return { ok: true, skill: r.skill, message: r.message };
   });
 
   ipcMain.handle('rook:deleteFact', (e, { id }) => {

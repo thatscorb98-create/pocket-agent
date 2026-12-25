@@ -37,9 +37,21 @@ Switch with the **Normal / Abliterated** buttons at the top of the chat screen. 
 - Has a button to clear the custom endpoint.
 - Shows screen control ON/OFF and an **Open Accessibility settings** button. Screen control stays OFF until you turn on **Fixer Screen Control** in Android Settings > Accessibility. Fixer never turns it on itself.
 
-## Rook for Windows (desktop 0.4.0)
+## Rook for Windows (desktop 0.5.0)
 
-Rook also runs on Windows 10 and 11 x64. Download `Rook-Setup-0.4.0.exe` or the portable zip from <https://github.com/thatscorb98-create/pocket-agent/releases/tag/desktop-v0.4.0> (direct installer: <https://github.com/thatscorb98-create/pocket-agent/releases/download/desktop-v0.4.0/Rook-Setup-0.4.0.exe>). It has the same look, system prompt, free models, Abliterated rules and computer tools as before, the **same shared encrypted memory as the phone**, **optional laptop control from the phone** (off by default, every order approved on the laptop), and now **bot delegation**: a bot can hand a piece to another bot in its own chat with its own tools and memory, split a long job into up to 3 handed-out pieces and join the results, with depth 2 and a per-piece timeout. Hand-off lines appear in the desktop chat and tapping one opens that bot's chat; Memory shows Hand-offs. Abliterated never delegates or accepts work. Settings also shows last sync time, **Sync now**, the signed-in GitHub account and one-tap device-flow sign-in; with no token the laptop still chats locally. All desktop code is in `desktop/`; see `desktop/README.md` for install, sync, control, delegation, fixtures, tests and build steps.
+Rook also runs on Windows 10 and 11 x64. Download `Rook-Setup-0.5.0.exe` or the portable zip from <https://github.com/thatscorb98-create/pocket-agent/releases/tag/desktop-v0.5.0> (direct installer: <https://github.com/thatscorb98-create/pocket-agent/releases/download/desktop-v0.5.0/Rook-Setup-0.5.0.exe>). It has the same look, system prompt, free models, Abliterated rules and computer tools as before, the **same shared encrypted memory as the phone**, **optional laptop control from the phone** (off by default, every order approved on the laptop), and now **bot delegation**: a bot can hand a piece to another bot in its own chat with its own tools and memory, split a long job into up to 3 handed-out pieces and join the results, with depth 2 and a per-piece timeout. Hand-off lines appear in the desktop chat and tapping one opens that bot's chat; Memory shows Hand-offs. Abliterated never delegates or accepts work. Settings also shows last sync time, **Sync now**, the signed-in GitHub account and one-tap device-flow sign-in; with no token the laptop still chats locally. All desktop code is in `desktop/`; see `desktop/README.md` for install, sync, control, delegation, fixtures, tests and build steps.
+
+## What is in version 1.14.0
+
+Rook 1.14.0: Save as skill (piece 14).
+
+- **Long-press menu**: long press any finished reply to open a small menu over it: **Save as skill**, **Copy**, **Delete**. Normal mode matches the black-blue look, Abliterated matches dark red. Error replies and Abliterated replies have only Copy and Delete.
+- **Prefilled sheet**: Save as skill opens one short sheet. Name is filled from what the job was and steps from the turn (real tool steps when present, otherwise the reply); both are editable. One Save button. No other fields or setup.
+- **Shared store**: the saved skill goes into the existing `skills` store and sync kind, so it shows on both the phone and the laptop.
+- **Rook offer**: only when the turn was a repeatable method that worked, Rook adds a green line under the reply: `Save this as a skill?` with **Save** and **No**. It never offers for chat, a question or a failed turn, and at most once per turn.
+- **Abliterated**: saves nothing and never offers; skill store hashes stay unchanged.
+- **Desktop 0.5.0**: same long-press menu, prefilled sheet and green offer line on Windows, and saved skills sync both ways with the phone.
+- **Checks**: phone `FeaturesV1140Test.kt` (menu, prefilled draft, offer rule, Abliterated block) and desktop `desktop/test/skills.test.js` (menu, sheet draft, offer rule, parser, Abliterated hash block, two-client skill sync).
 
 ## What is in version 1.13.0
 

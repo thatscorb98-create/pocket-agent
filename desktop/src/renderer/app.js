@@ -29,6 +29,8 @@ let currentHandoffs = [];
 let handoffNodes = new Map();
 let botChat = null;
 let pendingBotChat = null;
+const bubbleMeta = new WeakMap();
+let sheetInfo = null;
 
 function el(tag, cls, text) {
   const n = document.createElement(tag);
@@ -129,7 +131,7 @@ function addActions(bubble, text, isLastAgent) {
   bubble.appendChild(row);
 }
 
-function addAgentBubble(text, isError, isLastAgent) {
+function addAgentBubble(text, isError, isLastAgent, meta) {
   const row = el('div', 'bubble-row agent');
   const b = el('div', 'bubble agent-bubble' + (isError ? ' error' : ''));
   const t = el('p', 'bubble-text', text);
@@ -137,8 +139,110 @@ function addAgentBubble(text, isError, isLastAgent) {
   if (!isError) addActions(b, text, isLastAgent);
   row.appendChild(b);
   $('messages').appendChild(row);
+  const info = {
+    row, b, reply: String(text || ''), isError: !!isError, finished: !!isError,
+    job: (meta && meta.job) || '', steps: (meta && meta.steps) || [], offerShown: false, offerEl: null,
+  };
+  bubbleMeta.set(b, info);
+  attachBubbleLongPress(b, info);
   scrollToBottom();
-  return { row, b, t };
+  return { row, b, t, info };
+}
+
+function hideBubbleMenu() {
+  const m = $('bubbleMenu');
+  if (m) { m.classList.add('hidden'); m.innerHTML = ''; }
+}
+
+function hideSkillSheet() {
+  const s = $('skillSheet');
+  if (s) s.classList.add('hidden');
+  sheetInfo = null;
+}
+
+function skillActionLabel(action) {
+  if (action === 'save_skill') return 'Save as skill';
+  if (action === 'copy') return 'Copy';
+  if (action === 'delete') return 'Delete';
+  return '';
+}
+
+function openSkillSheet(info) {
+  if (mode === 'ABLITERATED') { toast('Skills are off in Abliterated mode. Nothing is saved.'); return; }
+  hideBubbleMenu();
+  const draft = window.rook.skillDraft(info.job || '', info.steps || [], info.reply || '');
+  sheetInfo = info;
+  $('skillName').value = draft.name;
+  $('skillSteps').value = draft.steps;
+  $('skillError').textContent = '';
+  $('skillSaveBtn').disabled = false;
+  $('skillSheet').classList.remove('hidden');
+  $('skillName').focus();
+}
+
+function openBubbleMenu(x, y, info) {
+  hideBubbleMenu();
+  const actions = window.rook.skillActions({ role: 'agent', isError: info.isError, text: info.reply, isNormal: mode === 'NORMAL' });
+  if (!actions || !actions.length) return;
+  const menu = $('bubbleMenu');
+  menu.innerHTML = '';
+  for (const action of actions) {
+    const btn = el('button', action === 'delete' ? 'danger' : '', skillActionLabel(action));
+    btn.type = 'button';
+    btn.onclick = () => {
+      hideBubbleMenu();
+      if (action === 'save_skill') openSkillSheet(info);
+      else if (action === 'copy') { window.rook.copy(info.reply); toast('Copied.'); }
+      else if (action === 'delete') {
+        if (info.offerEl) info.offerEl.remove();
+        info.row.remove();
+      }
+    };
+    menu.appendChild(btn);
+  }
+  menu.classList.remove('hidden');
+  const w = menu.offsetWidth || 170;
+  const h = menu.offsetHeight || 120;
+  const left = Math.min(Math.max(8, x), Math.max(8, window.innerWidth - w - 8));
+  const top = Math.min(Math.max(8, y), Math.max(8, window.innerHeight - h - 8));
+  menu.style.left = left + 'px';
+  menu.style.top = top + 'px';
+}
+
+function attachBubbleLongPress(b, info) {
+  let timer = null;
+  let sx = 0, sy = 0;
+  const cancel = () => { if (timer) { clearTimeout(timer); timer = null; } };
+  b.addEventListener('pointerdown', (e) => {
+    if (e.button !== 0 || !info.finished) return;
+    sx = e.clientX; sy = e.clientY;
+    cancel();
+    timer = setTimeout(() => { timer = null; openBubbleMenu(sx, sy, info); }, 520);
+  });
+  b.addEventListener('pointermove', (e) => { if (timer && Math.hypot(e.clientX - sx, e.clientY - sy) > 8) cancel(); });
+  ['pointerup', 'pointerleave', 'pointercancel'].forEach((ev) => b.addEventListener(ev, cancel));
+  b.addEventListener('contextmenu', (e) => {
+    e.preventDefault(); cancel();
+    if (info.finished) openBubbleMenu(e.clientX, e.clientY, info);
+  });
+}
+
+function addSkillOffer(info) {
+  if (mode !== 'NORMAL' || !info || info.offerShown || info.isError) return;
+  const line = el('div', 'skill-offer');
+  line.appendChild(el('span', 'skill-offer-text', 'Save this as a skill?'));
+  const save = el('button', 'mini-btn save', 'Save');
+  save.type = 'button';
+  save.onclick = () => { line.remove(); info.offerEl = null; openSkillSheet(info); };
+  const no = el('button', 'mini-btn', 'No');
+  no.type = 'button';
+  no.onclick = () => { line.remove(); info.offerEl = null; };
+  line.appendChild(save);
+  line.appendChild(no);
+  $('messages').appendChild(line);
+  info.offerShown = true;
+  info.offerEl = line;
+  scrollToBottom();
 }
 
 function addStep(label, state, snippet) {
@@ -280,7 +384,15 @@ function renderChat(items) {
   } else {
     items.forEach((m, i) => {
       if (m.role === 'user') addUserBubble(m.content, null);
-      else addAgentBubble(m.content, false, i === items.length - 1);
+      else {
+        let job = '';
+        for (let j = i - 1; j >= 0; j--) {
+          if (items[j].role === 'user') { job = items[j].content || ''; break; }
+          if (items[j].role === 'assistant') break;
+        }
+        const built = addAgentBubble(m.content, false, i === items.length - 1, { job, steps: [] });
+        built.info.finished = true;
+      }
     });
   }
   if (mode === 'NORMAL') {
@@ -326,7 +438,7 @@ async function retryLast(agentText) {
   const kids = [...$('messages').children];
   for (let i = kids.length - 1; i >= 0; i--) {
     const k = kids[i];
-    if (k.classList.contains('step-row') || k.classList.contains('file-card')) k.remove();
+    if (k.classList.contains('step-row') || k.classList.contains('file-card') || k.classList.contains('skill-offer')) k.remove();
     else break;
   }
   markLastAgentRetry();
@@ -335,6 +447,7 @@ async function retryLast(agentText) {
 
 function handleEvent(ev) {
   if (ev.type === 'user') {
+    hideBubbleMenu(); hideSkillSheet();
     addUserBubble(ev.text, ev.attachments);
   } else if (ev.type === 'delta') {
     if (!live) {
@@ -371,6 +484,13 @@ function handleEvent(ev) {
     if (!live) live = addAgentBubble('', false, false);
     live.t.textContent = ev.text;
     live.row.querySelector('.bubble').classList.remove('error');
+    if (live.info) {
+      live.info.reply = ev.text;
+      live.info.job = (ev.meta && ev.meta.job) || live.info.job || '';
+      live.info.steps = (ev.meta && ev.meta.steps) || live.info.steps || [];
+      live.info.finished = true;
+      if (ev.offer === true && mode === 'NORMAL') addSkillOffer(live.info);
+    }
     addActions(live.row.querySelector('.bubble'), ev.text, true);
     markLastAgentRetry();
     live = null;
@@ -420,6 +540,7 @@ function handleEvent(ev) {
 
 async function switchMode(target) {
   if (busy) { toast('Wait for the current task to finish first.'); return; }
+  hideBubbleMenu(); hideSkillSheet();
   const r = await window.rook.setMode(target);
   if (!r.ok) { toast(r.error || 'Could not switch mode.'); return; }
   applyMode(r.mode);
@@ -758,6 +879,28 @@ async function init() {
     for (const a of r.attachments || []) pendingAttachments.push(a);
     renderAttachStatus();
   };
+  $('skillSaveBtn').onclick = async () => {
+    const btn = $('skillSaveBtn');
+    btn.disabled = true;
+    $('skillError').textContent = '';
+    const r = await window.rook.saveSkill({ name: $('skillName').value, steps: $('skillSteps').value, whenToUse: '' });
+    if (!r || !r.ok) {
+      $('skillError').textContent = (r && r.error) || 'Could not save the skill.';
+      btn.disabled = false;
+      return;
+    }
+    hideSkillSheet();
+    toast(r.message || 'Saved skill.');
+    if (currentView === 'memory') renderMemory();
+  };
+  $('skillSheet').addEventListener('click', (e) => { if (e.target === $('skillSheet')) hideSkillSheet(); });
+  document.addEventListener('pointerdown', (e) => {
+    const m = $('bubbleMenu');
+    if (m && !m.classList.contains('hidden') && !m.contains(e.target)) hideBubbleMenu();
+  });
+  document.addEventListener('keydown', (e) => {
+    if (e.key === 'Escape') { hideBubbleMenu(); hideSkillSheet(); }
+  });
   $('input').focus();
 }
 

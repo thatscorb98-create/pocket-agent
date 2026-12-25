@@ -2,6 +2,33 @@
 
 All versions of Rook (formerly Fixer) for Android (`com.corbin.pocketagent`). Newest first.
 
+## Desktop 0.5.0 - 2026-12-25
+
+Rook for Windows desktop 0.5.0: Save as skill, matching phone 1.14.0.
+
+### Save as skill
+- New `desktop/src/lib/skills.js`: `SkillRules.actionsFor` menu (`Save as skill`, `Copy`, `Delete` on finished Normal replies; `Copy`, `Delete` on errors and Abliterated), `prefill` (name from the job, steps from the turn's tool steps or the reply), `looksLikeMethod`, `shouldOfferSkill` (worked method only, never chat/question/failed/Abliterated, once per turn) and `validate`.
+- `desktop/src/lib/memory.js`: `MemoryService.saveSkill` and `listSkills` write to the existing `skills` store with empty `whenToUse`; Abliterated writes nothing.
+- `desktop/src/lib/agent.js`: `splitOffer` strips `OFFER_SKILL:` and exposes the flag through `onOfferSkill`; plain replies keep their shape.
+- `desktop/src/lib/prompt.js`: Normal skill offer note; Abliterated skills-off/no-offer rule.
+- `desktop/src/main/main.js` and `preload.js`: turn step tracking, offer event, `rook:saveSkill` IPC with Abliterated block and sync push; renderer helpers `skillActions` and `skillDraft`.
+- `desktop/src/renderer/app.js`, `index.html`, `styles.css`: long-press pointer timer and context menu over finished replies, bottom Save as skill sheet with Name, Steps and one Save button, green `Save this as a skill?` offer line with Save and No. Existing inline Copy/Retry buttons stay.
+- `desktop/test/skills.test.js` (7 tests): menu, prefilled draft/validation, offer rule, parser, Abliterated store hash unchanged, normal save shape, skill sync both ways between two clients through the `skills` store.
+- Full desktop suite locally: 71 pass, 2 smoke skipped without keys, 0 fail.
+- Release tag `desktop-v0.5.0`. Real GitHub use and a real Windows GUI run remain unverified; mock GitHub API and Node harness used.
+
+## 1.14.0 - 2026-12-25
+
+Rook phone 1.14.0: Save as skill (piece 14).
+
+- `BubbleRules.kt`: finished Normal Agent reply menu `[Save as skill, Copy, Delete]`; error/blank and Abliterated `[Copy, Delete]`; `SkillDraft`, `skillDraft` (name from the job, steps from tool step labels or the reply), `looksLikeMethod`, `shouldOfferSkill(items, position, isNormal)` requiring Normal, model `offerSkill`, a worked method (>=2 completed steps or >=3 ordered lines), no failed step, and no earlier offer in the same turn.
+- `Bots.kt`: `SkillRules.prefill(job, turnSteps, reply)` and new bottom `SkillDialog` with only Name, Steps and one Save button; `whenToUse` stored empty.
+- `item_agent.xml`, `ChatAdapter.kt`, `MainActivity.kt`: green `Save this as a skill?` line with Save and No under the reply; long-press menu invokes `saveSkillFromDraft`; Saved/No dismisses the offer copy; Abliterated blocks `saveSkillFromDraft` before the sheet and never offers.
+- `Agent.kt`: offer prompt clarified (worked method only, never chat/question/failed, one per turn); Abliterated prompt forbids skills and offers.
+- Tests: `FeaturesV1140Test.kt` (8 tests) for menu, prefilled draft, offer rule and Abliterated block; existing menu assertions updated. Full local suite locally: pending run.
+- Emulator UI proof in `out/v1400/`: long press reply -> menu, Save as skill sheet prefilled, saved skill found in skill list with matching name and steps; green offer once on worked method, absent on chat and failed turns; Abliterated no offer/no save with unchanged store hashes.
+- Version 1.14.0, versionCode 26, installs over v1.13.0. Real GitHub sync and a real Windows GUI run remain unverified; mock GitHub API used.
+
 ## Desktop 0.4.0 - 2026-12-25
 
 Rook for Windows desktop 0.4.0: agent delegation between bots, matching phone 1.13.0.

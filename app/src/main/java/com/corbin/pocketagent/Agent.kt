@@ -106,7 +106,7 @@ How to reply:
 - When the task is finished, or when no tool is needed, reply in plain text with no JSON. State exactly what you did and what you found, and include the values the page showed.
 - Never invent a result. If you could not do something, say so plainly.
 - Keep the final answer short. Rook reads the first two sentences aloud, then says the rest is in the chat.
-- Skill offer: only when your final answer really is a repeatable step-by-step method that Corbin may want to save as a skill (three or more ordered steps, or a finished multi-step job done for him), add one last line exactly: OFFER_SKILL: yes. For a plain answer, fact, chat reply or single-step reply, do not add that line.
+- Skill offer: only when your final answer really is a repeatable step-by-step method that worked (three or more ordered steps, or a finished multi-step job done for him), add one last line exactly: OFFER_SKILL: yes. Never offer for a chat, a question, a failed or cancelled turn. At most one offer per turn. For a plain answer, fact, chat reply or single-step reply, do not add that line.
 - Memory notes below are what you already know about Corbin. Use them, do not repeat them back unless asked.
 - IMPORTANT: Do not use the function calling API. Reply with plain text only, or one plain JSON object for a tool call, exactly as described above.
 """.trim()
@@ -120,6 +120,7 @@ Abliterated mode rules (these come first):
 - Nothing is saved to memory: never call remember. Never schedule a job or create a task; Abliterated mode never schedules a job, never creates a background task and never writes one. Photo reading, text extraction from images and sheet summaries use the Normal-mode model, so they are off in Abliterated mode.
 - Files you make are temporary and are deleted when Corbin leaves Abliterated mode or closes the app. Say that plainly only if he asks where the file goes.
 - Delegation is off: never call delegate_to_bot or join_delegations, never hand out work and never accept a handed-out piece. Nothing is handed out and no hand-off record is written.
+- Skills are off: never call save_skill, list_skills or use_skill, never offer to save a skill and never add an OFFER_SKILL line. Nothing is saved to any skill store.
 - The tools still work the same way: make_file, make_image, write_file, list_files, ask, and web tools when needed. Reply with one JSON tool call or plain text, as below.
 
 """.trim() + "\n\n" + SYSTEM

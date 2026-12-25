@@ -77,13 +77,11 @@ class FeaturesV131Test {
         assertTrue(BubbleRules.hasMenu(mine))
         assertTrue(BubbleRules.hasMenu(bot))
         assertTrue(BubbleRules.hasMenu(error))
-        assertEquals(listOf(BubbleAction.COPY, BubbleAction.SAVE_SKILL, BubbleAction.SHARE, BubbleAction.DELETE), mineActions)
-        assertEquals(
-            listOf(BubbleAction.COPY, BubbleAction.SAVE_SKILL, BubbleAction.RETRY, BubbleAction.SHARE, BubbleAction.DELETE),
-            botActions
-        )
-        assertFalse(mineActions.contains(BubbleAction.RETRY))
-        assertTrue(botActions.contains(BubbleAction.RETRY))
+        assertEquals(listOf(BubbleAction.COPY, BubbleAction.SHARE, BubbleAction.DELETE), mineActions)
+        assertEquals(listOf(BubbleAction.SAVE_SKILL, BubbleAction.COPY, BubbleAction.DELETE), botActions)
+        assertEquals(listOf(BubbleAction.COPY, BubbleAction.DELETE), BubbleRules.actionsFor(error))
+        assertEquals(listOf(BubbleAction.COPY, BubbleAction.DELETE), BubbleRules.actionsFor(bot, isNormal = false))
+        assertFalse(mineActions.contains(BubbleAction.SAVE_SKILL))
         assertTrue(BubbleRules.hasMenu(UiItem.Agent("Early reply", offerSkill = false)))
     }
 

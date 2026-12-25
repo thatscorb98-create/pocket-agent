@@ -81,6 +81,18 @@
       </section>
     </main>
   </div>
+  <div id="bubbleMenu" class="bubble-menu hidden"></div>
+  <div id="skillSheet" class="sheet-backdrop hidden">
+    <div class="skill-sheet" role="dialog" aria-modal="true" aria-label="Save as skill">
+      <h3>Save as skill</h3>
+      <label for="skillName">Name</label>
+      <input id="skillName" type="text" autocomplete="off" spellcheck="false" />
+      <label for="skillSteps">Steps</label>
+      <textarea id="skillSteps" spellcheck="false"></textarea>
+      <div id="skillError" class="status-bad"></div>
+      <button id="skillSaveBtn" class="primary-btn">Save</button>
+    </div>
+  </div>
   <script src="app.js"></script>
 </body>
 </html>

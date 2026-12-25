@@ -51,8 +51,12 @@ class ChatAdapter : RecyclerView.Adapter<RecyclerView.ViewHolder>() {
     /** Called when Corbin taps an empty-state suggestion. */
     var onSuggestion: ((String) -> Unit)? = null
 
-    /** Called when Corbin taps Save as skill on a finished answer card or in the long-press menu. */
-    var onSaveSkill: ((String) -> Unit)? = null
+    /** Called when Corbin picks Save as skill in the long-press menu on a finished reply. */
+    var onSaveSkill: ((SkillDraft) -> Unit)? = null
+
+    /** Called when Corbin taps Save or No on the green skill offer line under a reply. */
+    var onOfferSkillSave: ((Int, SkillDraft) -> Unit)? = null
+    var onOfferSkillDismiss: ((Int) -> Unit)? = null
 
     /** Suggestion card buttons. Add opens the prefilled routine form; Dismiss removes it. */
     var onSuggestionAdd: ((Long) -> Unit)? = null
@@ -167,7 +171,7 @@ class ChatAdapter : RecyclerView.Adapter<RecyclerView.ViewHolder>() {
         val popup = PopupWindow(box, ViewGroup.LayoutParams.WRAP_CONTENT, ViewGroup.LayoutParams.WRAP_CONTENT, true)
         popup.isOutsideTouchable = true
         popup.elevation = 8f * d
-        for (action in BubbleRules.actionsFor(item)) {
+        for (action in BubbleRules.actionsFor(item, !palette.showIncognitoBadge)) {
             val row = LinearLayout(ctx).apply {
                 orientation = LinearLayout.HORIZONTAL
                 gravity = Gravity.CENTER_VERTICAL
@@ -196,7 +200,7 @@ class ChatAdapter : RecyclerView.Adapter<RecyclerView.ViewHolder>() {
                 }
                 when (action) {
                     BubbleAction.COPY -> onCopyText?.invoke(text)
-                    BubbleAction.SAVE_SKILL -> onSaveSkill?.invoke(text)
+                    BubbleAction.SAVE_SKILL -> BubbleRules.skillDraft(items, position)?.let { onSaveSkill?.invoke(it) }
                     BubbleAction.RETRY -> onRetryItem?.invoke(position)
                     BubbleAction.SHARE -> onShareText?.invoke(text)
                     BubbleAction.DELETE -> onDeleteItem?.invoke(position)
@@ -314,14 +318,25 @@ class ChatAdapter : RecyclerView.Adapter<RecyclerView.ViewHolder>() {
                 tv.setTextColor(if (item.isError) palette.errorText else palette.textOnCard)
                 tv.setTextIsSelectable(false)
                 attachLongPress(card, item, holder)
-                val save = holder.itemView.findViewById<Button>(R.id.agentOfferSkill)
-                val show = BubbleRules.shouldOfferSkill(item, !palette.showIncognitoBadge) && onSaveSkill != null
-                save.visibility = if (show) View.VISIBLE else View.GONE
+                val offerRow = holder.itemView.findViewById<LinearLayout>(R.id.agentOfferRow)
+                val show = BubbleRules.shouldOfferSkill(items, position, !palette.showIncognitoBadge)
+                offerRow.visibility = if (show) View.VISIBLE else View.GONE
                 if (show) {
-                    save.text = "Save this method as a skill"
-                    save.stateListAnimator = null
+                    val offerText = holder.itemView.findViewById<TextView>(R.id.agentOfferText)
+                    offerText.text = "Save this as a skill?"
+                    offerText.setTextColor(palette.successText)
+                    val save = holder.itemView.findViewById<Button>(R.id.agentOfferSave)
+                    save.text = "Save"
                     Ui.quietButton(save, palette, density, 10f)
-                    save.setOnClickListener { onSaveSkill?.invoke(item.text) }
+                    save.setTextColor(palette.successText)
+                    save.setOnClickListener {
+                        BubbleRules.skillDraft(items, position)?.let { onOfferSkillSave?.invoke(position, it) }
+                    }
+                    val no = holder.itemView.findViewById<Button>(R.id.agentOfferNo)
+                    no.text = "No"
+                    Ui.quietButton(no, palette, density, 10f)
+                    no.setTextColor(palette.textSecondary)
+                    no.setOnClickListener { onOfferSkillDismiss?.invoke(position) }
                 }
             }
             is UiItem.Step -> {

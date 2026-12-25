@@ -216,6 +216,33 @@ class MemoryService {
     this.store.save();
   }
 
+  /** Saved skills for this bot. Empty in Abliterated mode. */
+  listSkills() {
+    if (this.isIncognito()) return [];
+    return this.db().skills
+      .filter((s) => (Number(s.botId) || ROOK_ID) === Number(this.botId))
+      .sort((a, b) => (Number(b.updatedAt) || 0) - (Number(a.updatedAt) || 0) || Number(b.id) - Number(a.id));
+  }
+
+  /** Saves a skill to the local memory store. Abliterated writes nothing. */
+  saveSkill(name, steps, { whenToUse = '' } = {}) {
+    if (this.isIncognito()) return { ok: false, message: 'Not saved: Abliterated mode writes nothing to any bot\'s skills.' };
+    const SkillRules = require('./skills');
+    const cleanName = String(name || '').trim();
+    const cleanSteps = String(steps || '').trim();
+    const cleanWhen = String(whenToUse || '').trim();
+    const db = this.db();
+    const existing = db.skills.filter((s) => (Number(s.botId) || ROOK_ID) === Number(this.botId));
+    const err = SkillRules.validate(cleanName, cleanSteps, existing);
+    if (err) return { ok: false, message: 'Error: ' + err };
+    const now = this.clock();
+    const id = this.store.nextId(db.skills, 'skills');
+    const skill = { id, botId: this.botId, name: cleanName, whenToUse: cleanWhen, steps: cleanSteps, createdAt: now, updatedAt: now };
+    db.skills.push(skill);
+    this.store.save();
+    return { ok: true, message: `Saved skill "${cleanName}" for this bot.`, skill };
+  }
+
   logSession() {
     if (this.isIncognito()) return;
     const msgs = this.recentMessages(1000);

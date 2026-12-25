@@ -314,7 +314,9 @@ class MainActivity : AppCompatActivity() {
         ApprovalBridge.gate = gate
 
         adapter = ChatAdapter()
-        adapter.onSaveSkill = { text -> saveSkillFromCard(text) }
+        adapter.onSaveSkill = { draft -> saveSkillFromDraft(draft) }
+        adapter.onOfferSkillSave = { index, draft -> dismissSkillOffer(index); saveSkillFromDraft(draft) }
+        adapter.onOfferSkillDismiss = { index -> dismissSkillOffer(index) }
         adapter.previewLoader = { name -> fileStore.find(name)?.let { MediaRules.previewFor(it) } }
         adapter.onSuggestionAdd = { id -> onSuggestionAdd(id) }
         adapter.onSuggestionDismiss = { id -> onSuggestionDismiss(id) }
@@ -623,6 +625,8 @@ class MainActivity : AppCompatActivity() {
         adapter.onSheetAction = null
         adapter.onSuggestion = null
         adapter.onSaveSkill = null
+        adapter.onOfferSkillSave = null
+        adapter.onOfferSkillDismiss = null
         adapter.onSuggestionAdd = null
         adapter.onSuggestionDismiss = null
         adapter.previewLoader = null
@@ -2248,16 +2252,40 @@ class MainActivity : AppCompatActivity() {
         sendInternal(inputText = text, attachments = emptyList(), defaultPrompt = text)
     }
 
-    private fun saveSkillFromCard(reply: String) {
-        if (store.isIncognito()) {
+    /** Removes the one-time green offer line after Save or No is tapped. */
+    private fun dismissSkillOffer(index: Int) {
+        val items = store.items()
+        val item = items.getOrNull(index) as? UiItem.Agent ?: return
+        if (item.offerSkill) {
+            items[index] = item.copy(offerSkill = false)
+            adapter.notifyItemChanged(index)
+        }
+    }
+
+    /** Clears any green offer line once the skill has been saved, so a saved turn never offers again. */
+    private fun clearSkillOffers() {
+        val items = store.items()
+        for (i in items.indices) {
+            val it = items[i]
+            if (it is UiItem.Agent && it.offerSkill) {
+                items[i] = it.copy(offerSkill = false)
+                adapter.notifyItemChanged(i)
+            }
+        }
+    }
+
+    /** Opens the short Save as skill sheet from the long-press menu or the green offer line. */
+    private fun saveSkillFromDraft(draft: SkillDraft) {
+        if (!BubbleRules.canSaveSkill(store.mode == Mode.NORMAL) || store.isIncognito()) {
             Toast.makeText(this, "Skills are off in Abliterated mode. Nothing is saved.", Toast.LENGTH_SHORT).show()
             return
         }
-        SkillDialog.show(this, Palettes.forMode(store.mode), reply, activeBot.name) { name, whenToUse, steps ->
-            val err = SkillRules.validate(name, whenToUse, steps, db.skills(activeBot.id))
+        SkillDialog.show(this, Palettes.forMode(store.mode), draft, activeBot.name) { name, steps ->
+            val err = SkillRules.validate(name, "", steps, db.skills(activeBot.id))
             if (err != null) "Error: $err"
             else {
-                db.addSkill(activeBot.id, name.trim(), whenToUse.trim(), steps.trim(), System.currentTimeMillis())
+                db.addSkill(activeBot.id, name.trim(), "", steps.trim(), System.currentTimeMillis())
+                clearSkillOffers()
                 SyncHooks.saved()
                 Toast.makeText(this, "Saved skill \"${name.trim()}\" for ${activeBot.name}.", Toast.LENGTH_SHORT).show()
                 "Saved"

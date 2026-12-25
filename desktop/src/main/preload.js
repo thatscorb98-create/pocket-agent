@@ -2,6 +2,7 @@
 // Safe bridge between the window and the main process. The window never touches Node or files directly.
 
 const { contextBridge, ipcRenderer } = require('electron');
+const Skills = require('../lib/skills');
 
 contextBridge.exposeInMainWorld('rook', {
   init: () => ipcRenderer.invoke('rook:init'),
@@ -20,6 +21,9 @@ contextBridge.exposeInMainWorld('rook', {
   openFile: (path) => ipcRenderer.invoke('rook:openFile', { path }),
   pickAttachments: () => ipcRenderer.invoke('rook:pickAttachments'),
   copy: (text) => ipcRenderer.invoke('rook:copy', { text }),
+  saveSkill: (payload) => ipcRenderer.invoke('rook:saveSkill', payload),
+  skillActions: (info) => Skills.actionsFor(info || {}),
+  skillDraft: (job, turnSteps, reply) => Skills.draftFromTurn({ job, steps: turnSteps || [], reply: reply || '' }),
   onEvent: (fn) => {
     const handler = (_e, ev) => fn(ev);
     ipcRenderer.on('rook:event', handler);

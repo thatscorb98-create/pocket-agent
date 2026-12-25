@@ -119,12 +119,31 @@ object SkillRules {
         return null
     }
 
-    /** Fills name and when-to-use from a finished reply so Corbin only has to check them. */
+    /** Old prefill helper: name from the first reply line, steps from the reply. */
     fun prefill(reply: String): Triple<String, String, String> {
         val clean = reply.trim()
         val firstLine = clean.lineSequence().firstOrNull()?.trim().orEmpty()
         val name = firstLine.replace(Regex("[\\p{Cntrl}]"), "").take(MAX_NAME).trim().ifBlank { "New skill" }
         return Triple(name, "", clean.take(MAX_STEPS))
+    }
+
+    /**
+     * Prefill for the short Save as skill sheet: the name comes from what the job was,
+     * and the steps come from the turn (real tool steps when there were any, otherwise the reply).
+     */
+    fun prefill(job: String, turnSteps: List<String>, reply: String): Pair<String, String> {
+        val cleanJob = job.trim().replace(Regex("\\s+"), " ")
+        val firstReply = reply.trim().lineSequence().firstOrNull()?.trim().orEmpty()
+            .replace(Regex("^\\s*(\\d+[.)]|[-*•])\\s+"), "")
+        val name = cleanJob.ifBlank { firstReply }
+            .replace(Regex("[\\p{Cntrl}]"), "").take(MAX_NAME).trim()
+            .ifBlank { "New skill" }
+        val steps = if (turnSteps.isNotEmpty()) {
+            turnSteps.mapIndexed { i, s -> "${i + 1}. ${s.trim()}" }.joinToString("\n").take(MAX_STEPS).trim()
+        } else {
+            reply.trim().take(MAX_STEPS)
+        }
+        return name to steps
     }
 
     fun match(skills: List<Skill>, name: String): Skill? {
@@ -498,19 +517,19 @@ object BotPrefs {
     }
 }
 
-/** Small modal form used by "Save as skill" on an agent card. */
+/** Short bottom sheet used by "Save as skill": name and steps prefilled, both editable, one Save button. */
 object SkillDialog {
-    fun show(activity: MainActivity, palette: Palette, replyText: String, botName: String, onSave: (String, String, String) -> String) {
+    fun show(activity: MainActivity, palette: Palette, draft: SkillDraft, botName: String, onSave: (String, String) -> String) {
         val d = activity.resources.displayMetrics.density
         fun dp(v: Int) = (v * d).toInt()
-        val pre = SkillRules.prefill(replyText)
         val box = LinearLayout(activity).apply {
             orientation = LinearLayout.VERTICAL
-            setPadding(dp(18), dp(14), dp(18), dp(8))
+            setPadding(dp(18), dp(16), dp(18), dp(16))
+            background = Ui.sheetBackground(palette, d)
         }
         fun label(t: String) = TextView(activity).apply {
             text = t; textSize = 13f; setTextColor(palette.textSecondary)
-            setPadding(0, dp(8), 0, dp(2))
+            setPadding(0, dp(9), 0, dp(3))
         }
         fun edit(hint: String, value: String, multiline: Boolean) = EditText(activity).apply {
             this.hint = hint
@@ -522,44 +541,40 @@ object SkillDialog {
             setPadding(dp(10), dp(8), dp(10), dp(8))
             if (multiline) {
                 inputType = InputType.TYPE_CLASS_TEXT or InputType.TYPE_TEXT_FLAG_MULTI_LINE
-                minLines = 3; gravity = Gravity.TOP
+                minLines = 4; gravity = Gravity.TOP
             } else isSingleLine = true
         }
-        val nameIn = edit("Skill name", pre.first, false)
-        val whenIn = edit("When to use it", pre.second, false)
-        val stepsIn = edit("Steps in plain words", pre.third, true)
         box.addView(TextView(activity).apply {
             text = "Save as skill for $botName"
             textSize = 17f
             setTextColor(palette.textPrimary)
             setTypeface(typeface, android.graphics.Typeface.BOLD)
         })
+        val nameIn = edit("Skill name", draft.name, false)
         box.addView(label("Name"))
         box.addView(nameIn)
-        box.addView(label("When to use"))
-        box.addView(whenIn)
+        val stepsIn = edit("Steps in plain words", draft.steps, true)
         box.addView(label("Steps"))
-        box.addView(stepsIn, LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, dp(140)))
-        val scroll = ScrollView(activity).apply { addView(box) }
-        val dialog = AlertDialog.Builder(activity)
-            .setView(scroll)
-            .setPositiveButton("Save", null)
-            .setNegativeButton("Cancel", null)
-            .create()
-        dialog.setOnShowListener {
-            dialog.window?.setBackgroundDrawable(Ui.cardBackground(d, palette.cardTop, palette.cardBottom, palette.cardStroke, 18f))
-            dialog.getButton(AlertDialog.BUTTON_POSITIVE).apply {
-                setTextColor(palette.accentTop); isAllCaps = false
-                setOnClickListener {
-                    val msg = onSave(nameIn.text.toString(), whenIn.text.toString(), stepsIn.text.toString())
-                    if (msg.startsWith("Error")) {
-                        stepsIn.error = msg.removePrefix("Error: ")
-                    } else dialog.dismiss()
-                }
-            }
-            dialog.getButton(AlertDialog.BUTTON_NEGATIVE).apply {
-                setTextColor(palette.textSecondary); isAllCaps = false
-            }
+        box.addView(stepsIn, LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, dp(150)))
+        val save = Button(activity).apply {
+            text = "Save"
+            textSize = 14f
+            isAllCaps = false
+        }
+        Ui.primaryButton(save, palette, d, 12f)
+        box.addView(save, LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT).apply { topMargin = dp(14) })
+        val dialog = android.app.Dialog(activity)
+        dialog.setContentView(box)
+        dialog.window?.apply {
+            setLayout(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT)
+            setGravity(Gravity.BOTTOM)
+            setBackgroundDrawable(android.graphics.drawable.ColorDrawable(Color.TRANSPARENT))
+        }
+        save.setOnClickListener {
+            val msg = onSave(nameIn.text.toString(), stepsIn.text.toString())
+            if (msg.startsWith("Error")) {
+                stepsIn.error = msg.removePrefix("Error: ")
+            } else dialog.dismiss()
         }
         dialog.show()
     }

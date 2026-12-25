@@ -1,21 +1,27 @@
-# Rook for Windows (desktop 0.4.0)
+# Rook for Windows (desktop 0.5.0)
 
-Rook 0.4.0 for Windows 10 and 11 x64. Same look, free models, tools and behaviour as the Rook Android app, the same shared memory as the phone, laptop control, and agent delegation between bots. Plain JavaScript Electron app, no build step.
+Rook 0.5.0 for Windows 10 and 11 x64. Same look, free models, tools and behaviour as the Rook Android app, the same shared memory as the phone, Save as skill with a long-press menu, laptop control, and agent delegation between bots. Plain JavaScript Electron app, no build step.
 
 All desktop code is in this `desktop/` folder. One workflow, `.github/workflows/desktop.yml`, builds and releases it. No Android file is changed.
 
 ## Install (for Corbin)
 
-1. Open the desktop 0.4.0 release: <https://github.com/thatscorb98-create/pocket-agent/releases/tag/desktop-v0.4.0>
-   Direct installer link: <https://github.com/thatscorb98-create/pocket-agent/releases/download/desktop-v0.4.0/Rook-Setup-0.4.0.exe>
-2. Download **`Rook-Setup-0.4.0.exe`** and run it. Choose the folder if you want, then Next and Install. Rook adds a Desktop shortcut and a Start menu shortcut.
-   - Or download **`Rook-0.4.0-win.zip`**, unzip it anywhere, and run `Rook.exe` (portable: nothing is installed).
+1. Open the desktop 0.5.0 release: <https://github.com/thatscorb98-create/pocket-agent/releases/tag/desktop-v0.5.0>
+   Direct installer link: <https://github.com/thatscorb98-create/pocket-agent/releases/download/desktop-v0.5.0/Rook-Setup-0.5.0.exe>
+2. Download **`Rook-Setup-0.5.0.exe`** and run it. Choose the folder if you want, then Next and Install. Rook adds a Desktop shortcut and a Start menu shortcut.
+   - Or download **`Rook-0.5.0-win.zip`**, unzip it anywhere, and run `Rook.exe` (portable: nothing is installed).
 3. Open **Rook**. The model keys and the shared-memory key are baked into the build. There is no key setup.
 4. In **Settings** tap **Sign in to GitHub** once if the laptop is not signed in. The browser opens `github.com/login/device`; enter the code shown in Settings. No token typing. If GitHub is already connected on the phone, this is the only step needed on the laptop.
 
 Windows may show "Windows protected your PC" because the installer is not code-signed. Click **More info** then **Run anyway**.
 
-## What is in 0.4.0
+## What is in 0.5.0
+
+- **Save as skill (piece 14)** (`src/lib/skills.js`, `src/lib/memory.js`): long press a finished reply (pointer hold ~520 ms or right-click) to open a small menu over it: **Save as skill**, **Copy**, **Delete**. Error replies and Abliterated replies get only **Copy** and **Delete**. Save as skill opens one short bottom sheet with Name filled from the job and Steps filled from the turn's tool steps or the reply, both editable, and one **Save** button; `whenToUse` is stored empty in the existing `skills` store and synced with the phone.
+- **Rook offer**: when a Normal turn is a worked repeatable method (two or more completed steps or three or more ordered lines and the model signals it), a green line appears under the reply: `Save this as a skill?` with **Save** and **No**. Never for chat, a question or a failed turn; at most once per turn. Abliterated never offers or saves and leaves store hashes unchanged.
+- **Tests**: `test/skills.test.js` (7 tests) covers the menu, prefilled sheet draft and validation, offer rule, `OFFER_SKILL:` parser, Abliterated store hash block, normal save shape, and skill sync both ways through the shared `skills` store. Full suite plus existing sync/control/delegation tests.
+
+## What was in 0.4.0
 
 - **Agent delegation (piece 13)** (`src/lib/delegation.js`, `src/lib/tools.js`): same rules as the phone. `delegate_to_bot` (bot name or id, plain task, optional text and file names) and `join_delegations`. The target bot runs in its own bot chat with its own memory and tools; only the task and result cross. At most 3 handed-out pieces at once, depth cap 2 (loops refused), 60 s timeout per piece and 65 s join timeout.
 - **Hand-off lines and bot chat**: the caller chat shows `→ <bot> took: <task> · running/done/timed out`; tap it to open that bot's chat. `rook:botChat` IPC and a bot chat view show the target's synced `bot_messages`. Memory shows a Hand-offs section. Hand-off lines are saved with the chat.
@@ -108,7 +114,7 @@ npm ci
 npm run dist
 ```
 
-Output in `desktop\dist\`: `Rook-Setup-0.4.0.exe` (NSIS installer, x64) and `Rook-0.4.0-win.zip` (portable zip).
+Output in `desktop\dist\`: `Rook-Setup-0.5.0.exe` (NSIS installer, x64) and `Rook-0.5.0-win.zip` (portable zip).
 
 ## How this maps to the phone app
 
@@ -123,8 +129,8 @@ Output in `desktop\dist\`: `Rook-Setup-0.4.0.exe` (NSIS installer, x64) and `Roo
 | `Tools.kt` | `tools.js` |
 | `Palette.kt` | `src/renderer/styles.css` |
 
-## What is not in 0.4.0
+## What is not in 0.5.0
 
 - Named bot switching outside a hand-off is not built yet; the synced bots are stored and shown in Memory, and a hand-off line opens the target bot chat.
-- The desktop does not edit skills or bots; it stores, shows and re-shares the phone's records.
+- The desktop saves skills from replies and shows them in Memory; it does not edit bots or edit/delete saved skills.
 - Laptop control has no registry, admin or uninstall actions by design.

@@ -32,6 +32,20 @@ function tryParseObject(text) {
   return null;
 }
 
+function splitOffer(raw) {
+  let offer = false;
+  const kept = String(raw || '').split(/\r?\n/).filter((line) => {
+    const t = line.trim();
+    if (/^OFFER_SKILL:/i.test(t)) {
+      const v = t.slice(t.indexOf(':') + 1).trim().toLowerCase();
+      if (v.startsWith('yes') || v === 'true' || v === '1') offer = true;
+      return false;
+    }
+    return true;
+  }).join('\n').trim();
+  return { text: kept, offerSkill: offer };
+}
+
 function toReply(obj) {
   const tool = String(obj.tool || '').trim();
   if (tool) {
@@ -41,7 +55,12 @@ function toReply(obj) {
   }
   if (Object.prototype.hasOwnProperty.call(obj, 'final')) {
     const f = String(obj.final || '').trim();
-    if (f) return { type: 'final', text: f };
+    if (f) {
+      const split = splitOffer(f);
+      if (!split.text) return null;
+      const flag = split.offerSkill || obj.skill === true || obj.offer_skill === true;
+      return flag ? { type: 'final', text: split.text, offerSkill: true } : { type: 'final', text: split.text };
+    }
   }
   return null;
 }
@@ -70,7 +89,8 @@ function parseReply(raw) {
     }
     idx = text.indexOf('{', idx + 1);
   }
-  return { type: 'final', text };
+  const split = splitOffer(text);
+  return split.offerSkill ? { type: 'final', text: split.text, offerSkill: true } : { type: 'final', text: split.text };
 }
 
 function describe(call) {
@@ -82,7 +102,7 @@ function describe(call) {
  * Runs one turn. endpoints: array in try order. history: [{role, content, attachments?}].
  * tools: object with async run(call). events: callbacks onDelta, onStepStart, onStepEnd, onTryProvider.
  */
-async function run({ endpoints, system, history, tools, maxSteps = 12, chatImpl, signal, onDelta, onStepStart, onStepEnd }) {
+async function run({ endpoints, system, history, tools, maxSteps = 12, chatImpl, signal, onDelta, onStepStart, onStepEnd, onOfferSkill }) {
   const messages = history.map((m) => ({ role: m.role, content: m.content, attachments: m.attachments || [] }));
   let stepCount = 0;
   let active = null;
@@ -106,7 +126,10 @@ async function run({ endpoints, system, history, tools, maxSteps = 12, chatImpl,
   while (true) {
     const reply = await askModel();
     const parsed = parseReply(reply);
-    if (parsed.type === 'final') return parsed.text;
+    if (parsed.type === 'final') {
+      if (onOfferSkill) onOfferSkill(parsed.offerSkill === true);
+      return parsed.text;
+    }
     stepCount++;
     const label = describe(parsed.call);
     if (stepCount > maxSteps) {
@@ -124,4 +147,4 @@ async function run({ endpoints, system, history, tools, maxSteps = 12, chatImpl,
   }
 }
 
-module.exports = { run, parseReply, describe, matchingBrace };
+module.exports = { run, parseReply, describe, matchingBrace, splitOffer };
