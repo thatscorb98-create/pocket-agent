@@ -1,47 +1,50 @@
-# Rook for Windows (desktop)
+# Rook for Windows (desktop 0.2.0)
 
-Rook 0.1.0 for Windows 10 and 11 x64. Same look, same free models and same behaviour as the Rook Android app, built on top of it. It is a plain JavaScript Electron app with no build step.
+Rook 0.2.0 for Windows 10 and 11 x64. Same look, free models, tools and behaviour as the Rook Android app, and now the same shared memory as the phone. Plain JavaScript Electron app, no build step.
 
-All desktop code is in this `desktop/` folder. One new workflow, `.github/workflows/desktop.yml`, builds and releases it. No Android file is changed.
+All desktop code is in this `desktop/` folder. One workflow, `.github/workflows/desktop.yml`, builds and releases it. No Android file is changed.
 
 ## Install (for Corbin)
 
-1. Open the latest desktop release: <https://github.com/thatscorb98-create/pocket-agent/releases/tag/desktop-v0.1.0>
-2. Download **`Rook-Setup-0.1.0.exe`** (the NSIS installer) and run it. Choose the folder if you want, then Next and Install. Rook adds a Desktop shortcut and a Start menu shortcut.
-   - Or download **`Rook-0.1.0-win.zip`**, unzip it anywhere, and run `Rook.exe` (portable: nothing is installed).
-3. Open **Rook**. The free model keys are baked into the build. There is no key setup.
+1. Open the desktop 0.2.0 release: <https://github.com/thatscorb98-create/pocket-agent/releases/tag/desktop-v0.2.0>
+   Direct installer link: <https://github.com/thatscorb98-create/pocket-agent/releases/download/desktop-v0.2.0/Rook-Setup-0.2.0.exe>
+2. Download **`Rook-Setup-0.2.0.exe`** and run it. Choose the folder if you want, then Next and Install. Rook adds a Desktop shortcut and a Start menu shortcut.
+   - Or download **`Rook-0.2.0-win-x64.zip`**, unzip it anywhere, and run `Rook.exe` (portable: nothing is installed).
+3. Open **Rook**. The model keys and the shared-memory key are baked into the build. There is no key setup.
+4. In **Settings** tap **Sign in to GitHub** once if the laptop is not signed in. The browser opens `github.com/login/device`; enter the code shown in Settings. No token typing. If GitHub is already connected on the phone, this is the only step needed on the laptop.
 
 Windows may show "Windows protected your PC" because the installer is not code-signed. Click **More info** then **Run anyway**.
 
-## What is in 0.1.0
+## What is in 0.2.0
 
-- **Chat screen** with the same look as the phone: dark black-blue **Normal** and dark red, no pink, **Abliterated**, same 24dp line icons, layered cards, bubbles, spacing. Streaming replies, **Copy** and **Retry**, and a **Normal / Abliterated** switch at the top.
-- **Same models and routing as Android** (`src/lib/endpoints.js`, `src/lib/models.js`):
-  - Normal: Gemini `gemini-3.5-flash-lite` first (`https://generativelanguage.googleapis.com/v1beta`), then NVIDIA `qwen/qwen4-35b-a3b` (`https://integrate.api.nvidia.com/v1`).
-  - Abliterated: Kitani `qwen/qwen4-35b-a3b-abliterated` (`https://api.kitani.ai/v1`). It never falls back to the normal model.
-  - Images: free Pollinations image API (`https://image.pollinations.ai/prompt/`, 768x768, no key, one image per 45 s).
-  - The system prompt and Abliterated rules are copied from `Agent.kt`, with one added block that lists the desktop tools and says phone-only tools are not on the computer.
-- **Abliterated mode**: saves nothing to memory, writes files only to a temp folder, and deletes those temp files when you leave the mode or close the app. Same as the phone.
-- **Computer tools** (all in one module, `src/lib/tools.js`): `remember`, `recall`, `list_files`, `read_file`, `write_file`, `make_file` (md, txt, csv), `make_image`, `open_file`, `open_url` (fetch page text). `read_file` reads text, md, csv, xlsx, pdf, docx and images. Every made file shows a card; click it to open it with the default Windows app. Laptop control (terminal, apps) is not built; it can be added later in `tools.js`.
-- **Memory** in `%APPDATA%\Rook\memory.json` with the same record shape as the phone's SQLite v4 database (bots, facts, tasks, messages, notes, skills; Rook is bot id 1). A **Memory** screen shows real facts and open tasks, or says plainly they are empty.
-- **Settings**: no setup fields. Shows which keys are present (never the key itself), the models, where data lives, and one **Check connection** button that makes a real short model call for the current mode and shows the reply.
-- One Rook identity for now. Named bots come in a later desktop update.
+- **Shared memory with the phone** (`src/lib/sync.js`, `src/lib/sync-service.js`):
+  - Same private GitHub repo `pocket-agent-sync` (created from inside the app on first sync if it is missing), same seven kinds (`chats`, `messages`, `memory`, `bots`, `skills`, `tasks`, `files`), same plain JSON local files (`%APPDATA%\Rook\sync\{kind}.json`), same encrypted remote files (`store/{kind}.json.enc`).
+  - Same AES-GCM encryption with the baked build key (`ROOK_SYNC_KEY`, stable fallback `rook-sync-key-v1-4f8a2c91d7b35e60`), format `R1:<base64 iv+ciphertext+tag>`, key = SHA-256 of the build key. Same `updatedAt` last-write-wins, tombstones kept, union merge, 409/422 conflict retry.
+  - Desktop `%APPDATA%\Rook\memory.json` rows are mirrored to and from the shared records, like `SyncDbMirror.kt` on the phone. Existing local chats, facts, tasks, bots and skills push on first sync; phone chats, facts, bots and skills pull into the laptop.
+  - On open: pull. In front: pull every 60 s while the window has focus. After each finished Normal turn and after a saved or deleted memory/bot/skill: push after a 400 ms debounce. Failures retry quietly after 15 s with no toast.
+  - **Abliterated** pulls, pushes and writes nothing to the store (also blocks an in-flight pass). **No GitHub token**: the laptop still chats locally and Settings shows one quiet line: `Not signed in to GitHub. Chats stay on this laptop.`
+- **GitHub sign-in** (`src/lib/github.js`): the same one-tap device flow as `GitHubConnector.kt` (same public client ID, scope `repo workflow`, GitHub device endpoints). Settings shows the signed-in account in the status line: `Last sync: Dec 25, 08:21 · Signed in as @corbin`, plus **Sync now**.
+- **Screens**: Memory now shows Facts (with Delete), Open tasks, Chats, Bots and Skills from the shared store. Settings has a Sync card with the status line, **Sync now** and **Sign in to GitHub** when no token. Normal dark black-blue iMessage look and dark red Abliterated look (no pink) are unchanged from 0.1.0.
+- Everything from 0.1.0 stays: chat, streaming, Copy/Retry, Normal/Abliterated switch, same models and routing, computer tools, files, Abliterated temp wipe.
 
 ## Where Rook keeps things
 
 | What | Where |
 | --- | --- |
-| Memory and chat history | `%APPDATA%\Rook\memory.json` |
+| Memory and chat history (desktop rows) | `%APPDATA%\Rook\memory.json` |
+| Shared sync store (plain JSON, one file per kind, plus ids/prefs) | `%APPDATA%\Rook\sync\` |
+| GitHub token and login (this laptop only) | `%APPDATA%\Rook\github.json` |
 | Files Rook makes | `Documents\Rook\` |
 | Abliterated temp files (deleted on exit) | `%APPDATA%\Rook\incognito_files\` |
 
 ## Keys
 
-Keys come from environment variables at build time: `GOOGLE_GEMINI_API_KEY`, `NVIDIA_API_KEY`, `KITANI_API_KEY`. They are never committed.
+Keys come from environment variables at build time: `GOOGLE_GEMINI_API_KEY`, `NVIDIA_API_KEY`, `KITANI_API_KEY`, `ROOK_SYNC_KEY`. They are never committed.
 
 - CI: `.github/workflows/desktop.yml` writes `desktop/src/lib/keys.generated.js` from the repo secrets right before tests and packaging. That file is in `.gitignore`.
+- If `ROOK_SYNC_KEY` is not set, both the phone and the desktop use the same stable fallback key, so they still read each other's store.
 - Local: set the same environment variables before `npm start`. Environment variables win over `keys.generated.js`.
-- Keys are never logged and only go to their own provider.
+- Keys are never logged and only go to their own provider. The sync key is never shown on screen.
 
 ## Run from source (development)
 
@@ -55,7 +58,9 @@ $env:KITANI_API_KEY="..."          # optional locally, needed for Abliterated re
 npm start
 ```
 
-## Tests
+For a local mock GitHub API (proof only), set `ROOK_GITHUB_API_BASE=http://127.0.0.1:18091`.
+
+## Tests and shared fixtures
 
 ```powershell
 cd desktop
@@ -63,7 +68,13 @@ npm test            # unit tests (node --test); smoke tests skip when no keys ar
 npm run smoke       # real model call through the same code path; needs keys in the environment
 ```
 
-What the tests cover: memory store shape and persistence (`memory.test.js`), tool routing and file rules (`tools.test.js`), Abliterated no-save and temp-file wipe (`abliterated.test.js`), key loading and endpoint routing (`keys.test.js`), agent loop and reply parsing (`agent.test.js`), streaming HTTP request shape against a local server (`models.test.js`), and a real model reply via the app code path (`smoke.test.js`, runs in CI with the repo secrets).
+`test/sync.test.js` covers:
+- **Phone fixture -> desktop**: `test/fixtures/phone-store/` was written by the Rook phone v1.11.0 app on the Android emulator through its real `Sync.kt` path (including a memory delete tombstone and a live fact). Desktop decrypts every kind, matches the phone canonical bytes, reads the records back, and pulls them into desktop memory (chats, facts, bots, tasks; tombstones stay).
+- **Desktop -> phone**: `test/fixtures/desktop-store/` was written by the desktop v0.2.0 code path (encrypted, all seven kinds). The phone `Sync.kt` code decrypted and read it during development (temporary phone test, not committed because the phone app is not changed in this piece).
+- Two desktop instances against one remote: chat appears on the other, memory appears on the other, delete removes it via tombstone, both-write keeps both.
+- Failed push keeps local data whole and quiet retry pushes after the network returns; 409 conflict retry keeps the other record; Abliterated leaves local sync hashes, remote file hashes, request count and memory unchanged; no-token local chat writes no sync files; device flow and private repo creation.
+- LWW, tombstones and no-loss merge rules.
+- Existing tests: memory shape, tools, Abliterated, keys, agent, models, smoke.
 
 ## Build the Windows artifacts
 
@@ -75,7 +86,7 @@ npm ci
 npm run dist
 ```
 
-Output in `desktop\dist\`: `Rook-Setup-0.1.0.exe` (NSIS installer, x64) and `Rook-0.1.0-win.zip` (portable zip).
+Output in `desktop\dist\`: `Rook-Setup-0.2.0.exe` (NSIS installer, x64) and `Rook-0.2.0-win-x64.zip` (portable zip).
 
 ## How this maps to the phone app
 
@@ -84,15 +95,14 @@ Output in `desktop\dist\`: `Rook-Setup-0.1.0.exe` (NSIS installer, x64) and `Roo
 | `Agent.kt` (`AgentPrompt`, `Agent.run`, `parseReply`) | `prompt.js`, `agent.js` |
 | `Endpoints.kt`, `ModelClient.kt`, `ImageGen.kt`, `Settings.kt` (`BuiltInKeys`) | `endpoints.js`, `models.js`, `keys.js`, `tools.js` (`fetchImage`) |
 | `Memory.kt`, `MemoryDb.kt` | `memory.js` |
+| `Sync.kt` (rules, crypto, store, remote, engine, mirror, manager) | `sync.js`, `sync-service.js` |
+| `GitHubConnector.kt` (device flow, token store) | `github.js` |
 | `FileStore.kt` | `files.js`, `readers.js` |
 | `Tools.kt` | `tools.js` |
 | `Palette.kt` | `src/renderer/styles.css` |
 
-## What the phone sync piece must touch
+## What is not in 0.2.0
 
-When the later sync piece shares memory and chat history with the phone:
-
-- **Phone DB**: `MemoryDb.kt` is at schema v4 (tables `bots`, `facts`, `tasks`, `messages`, `notes`, `skills`). A sync layer needs a stable per-row id/uuid and updated-at/device columns, or it should exchange whole rows keyed by the existing integer ids plus a device/origin marker to avoid id collisions.
-- **Desktop store**: `%APPDATA%\Rook\memory.json` has `schema: 4`, `bots` (Rook id 1), `facts {id, botId, text, source, learnedAt}`, `tasks {id, botId, text, status, done, updatedAt}`, `messages {id, botId, role, content, createdAt}`, `notes {id, text, createdAt}`, `skills`. Field names match the SQLite columns in camelCase. A sync step can map 1:1 and merge on id + createdAt.
-- **Settings sync**: the desktop has no phone Gmail/Calendar/SMS/photo-vision/scheduled jobs/bots screens yet; the sync piece only needs to carry memory and chat now.
-- **Secrets**: model keys stay build-time only; do not put keys in the synced file.
+- Laptop control (terminal, apps) is not built; it comes after this.
+- Named bot switching on the laptop is not built yet; the synced bots are stored and shown in Memory.
+- The desktop does not edit skills or bots; it stores, shows and re-shares the phone's records.

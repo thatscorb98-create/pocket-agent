@@ -2,6 +2,26 @@
 
 All versions of Rook (formerly Fixer) for Android (`com.corbin.pocketagent`). Newest first.
 
+## Desktop 0.2.0 - 2026-12-25
+
+Rook for Windows desktop 0.2.0: the laptop opens the same memory the phone writes.
+
+### Shared memory
+- `desktop/src/lib/sync.js`, `desktop/src/lib/sync-service.js`: exact same store as phone `Sync.kt`: private repo `pocket-agent-sync`, seven kinds `chats`, `messages`, `memory`, `bots`, `skills`, `tasks`, `files`, one plain JSON file per kind in `%APPDATA%\Rook\sync\`, encrypted remote files `store/{kind}.json.enc` with AES-GCM (SHA-256 of baked `ROOK_SYNC_KEY`, fallback `rook-sync-key-v1-4f8a2c91d7b35e60`, format `R1:<base64 iv+ciphertext+tag>`), `updatedAt` LWW, tombstones kept, union merge, 409/422 conflict retry.
+- `DesktopMirror` maps desktop `%APPDATA%\Rook\memory.json` rows to/from the shared records like `SyncDbMirror.kt`; next ids are monotonic per table like SQLite AUTOINCREMENT. Phone chats, facts, bots, tasks, skills and files pull into desktop memory; desktop chats, facts and tasks push back.
+- Open pulls; window focus pulls every 60 s; each finished Normal turn and saved/deleted memory, bot or skill pushes after a 400 ms debounce; failures retry quietly after 15 s, no toast. Abliterated pulls/pushes/writes nothing and blocks an in-flight pass. No token: local chat still works, Settings shows one quiet line `Not signed in to GitHub. Chats stay on this laptop.`
+
+### Sign-in and UI
+- `desktop/src/lib/github.js`: same one-tap device flow as phone `GitHubConnector.kt` (client ID `Ov23li3oZlZx3H6k8bEl`, scope `repo workflow`, same endpoints); browser opens `github.com/login/device`, code shown in Settings, token and login saved only in `%APPDATA%\Rook\github.json`.
+- Settings Sync card: status line with last sync time and signed-in account, **Sync now**, **Sign in to GitHub** when no token. Memory page shows Facts (with Delete), Open tasks, Chats, Bots, Skills and store paths. Normal/Abliterated look unchanged (no pink, same layout tokens).
+
+### Proof and checks
+- Phone fixture `desktop/test/fixtures/phone-store/` was written by the Rook phone v1.11.0 app on the emulator through its real `Sync.kt` path (including a real memory delete tombstone and live fact). Desktop decrypts all 7 kinds, matches phone canonical bytes, reads records back and pulls them into desktop memory.
+- Desktop fixture `desktop/test/fixtures/desktop-store/` was written by desktop code (all 7 kinds, encrypted); the phone `Sync.kt` code decrypted and read it during development (temporary phone test, not committed; phone app untouched).
+- `desktop/test/sync.test.js`: 11 tests (fixture bytes/decrypt, fixture pull, bots/skills, two desktop instances against one remote with chat/memory/delete/both-write, failed push + quiet retry, no-token quiet local chat, Abliterated store/remote/request hashes unchanged, conflict retry, LWW/tombstones/no-loss, device flow, private repo creation). Full desktop suite: 42 pass, 2 smoke skipped without keys, 0 fail.
+- Mock GitHub HTTP proof (`out/v1200/proof.txt`): app code auto-created private `pocket-agent-sync` (`private:true`, `auto_init:true`) on open; A chat+memory push encrypted (`R1:`, no plaintext); B pulled messages and facts; B delete removed fact on A; both-write kept both facts and the chat; mock 503 left local facts whole with no remote write, quiet retry then pushed and B pulled it; Abliterated kept local sync hashes, remote hashes, request count (98->98) and memory.json unchanged.
+- Desktop suite run locally on Linux/Node; Electron window and Windows installer were not visually run here. CI runs `npm test` and builds installer + portable zip on `windows-latest`; release tag `desktop-v0.2.0` (desktop-v0.1.0 untouched). Real GitHub repo use is unverified (no token used); mock GitHub API used.
+
 ## 1.11.0 - 2026-12-25
 
 Rook 1.11.0 (piece 10): one shared memory across the phone and the laptop; sync layer first, phone only.

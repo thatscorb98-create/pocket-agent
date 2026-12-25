@@ -1,0 +1,21 @@
+{
+  "writtenBy": "desktop v0.2.0 code path (DesktopMirror export + SyncEngine + SyncCrypto.encrypt + SyncJson.canonicalRecords, key SyncRules.FALLBACK_KEY)",
+  "key": "rook-sync-key-v1-4f8a2c91d7b35e60",
+  "counts": {
+    "chats": 1,
+    "messages": 2,
+    "memory": 1,
+    "bots": 1,
+    "skills": 1,
+    "tasks": 1,
+    "files": 1
+  },
+  "deletedIds": [],
+  "messages": [
+    "Hello from the laptop",
+    "Hi from the laptop"
+  ],
+  "liveMemory": [
+    "Corbin works on a Windows laptop"
+  ]
+}

@@ -1,0 +1,20 @@
+{
+  "writtenBy": "Rook phone v1.11.0 app on the Android emulator during desktop v0.2.0 work (real Sync.kt path: SyncDbMirror export, SyncCrypto.encrypt, SyncRules.FALLBACK_KEY). Copied from the mock GitHub repo store files.",
+  "key": "rook-sync-key-v1-4f8a2c91d7b35e60",
+  "counts": {
+    "chats": 1,
+    "messages": 10,
+    "memory": 2,
+    "bots": 1,
+    "skills": 0,
+    "tasks": 5,
+    "files": 0
+  },
+  "deletedIds": [
+    "d14c2b5237a-memory-1"
+  ],
+  "liveMemory": [
+    "Corbin likes chess"
+  ],
+  "note": "memory tombstone and live fact created by deleting a fact and saving another on the phone; messages and chats from phone chat turns."
+}

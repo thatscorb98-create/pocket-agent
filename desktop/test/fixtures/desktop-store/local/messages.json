@@ -1,0 +1,1 @@
+{"version":1,"kind":"messages","records":[{"id":"dlaptop0001-messages-1","updatedAt":1799000000100,"deleted":false,"data":{"botId":1,"content":"Hello from the laptop","createdAt":1799000000100,"role":"user"}},{"id":"dlaptop0001-messages-2","updatedAt":1799000000200,"deleted":false,"data":{"botId":1,"content":"Hi from the laptop","createdAt":1799000000200,"role":"assistant"}}]}

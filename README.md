@@ -37,9 +37,9 @@ Switch with the **Normal / Abliterated** buttons at the top of the chat screen. 
 - Has a button to clear the custom endpoint.
 - Shows screen control ON/OFF and an **Open Accessibility settings** button. Screen control stays OFF until you turn on **Fixer Screen Control** in Android Settings > Accessibility. Fixer never turns it on itself.
 
-## Rook for Windows (desktop 0.1.0)
+## Rook for Windows (desktop 0.2.0)
 
-Rook also runs on Windows 10 and 11 x64. Download `Rook-Setup-0.1.0.exe` or the portable zip from <https://github.com/thatscorb98-create/pocket-agent/releases/tag/desktop-v0.1.0>. It has the same look, system prompt, free models and Abliterated rules as the phone app, plus computer tools and memory in `%APPDATA%\Rook`. All desktop code is in `desktop/`; see `desktop/README.md` for install, run, test and build steps, and for what the phone sync piece must touch.
+Rook also runs on Windows 10 and 11 x64. Download `Rook-Setup-0.2.0.exe` or the portable zip from <https://github.com/thatscorb98-create/pocket-agent/releases/tag/desktop-v0.2.0> (direct installer: <https://github.com/thatscorb98-create/pocket-agent/releases/download/desktop-v0.2.0/Rook-Setup-0.2.0.exe>). It has the same look, system prompt, free models, Abliterated rules and computer tools as before, and now the **same shared encrypted memory as the phone**: the same private `pocket-agent-sync` repo, seven record kinds, `updatedAt` last-write-wins, tombstones and AES-GCM with the build-time key. Settings shows last sync time, **Sync now**, the signed-in GitHub account and one-tap device-flow sign-in; with no token the laptop still chats locally. Abliterated writes nothing to the store. All desktop code is in `desktop/`; see `desktop/README.md` for install, sync, fixtures, tests and build steps.
 
 ## What is in version 1.11.0
 

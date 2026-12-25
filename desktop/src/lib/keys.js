@@ -28,6 +28,11 @@ function loadKeys(env = process.env, generated = readGenerated()) {
   };
 }
 
+/** Shared memory key: same env name and fallback as the phone build. Not shown on screen. */
+function loadSyncKey(env = process.env, generated = readGenerated()) {
+  return String((env && env.ROOK_SYNC_KEY) || (generated && generated.ROOK_SYNC_KEY) || '').trim();
+}
+
 function normalEndpoints(keys) {
   return Endpoints.normalAll(keys.gemini, keys.nvidia);
 }
@@ -55,4 +60,4 @@ function statusLines(keys) {
   };
 }
 
-module.exports = { loadKeys, readGenerated, normalEndpoints, abliteratedEndpoint, endpointsForMode, statusLines, GENERATED_FILE };
+module.exports = { loadKeys, loadSyncKey, readGenerated, normalEndpoints, abliteratedEndpoint, endpointsForMode, statusLines, GENERATED_FILE };

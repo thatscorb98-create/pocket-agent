@@ -15,6 +15,9 @@ const Memory = require('../lib/memory');
 const Files = require('../lib/files');
 const Readers = require('../lib/readers');
 const Tools = require('../lib/tools');
+const GitHub = require('../lib/github');
+const { SyncService } = require('../lib/sync-service');
+const { SyncRules } = require('../lib/sync');
 
 const VERSION = require('../../package.json').version;
 const NORMAL = 'NORMAL';
@@ -41,6 +44,7 @@ const files = new Files.FileStore({
   incognito: () => mode === ABLITERATED,
 });
 const memory = new Memory.MemoryService(store, { incognito: () => mode === ABLITERATED });
+const auth = new GitHub.GitHubAuth(path.join(appDataDir(), 'github.json'));
 
 // Chat history kept in memory for the open window. Normal is also saved to memory.json.
 // Abliterated keeps nothing on disk and is wiped when you leave the mode or close the app.
@@ -51,6 +55,25 @@ function loadNormalSession() {
   sessions[NORMAL] = saved.map((m) => ({ role: m.role, content: m.content, at: m.createdAt, attachments: [] }));
 }
 loadNormalSession();
+
+// Shared memory sync (v0.2.0). Abliterated never pulls, pushes or writes sync files.
+const syncService = new SyncService({
+  memoryFile: store,
+  syncDir: path.join(appDataDir(), 'sync'),
+  auth,
+  key: keysLib.loadSyncKey() || SyncRules.FALLBACK_KEY,
+  apiBase: process.env.ROOK_GITHUB_API_BASE || 'https://api.github.com',
+  incognito: () => mode === ABLITERATED,
+  onPulled: () => {
+    if (mode !== NORMAL) return;
+    loadNormalSession();
+    sendEvent({ type: 'sync', chat: displayItems(), sync: syncService.status() });
+  },
+  onStatus: () => {
+    if (mode !== NORMAL) return;
+    sendEvent({ type: 'syncStatus', sync: syncService.status() });
+  },
+});
 
 function sendEvent(ev) {
   if (win && !win.isDestroyed()) win.webContents.send('rook:event', ev);
@@ -68,7 +91,8 @@ function state() {
     busy,
     chat: displayItems(),
     keys: st,
-    paths: { memory: path.join(appDataDir(), 'memory.json'), rookFolder: docsDir(), incognitoFolder: path.join(appDataDir(), 'incognito_files') },
+    sync: syncService.status(),
+    paths: { memory: path.join(appDataDir(), 'memory.json'), rookFolder: docsDir(), incognitoFolder: path.join(appDataDir(), 'incognito_files'), syncFolder: path.join(appDataDir(), 'sync') },
   };
 }
 
@@ -173,6 +197,8 @@ async function runTurn(text, attachments, retry) {
     busy = false;
     abort = null;
     sendEvent({ type: 'done' });
+    // Push after each finished Normal turn, the same as the phone.
+    if (isNormal) syncService.requestSync();
   }
 }
 
@@ -216,9 +242,47 @@ function registerIpc() {
   });
 
   ipcMain.handle('rook:memory', () => {
+    const inc = mode === ABLITERATED;
+    const db = store.load();
     const facts = memory.facts().map((f) => ({ id: f.id, text: f.text, learnedAt: f.learnedAt, source: f.source }));
     const tasks = memory.openTasks().map((t) => ({ id: t.id, text: t.text, status: t.status, done: t.done, updatedAt: t.updatedAt }));
-    return { facts, tasks, path: path.join(appDataDir(), 'memory.json'), incognito: mode === ABLITERATED };
+    const bots = inc ? [] : (db.bots || []).map((b) => ({ id: b.id, name: b.name, job: b.job, color: b.color, archived: !!b.archived, createdAt: b.createdAt }));
+    const skills = inc ? [] : (db.skills || []).map((x) => ({ id: x.id, botId: x.botId, name: x.name, whenToUse: x.whenToUse, steps: x.steps, updatedAt: x.updatedAt }));
+    const chats = syncService.chatsSummary();
+    return { facts, tasks, bots, skills, chats, path: path.join(appDataDir(), 'memory.json'), syncFolder: path.join(appDataDir(), 'sync'), incognito: inc };
+  });
+
+  ipcMain.handle('rook:deleteFact', (e, { id }) => {
+    if (mode === ABLITERATED) return { ok: false, error: 'Memory is off in Abliterated mode.' };
+    const ok = memory.deleteFact(Number(id));
+    if (ok) syncService.requestSync();
+    return { ok };
+  });
+
+  ipcMain.handle('rook:syncNow', async () => {
+    await syncService.syncNow();
+    return { ok: true, sync: syncService.status() };
+  });
+
+  ipcMain.handle('rook:githubSignIn', async () => {
+    if (mode === ABLITERATED) return { ok: false, error: 'Sync is off in Abliterated mode.' };
+    if (syncService.signedIn()) {
+      await syncService.pull();
+      return { ok: true, login: syncService.login(), sync: syncService.status() };
+    }
+    const flow = new GitHub.GitHubDeviceFlow();
+    const result = await GitHub.signInWithDeviceFlow({
+      flow,
+      auth,
+      apiBase: process.env.ROOK_GITHUB_API_BASE || 'https://api.github.com',
+      openUrl: async (url) => { await shell.openExternal(url); },
+      onCode: (code) => sendEvent({ type: 'githubCode', userCode: code.userCode, verificationUri: code.verificationUri }),
+    });
+    if (result.ok) {
+      await syncService.pull();
+      sendEvent({ type: 'sync', chat: mode === NORMAL ? displayItems() : [], sync: syncService.status() });
+    }
+    return { ...result, sync: syncService.status() };
   });
 
   ipcMain.handle('rook:settings', () => ({ ...state(), memoryPath: path.join(appDataDir(), 'memory.json') }));
@@ -271,6 +335,18 @@ function registerIpc() {
   });
 }
 
+let syncTimer = null;
+function startSyncTimer() {
+  if (syncTimer) return;
+  syncTimer = setInterval(() => {
+    if (win && !win.isDestroyed() && win.isFocused()) syncService.pull();
+  }, SyncRules.INTERVAL_MS);
+  if (syncTimer.unref) syncTimer.unref();
+}
+function stopSyncTimer() {
+  if (syncTimer) { clearInterval(syncTimer); syncTimer = null; }
+}
+
 function createWindow() {
   win = new BrowserWindow({
     width: 1040,
@@ -289,7 +365,11 @@ function createWindow() {
   });
   win.setMenuBarVisibility(false);
   win.loadFile(path.join(__dirname, '..', 'renderer', 'index.html'));
-  win.on('closed', () => { win = null; });
+  // Pull on open and on a short interval while the window is in front.
+  win.on('focus', () => { syncService.pull(); startSyncTimer(); });
+  win.on('blur', () => { stopSyncTimer(); });
+  win.on('closed', () => { stopSyncTimer(); win = null; });
+  syncService.pull();
 }
 
 app.setName('Rook');
@@ -297,6 +377,8 @@ if (process.platform === 'win32') app.setAppUserModelId('com.corbin.rook.desktop
 
 // Abliterated mode deletes its temp files and history when the app exits. Nothing is saved to memory.
 app.on('before-quit', () => {
+  syncService.stop();
+  stopSyncTimer();
   if (mode === ABLITERATED) {
     try { files.wipeTemp(); } catch (e) { /* ignore */ }
     sessions[ABLITERATED] = [];

@@ -23,6 +23,8 @@ let busy = false;
 let live = null; // { row, textEl }
 let pendingAttachments = [];
 let currentView = 'chat';
+let syncState = null;
+let lastGithubCode = null;
 
 function el(tag, cls, text) {
   const n = document.createElement(tag);
@@ -284,6 +286,18 @@ function handleEvent(ev) {
     setBusy(false);
     autoGrow();
     markLastAgentRetry();
+  } else if (ev.type === 'githubCode') {
+    lastGithubCode = ev;
+    const hint = $('syncAuthHint');
+    if (hint) hint.textContent = `Enter code ${ev.userCode} at github.com/login/device (browser opened). Waiting for approval...`;
+  } else if (ev.type === 'sync') {
+    syncState = ev.sync || syncState;
+    if (ev.chat && !busy && currentView === 'chat' && mode === 'NORMAL') renderChat(ev.chat);
+    if (currentView === 'settings') renderSettings();
+    else if (currentView === 'memory') renderMemory();
+  } else if (ev.type === 'syncStatus') {
+    syncState = ev.sync || syncState;
+    if (currentView === 'settings') renderSettings();
   }
 }
 
@@ -295,6 +309,12 @@ async function switchMode(target) {
   renderChat(r.chat);
   pendingAttachments = [];
   renderAttachStatus();
+  if (r.mode === 'NORMAL') {
+    const sr = await window.rook.syncNow();
+    if (sr && sr.sync) syncState = sr.sync;
+    if (currentView === 'settings') renderSettings();
+    else if (currentView === 'memory') renderMemory();
+  }
   if (r.mode === 'NORMAL' && r.wipedTemp) toast('Left Abliterated mode. Temporary files made there were deleted.');
 }
 
@@ -321,7 +341,7 @@ function fmtDate(at) {
 async function renderMemory() {
   const body = $('memoryBody');
   body.innerHTML = '';
-  body.appendChild(el('div', 'page-lead', 'Rook remembers facts and open tasks from Normal-mode chats on this laptop. Stored in %APPDATA%\\Rook\\memory.json in the same record shape as the phone.'));
+  body.appendChild(el('div', 'page-lead', 'Rook keeps the same memory as the phone: chats, facts, bots and skills. Local copy in %APPDATA%\\Rook\\memory.json; shared copy in the encrypted pocket-agent-sync repo.'));
   const m = await window.rook.memory();
   if (m.incognito) {
     body.appendChild(el('div', 'card', 'Abliterated mode is on. Memory is off: nothing is read or written. Switch to Normal to see stored memory.'));
@@ -333,6 +353,16 @@ async function renderMemory() {
     const c = el('div', 'card');
     c.appendChild(el('p', null, f.text));
     c.appendChild(el('div', 'muted', `Learned ${fmtDate(f.learnedAt)} · from ${f.source}`));
+    const row = el('div', 'card-actions');
+    const del = el('button', 'mini-btn', 'Delete');
+    del.onclick = async () => {
+      if (busy) { toast('Wait for the current task to finish first.'); return; }
+      const r = await window.rook.deleteFact(f.id);
+      if (!r.ok) { toast(r.error || 'Could not delete the fact.'); return; }
+      await renderMemory();
+    };
+    row.appendChild(del);
+    c.appendChild(row);
     body.appendChild(c);
   }
   body.appendChild(el('div', 'page-section-title', `Open tasks (${m.tasks.length})`));
@@ -344,16 +374,90 @@ async function renderMemory() {
     c.appendChild(el('div', 'muted', `Updated ${fmtDate(t.updatedAt)}`));
     body.appendChild(c);
   }
-  body.appendChild(el('div', 'page-section-title', 'Store file'));
-  const p = el('pre', 'path', m.path);
-  body.appendChild(p);
+  body.appendChild(el('div', 'page-section-title', `Chats (${(m.chats || []).length})`));
+  if (!m.chats || m.chats.length === 0) body.appendChild(el('div', 'empty', 'No shared chats yet. Send a Normal message on the phone or this laptop.'));
+  for (const ch of (m.chats || [])) {
+    const c = el('div', 'card');
+    c.appendChild(el('h3', null, ch.title));
+    c.appendChild(el('div', 'muted', `${ch.messageCount} message${ch.messageCount === 1 ? '' : 's'} · updated ${fmtDate(ch.updatedAt)}`));
+    body.appendChild(c);
+  }
+  body.appendChild(el('div', 'page-section-title', `Bots (${(m.bots || []).length})`));
+  if (!m.bots || m.bots.length === 0) body.appendChild(el('div', 'empty', 'No bots.'));
+  for (const b of (m.bots || [])) {
+    const c = el('div', 'card');
+    c.appendChild(el('h3', null, b.name + (b.archived ? ' (archived)' : '')));
+    if (b.job && b.job.trim()) c.appendChild(el('div', 'muted', b.job));
+    body.appendChild(c);
+  }
+  body.appendChild(el('div', 'page-section-title', `Skills (${(m.skills || []).length})`));
+  if (!m.skills || m.skills.length === 0) body.appendChild(el('div', 'empty', 'No saved skills yet.'));
+  for (const sk of (m.skills || [])) {
+    const c = el('div', 'card');
+    c.appendChild(el('h3', null, sk.name));
+    if (sk.whenToUse && sk.whenToUse.trim()) c.appendChild(el('div', 'muted', 'When: ' + sk.whenToUse));
+    if (sk.steps && sk.steps.trim()) c.appendChild(el('p', null, sk.steps));
+    body.appendChild(c);
+  }
+  body.appendChild(el('div', 'page-section-title', 'Store files'));
+  body.appendChild(el('div', 'muted', 'Local memory:'));
+  body.appendChild(el('pre', 'path', m.path));
+  body.appendChild(el('div', 'muted', 'Shared sync files (plain JSON on this laptop, encrypted before upload):'));
+  body.appendChild(el('pre', 'path', m.syncFolder || ''));
 }
 
 async function renderSettings() {
   const body = $('settingsBody');
   body.innerHTML = '';
-  body.appendChild(el('div', 'page-lead', 'No setup fields. The free model keys are baked into this build from the repo secrets. They are never shown, never logged and never written to the repo.'));
+  body.appendChild(el('div', 'page-lead', 'No setup fields. The free model keys and the shared memory key are baked into this build from the repo secrets. They are never shown, never logged and never written to the repo.'));
   const s = await window.rook.settings();
+  if (s.sync) syncState = s.sync;
+  const sync = s.sync || syncState || { line: 'Not signed in to GitHub. Chats stay on this laptop.', signedIn: false, login: '', abliterated: false, canSync: false };
+  const sc = el('div', 'card sync-card');
+  sc.appendChild(el('h3', null, 'Sync'));
+  const status = el('p', 'sync-status', sync.line);
+  status.id = 'syncStatusLine';
+  sc.appendChild(status);
+  sc.appendChild(el('div', 'muted', 'One private GitHub repo pocket-agent-sync holds the encrypted shared store for the phone and this laptop.'));
+  const hint = el('p', 'muted');
+  hint.id = 'syncAuthHint';
+  if (lastGithubCode) hint.textContent = `Enter code ${lastGithubCode.userCode} at github.com/login/device (browser opened). Waiting for approval...`;
+  const actions = el('div', 'sync-actions');
+  const nowBtn = el('button', 'primary-btn', 'Sync now');
+  nowBtn.disabled = !sync.canSync;
+  nowBtn.onclick = async () => {
+    nowBtn.disabled = true;
+    status.textContent = 'Syncing...';
+    const r = await window.rook.syncNow();
+    syncState = r.sync || syncState;
+    status.textContent = syncState ? syncState.line : sync.line;
+    nowBtn.disabled = !(syncState && syncState.canSync);
+    if (currentView === 'memory') renderMemory();
+  };
+  actions.appendChild(nowBtn);
+  if (!sync.signedIn && !sync.abliterated) {
+    const signBtn = el('button', 'mini-btn', 'Sign in to GitHub');
+    signBtn.id = 'githubSignInBtn';
+    signBtn.onclick = async () => {
+      signBtn.disabled = true;
+      hint.textContent = 'Opening github.com/login/device...';
+      const r = await window.rook.githubSignIn();
+      if (r.ok) {
+        lastGithubCode = null;
+        if (r.sync) syncState = r.sync;
+        await renderSettings();
+      } else {
+        hint.textContent = r.error || 'GitHub sign-in failed.';
+        status.textContent = syncState ? syncState.line : sync.line;
+        signBtn.disabled = false;
+      }
+    };
+    actions.appendChild(signBtn);
+  }
+  sc.appendChild(actions);
+  sc.appendChild(hint);
+  body.appendChild(sc);
+
   const c = el('div', 'card');
   c.appendChild(el('h3', null, 'Model routing'));
   c.appendChild(el('p', null, s.keys.normal));
@@ -407,7 +511,7 @@ async function renderSettings() {
 
   const about = el('div', 'card');
   about.appendChild(el('h3', null, `Rook desktop ${s.version}`));
-  about.appendChild(el('p', null, 'Same look, prompts, models and tools as the Rook Android app. One Rook identity for now; named bots come later.'));
+  about.appendChild(el('p', null, 'Same look, prompts, models, tools and shared encrypted memory as the Rook Android app. One Rook identity for now; named bots come later.'));
   body.appendChild(about);
 }
 
@@ -418,11 +522,11 @@ async function init() {
   $('attachBtn').innerHTML = ICONS.attach;
   $('sendBtn').innerHTML = ICONS.send;
 
+  window.rook.onEvent(handleEvent);
   const s = await window.rook.init();
+  syncState = s.sync || null;
   applyMode(s.mode);
   renderChat(s.chat);
-
-  window.rook.onEvent(handleEvent);
 
   $('normalBtn').onclick = () => switchMode('NORMAL');
   $('abliBtn').onclick = () => switchMode('ABLITERATED');

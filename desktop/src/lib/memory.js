@@ -21,6 +21,8 @@ function emptyStore(now = Date.now()) {
     messages: [],
     notes: [],
     skills: [],
+    files: [],
+    nextIds: {},
   };
 }
 
@@ -35,6 +37,8 @@ function normalize(store, now = Date.now()) {
     messages: Array.isArray(out.messages) ? out.messages : [],
     notes: Array.isArray(out.notes) ? out.notes : [],
     skills: Array.isArray(out.skills) ? out.skills : [],
+    files: Array.isArray(out.files) ? out.files : [],
+    nextIds: out.nextIds && typeof out.nextIds === 'object' ? out.nextIds : {},
   };
   if (!merged.bots.some((b) => b.id === ROOK_ID)) merged.bots.unshift({ ...ROOK_BOT, createdAt: now });
   return merged;
@@ -62,8 +66,15 @@ class MemoryFile {
     fs.writeFileSync(tmp, JSON.stringify(this.data, null, 2), 'utf8');
     fs.renameSync(tmp, this.file);
   }
-  nextId(list) {
-    return list.reduce((m, x) => Math.max(m, Number(x.id) || 0), 0) + 1;
+  nextId(list, kind = null) {
+    const max = list.reduce((m, x) => Math.max(m, Number(x.id) || 0), 0);
+    if (!kind) return max + 1;
+    // Monotonic per table, like SQLite AUTOINCREMENT on the phone: a deleted id is never reused.
+    if (!this.data) this.load();
+    if (!this.data.nextIds || typeof this.data.nextIds !== 'object') this.data.nextIds = {};
+    const next = Math.max(max, Number(this.data.nextIds[kind]) || 0) + 1;
+    this.data.nextIds[kind] = next;
+    return next;
   }
 }
 
@@ -115,7 +126,7 @@ class MemoryService {
     const db = this.db();
     const existing = db.facts.find((f) => f.botId === this.botId && String(f.text).toLowerCase() === clean.toLowerCase());
     if (existing) return { ok: true, message: 'Already remembered: ' + clean };
-    db.facts.push({ id: this.store.nextId(db.facts), botId: this.botId, text: clean, source, learnedAt: this.clock() });
+    db.facts.push({ id: this.store.nextId(db.facts, 'facts'), botId: this.botId, text: clean, source, learnedAt: this.clock() });
     this.store.save();
     return { ok: true, message: 'Remembered: ' + clean };
   }
@@ -153,7 +164,7 @@ class MemoryService {
     const clean = String(text || '').trim();
     if (!clean) return null;
     const db = this.db();
-    const id = this.store.nextId(db.tasks);
+    const id = this.store.nextId(db.tasks, 'tasks');
     db.tasks.push({ id, botId: this.botId, text: clean.slice(0, MemoryService.MAX_TASK_CHARS), status: TASK_STATUS.OPEN, done: '', updatedAt: this.clock() });
     this.store.save();
     return id;
@@ -183,7 +194,7 @@ class MemoryService {
   saveMessage(role, content, at = this.clock()) {
     if (this.isIncognito()) return null;
     const db = this.db();
-    const id = this.store.nextId(db.messages);
+    const id = this.store.nextId(db.messages, 'messages');
     db.messages.push({ id, botId: this.botId, role, content: String(content || '').slice(0, MemoryService.MAX_MESSAGE_CHARS), createdAt: at });
     this.store.save();
     return id;
@@ -191,14 +202,17 @@ class MemoryService {
 
   recentMessages(limit = 40) {
     if (this.isIncognito()) return [];
-    const list = this.db().messages.filter((m) => m.botId === this.botId).sort((a, b) => a.id - b.id);
+    // Sort by time so messages pulled from the phone land in the right place; id breaks ties.
+    const list = this.db().messages
+      .filter((m) => m.botId === this.botId)
+      .sort((a, b) => (Number(a.createdAt) || 0) - (Number(b.createdAt) || 0) || a.id - b.id);
     return list.slice(-limit).map((m) => ({ role: m.role, content: m.content, createdAt: m.createdAt }));
   }
 
   addNote(text) {
     if (this.isIncognito()) return;
     const db = this.db();
-    db.notes.push({ id: this.store.nextId(db.notes), text: String(text || '').slice(0, 1000), createdAt: this.clock() });
+    db.notes.push({ id: this.store.nextId(db.notes, 'notes'), text: String(text || '').slice(0, 1000), createdAt: this.clock() });
     this.store.save();
   }
 
