@@ -48,6 +48,7 @@
       "createStartMenuShortcut": true,
       "shortcutName": "Rook",
       "artifactName": "Rook-Setup-${version}.${ext}"
-    }
+    },
+    "artifactName": "Rook-${version}-win.${ext}"
   }
 }
