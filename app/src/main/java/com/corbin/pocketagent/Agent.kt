@@ -1,6 +1,7 @@
 package com.corbin.pocketagent
 
 import android.util.Log
+import kotlinx.coroutines.delay
 import org.json.JSONObject
 
 data class ToolCall(val name: String, val args: JSONObject)
@@ -185,24 +186,62 @@ class Agent(private val client: ModelClient) {
         var skipNotice = ""
         var usedWeb = false
         var webNudges = 0
+        var waitingHelpers = false
+        var helperNudges = 0
+        val realPages = mutableListOf<Pair<String, String>>()
         val navigationTools = setOf("open_url", "click", "go_back", "type_into", "upload_file")
         val webTools = setOf("open_url", "read_page", "click", "type_into", "scroll", "go_back", "describe_screen")
+
+        fun isRateLimit(e: ModelException): Boolean {
+            val m = (e.message ?: "").lowercase()
+            return m.contains("429") || m.contains("quota") || m.contains("rate limit") || m.contains("rate-limit")
+        }
 
         suspend fun askModel(): String {
             active?.let { return client.chat(it, system, messages) }
             var last: ModelException? = null
             for (ep in endpoints) {
-                try {
-                    val reply = client.chat(ep, system, messages)
-                    active = ep
-                    safeLog("using provider=${ep.provider} model=${ep.model}")
-                    return reply
-                } catch (e: ModelException) {
-                    last = e
-                    safeLog("provider=${ep.provider} failed: ${e.message?.take(160)}")
+                for (attempt in 0..1) {
+                    try {
+                        val reply = client.chat(ep, system, messages)
+                        active = ep
+                        safeLog("using provider=${ep.provider} model=${ep.model}")
+                        return reply
+                    } catch (e: ModelException) {
+                        last = e
+                        safeLog("provider=${ep.provider} failed attempt=${attempt + 1}: ${e.message?.take(160)}")
+                        if (attempt == 0 && isRateLimit(e)) {
+                            delay(1500)
+                            continue
+                        }
+                        break
+                    }
                 }
             }
             throw last ?: ModelException("No model endpoint is configured.")
+        }
+
+        fun lookupRealUrl(raw: String): Pair<String, String>? {
+            if (!raw.startsWith("URL: ")) return null
+            val first = raw.lineSequence().firstOrNull()?.removePrefix("URL: ")?.trim().orEmpty()
+            if (!first.startsWith("http")) return null
+            val low = first.lowercase()
+            if (low.contains("google.") && low.contains("/search")) return null
+            if (low.contains("bing.com/search") || low.contains("duckduckgo.com/?q=")) return null
+            return first to raw
+        }
+
+        fun quotesPage(answer: String, pages: List<Pair<String, String>>): Boolean {
+            if (pages.isEmpty()) return false
+            fun norm(t: String) = t.lowercase().replace(Regex("[^a-z0-9 ]"), " ").replace(Regex("\\s+"), " ").trim()
+            val words = norm(answer).split(" ").filter { it.isNotBlank() }
+            if (words.size < 4) return false
+            val pageText = norm(pages.joinToString(" ") { it.second })
+            for (i in 0..words.size - 4) {
+                val shingle = words.subList(i, i + 4).joinToString(" ")
+                if (shingle.length >= 16 && pageText.contains(shingle)) return true
+            }
+            return false
         }
 
         suspend fun finalNow(): String {
@@ -223,14 +262,29 @@ class Agent(private val client: ModelClient) {
             val reply = askModel()
             when (val parsed = parseReply(reply)) {
                 is ParsedReply.Final -> {
-                    if (requireWeb && !usedWeb && webNudges < 2) {
-                        webNudges++
+                    if (waitingHelpers && helperNudges < 10) {
+                        helperNudges++
                         messages.add(ChatMessage("assistant", reply))
-                        messages.add(ChatMessage("user", "You have not opened any page yet. Do not answer from memory. Call open_url with a real source URL, then read_page, then give your short findings with the URLs you opened."))
+                        messages.add(ChatMessage("user", "Helpers are still running. Do not write the final answer yet. Call read_inbox with wait_ms 15000 again and collect every helper result first."))
                         continue
                     }
+                    if (requireWeb && (!usedWeb || !quotesPage(parsed.text, realPages))) {
+                        if (webNudges < 1) {
+                            webNudges++
+                            messages.add(ChatMessage("assistant", reply))
+                            messages.add(ChatMessage("user", "Your result is not sourced yet. Open a page and read it now with open_url or read_page, then quote at least one real line from that page and give the final URL you opened. Do not answer from memory or from a Google search page."))
+                            continue
+                        }
+                        lastOfferSkill = parsed.offerSkill
+                        return "UNSOURCED HELPER RESULT (no real page quote): " + plainAnswer(parsed.text)
+                    }
                     lastOfferSkill = parsed.offerSkill
-                    return parsed.text
+                    var out = plainAnswer(parsed.text)
+                    if (requireWeb && realPages.isNotEmpty()) {
+                        val urls = realPages.map { it.first }.distinct()
+                        if (urls.none { out.contains(it) }) out = out.trimEnd() + "\n\nSources opened:\n" + urls.joinToString("\n") { "- $it" }
+                    }
+                    return out
                 }
                 is ParsedReply.Tool -> {
                     val label = describe(parsed.call)
@@ -265,6 +319,15 @@ class Agent(private val client: ModelClient) {
                         if (!freeWait) onStepEnd(label, r.ok, r.text)
                         if (parsed.call.name == "read_page") seen[actionKey] = r.text
                         if (parsed.call.name == "scroll") lastScroll = parsed.call.args.optString("direction", "down").trim().lowercase().ifBlank { "down" }
+                        if (parsed.call.name == "read_inbox") waitingHelpers = r.text.contains("Helpers still running:")
+                        if (parsed.call.name == "open_url" || parsed.call.name == "read_page") {
+                            if (r.ok) lookupRealUrl(r.text)?.let { pair ->
+                                val list = realPages.toMutableList()
+                                list.removeAll { it.first == pair.first }
+                                list.add(pair)
+                                realPages.clear(); realPages.addAll(list)
+                            }
+                        }
                         r
                     }
                     messages.add(ChatMessage("assistant", reply))
@@ -299,6 +362,13 @@ class Agent(private val client: ModelClient) {
     }
 
     companion object {
+        /** Removes markdown stars and heading hashes so chat answers stay plain text. */
+        fun plainAnswer(raw: String): String {
+            return raw.lines().joinToString("\n") { line ->
+                line.replace(Regex("\\*\\*|__|`"), "").replace(Regex("^\\s{0,3}#{1,6}\\s*"), "").trimEnd()
+            }.replace(Regex("\\n{3,}"), "\n\n").trim()
+        }
+
         /** Removes the model's OFFER_SKILL line from the reply and reports whether it asked to offer a skill. */
         fun splitOffer(raw: String): Pair<String, Boolean> {
             var offer = false

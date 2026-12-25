@@ -108,11 +108,17 @@ class AgentTeam(
                 } else {
                     finished = true
                     if (isNormal) memory.finishTask(taskId, TaskStatus.DONE, "Done.")
-                    safeLog("HELPER $clean DONE: ${out.take(1600).replace("\n", " | ")}")
-                    deliver(clean, "main", "Helper '$clean' finished: ${out.take(2500)}")
-                    try {
-                        onDone(clean, true, oneLine(out))
-                    } catch (e: Exception) {
+                    safeLog("HELPER $clean DONE: ${out.take(3000).replace("\n", " | ")}")
+                    if (out.startsWith("UNSOURCED HELPER RESULT")) {
+                        val msg = "Helper '$clean' returned an UNSOURCED result (no quoted line from a real page it opened). Do not use it as a source. Say plainly that helper $clean did not contribute sourced findings. Raw result: ${out.take(1200)}"
+                        deliver(clean, "main", msg)
+                        try { onDone(clean, false, "unsourced result (no quoted page line)") } catch (e: Exception) { }
+                    } else {
+                        deliver(clean, "main", "Helper '$clean' finished: ${out.take(3000)}")
+                        try {
+                            onDone(clean, true, oneLine(out, 400))
+                        } catch (e: Exception) {
+                        }
                     }
                 }
             } catch (e: CancellationException) {
@@ -184,22 +190,33 @@ class AgentTeam(
             return out
         }
         var msgs = drain()
-        if (msgs.isEmpty() && waitMs > 0) {
-            val first = withTimeoutOrNull(waitMs.coerceIn(0L, 15_000L)) { ch.receive() }
-            if (first != null) {
-                // Let results from helpers that finish together arrive in the same read.
-                val more = drain()
-                if (more.isEmpty()) {
-                    val second = withTimeoutOrNull(500) { ch.receive() }
-                    msgs = listOf(first) + (if (second != null) listOf(second) + drain() else emptyList())
-                } else {
-                    msgs = listOf(first) + more
+        val deadline = System.currentTimeMillis() + waitMs.coerceIn(0L, 15_000L)
+        if (waitMs > 0) {
+            if (msgs.isEmpty()) {
+                val first = withTimeoutOrNull(waitMs.coerceIn(0L, 15_000L)) { ch.receive() }
+                if (first != null) msgs = listOf(first) + drain()
+            }
+            // The main agent must collect every helper before it writes the final answer.
+            if (agent == "main") {
+                while (true) {
+                    val running = synchronized(lock) { jobs.keys.toList() }
+                    if (running.isEmpty()) break
+                    val left = deadline - System.currentTimeMillis()
+                    if (left <= 0) break
+                    val next = withTimeoutOrNull(left) { ch.receive() }
+                    if (next != null) msgs = msgs + next + drain() else break
                 }
+            } else if (msgs.isNotEmpty()) {
+                // Let results from helpers that finish together arrive in the same read.
+                val more = withTimeoutOrNull(300) { ch.receive() }
+                if (more != null) msgs = msgs + more + drain()
             }
         }
-        if (msgs.isEmpty()) return "Inbox is empty."
+        val runningNow = if (agent == "main") synchronized(lock) { jobs.keys.toList() } else emptyList()
+        val tail = if (runningNow.isNotEmpty()) "\nHelpers still running: ${runningNow.joinToString(", ")}. Call read_inbox again before writing the final answer." else if (agent == "main") "\nAll helpers finished. Name every helper in the final answer: use every sourced finding, and say one plain line for each failed or unsourced helper. Use only real page URLs in Sources, never a Google search URL." else ""
+        if (msgs.isEmpty()) return (if (tail.isNotBlank()) tail.trim() else "Inbox is empty.")
         safeLog("INBOX $agent got ${msgs.size} message(s)")
-        return msgs.joinToString("\n") { "From ${it.from}: ${it.text}" }
+        return msgs.joinToString("\n") { "From ${it.from}: ${it.text}" } + tail
     }
 
     /** Stops helpers that are still running when the main job ends. */

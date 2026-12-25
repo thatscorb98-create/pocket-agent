@@ -187,7 +187,7 @@ class TeamTest {
             }
         )
         team.spawn("main", 0, "ghost", "secret page")
-        assertEquals("Inbox is empty.", team.readInbox("main", 300))
+        assertTrue(team.readInbox("main", 300).contains("Helpers still running: ghost"))
         team.shutdown()
         assertEquals(0, backend.updates.size)
         assertTrue(backend.openTasks().isEmpty())

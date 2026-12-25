@@ -2790,11 +2790,17 @@ class MainActivity : AppCompatActivity() {
                     sessionRef = session
                     delegationSession = session
                 }
+                val helperCounter = java.util.concurrent.atomic.AtomicInteger(0)
                 val newTeam = AgentTeam(
                     scope = lifecycleScope,
                     memory = memory,
                     isNormal = isNormal,
                     runHelper = { helperName, brief, depth ->
+                        val helperIdx = helperCounter.getAndIncrement()
+                        val orderedEndpoints = if (endpoints.size > 1) {
+                            val first = helperIdx % endpoints.size
+                            listOf(endpoints[first]) + endpoints.filterIndexed { i, _ -> i != first }
+                        } else endpoints
                         val helperTools = ToolRunner(
                             memory = memory,
                             files = fileStore,
@@ -2810,7 +2816,7 @@ class MainActivity : AppCompatActivity() {
                             if (isNormal) BotPrompt.single(activeBot, "", db.skills(activeBot.id)) else AgentPrompt.abliterated()
                         )
                         Agent(client).run(
-                            endpoints = endpoints,
+                            endpoints = orderedEndpoints,
                             maxSteps = 10,
                             history = listOf(ChatMessage("user", brief)),
                             tools = helperTools,

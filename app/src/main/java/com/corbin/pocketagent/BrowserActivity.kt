@@ -222,6 +222,7 @@ class BrowserActivity : AppCompatActivity(), WebHost {
             val err = lastError ?: "Timed out after 20 seconds waiting for the page to load."
             return PageInfo(currentUrl.ifBlank { url }, "", "", err)
         }
+        dismissCookiesOnce()
         return collectBrief()
     }
 
@@ -244,7 +245,11 @@ class BrowserActivity : AppCompatActivity(), WebHost {
     }
 
     override suspend fun readPage(): String {
-        dismissCookiesOnce()
+        val before = eval("(function(){return (document.body?document.body.innerText:'').slice(0,500);})()", 4000).orEmpty()
+        val hit = try { eval(WebJs.DISMISS_COOKIE_JS, 5000) } catch (e: Exception) { "none" }
+        if (hit != "none") delay(400)
+        val afterCookie = eval("(function(){return (document.body?document.body.innerText:'').slice(0,500);})()", 4000).orEmpty()
+        safeLog("COOKIE dismiss=$hit beforeHasBanner=${before.contains("cookie", true) || before.contains("consent", true)} afterHasBanner=${afterCookie.contains("cookie", true) || afterCookie.contains("consent", true)} url=$currentUrl before=" + before.replace("\n", " ").take(180) + " after=" + afterCookie.replace("\n", " ").take(180))
         val raw = eval(WebJs.READ_JS)
             ?: return "Error: the page did not answer in time."
         return try {
