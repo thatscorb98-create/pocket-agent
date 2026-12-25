@@ -113,11 +113,11 @@ function killTree(child) {
 function runShellCommand(command, { timeoutMs = ControlRules.COMMAND_TIMEOUT_MS, maxOutput = ControlRules.MAX_OUTPUT, register = null } = {}) {
   return new Promise((resolve) => {
     const isWin = process.platform === 'win32';
-    const shell = isWin ? 'cmd.exe' : '/bin/sh';
-    const args = isWin ? ['/d', '/s', '/c', command] : ['-c', command];
     let child = null;
     try {
-      child = spawn(shell, args, { windowsHide: true, detached: !isWin, stdio: ['ignore', 'pipe', 'pipe'] });
+      // shell:true lets Node pass the command to cmd.exe verbatim on Windows.
+      // Passing it as a separate arg makes Node escape the quotes and cmd.exe fails on quoted paths.
+      child = spawn(command, { shell: true, windowsHide: true, detached: !isWin, stdio: ['ignore', 'pipe', 'pipe'] });
     } catch (e) {
       resolve({ status: 'failed', code: null, output: `Could not start the command: ${e.message}` });
       return;
@@ -168,7 +168,7 @@ function defaultOpenApp(app) {
     try {
       const isWin = process.platform === 'win32';
       const child = isWin
-        ? spawn('cmd.exe', ['/d', '/s', '/c', 'start', '""', app], { windowsHide: true, detached: true, stdio: 'ignore' })
+        ? spawn(`start "" "${String(app).replace(/"/g, '')}"`, { shell: true, windowsHide: true, detached: true, stdio: 'ignore' })
         : spawn(app, [], { detached: true, stdio: 'ignore' });
       child.on('error', reject);
       child.unref();
@@ -182,8 +182,10 @@ function defaultOpenUrl(url) {
     try {
       const isWin = process.platform === 'win32';
       const cmd = isWin ? 'cmd.exe' : process.platform === 'darwin' ? 'open' : 'xdg-open';
-      const args = isWin ? ['/d', '/s', '/c', 'start', '""', url] : [url];
-      const child = spawn(cmd, args, { windowsHide: true, detached: true, stdio: 'ignore' });
+      const args = [url];
+      const child = isWin
+        ? spawn(`start "" "${String(url).replace(/"/g, '')}"`, { shell: true, windowsHide: true, detached: true, stdio: 'ignore' })
+        : spawn(cmd, args, { windowsHide: true, detached: true, stdio: 'ignore' });
       child.on('error', reject);
       child.unref();
       setTimeout(() => resolve(true), 50);
