@@ -1,0 +1,25 @@
+name: fix-release-v1150-temp
+
+on:
+  workflow_dispatch:
+
+permissions:
+  contents: write
+  actions: read
+
+jobs:
+  fix:
+    runs-on: ubuntu-latest
+    env:
+      GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+    steps:
+      - name: Re-upload tested v1.15.0 APK artifact to release
+        run: |
+          set -e
+          curl -sL -H "Authorization: Bearer $GH_TOKEN" -o /tmp/a.zip https://api.github.com/repos/thatscorb98-create/pocket-agent/actions/artifacts/17844092523/zip
+          mkdir -p /tmp/apk
+          unzip -o /tmp/a.zip -d /tmp/apk
+          ls -l /tmp/apk
+          sha256sum /tmp/apk/pocket-agent.apk
+          gh release upload v1.15.0 /tmp/apk/pocket-agent.apk --clobber --repo "$GITHUB_REPOSITORY"
+          gh release view v1.15.0 --repo "$GITHUB_REPOSITORY" --json assets --jq '.assets[] | [.name,.size,.digest] | @tsv'
