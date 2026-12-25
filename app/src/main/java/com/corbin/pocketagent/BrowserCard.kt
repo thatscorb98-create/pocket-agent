@@ -374,6 +374,7 @@ class InChatBrowser(
             publish(url = currentUrl.ifBlank { full }, action = "Rook could not open the page.")
             return PageInfo(currentUrl.ifBlank { full }, "", "", err)
         }
+        dismissCookiesOnce()
         var info = collectBrief()
         val waitUntil = System.currentTimeMillis() + 8000
         while (info.error == null && info.text.isBlank() && info.title == info.url && System.currentTimeMillis() < waitUntil) {
@@ -403,6 +404,21 @@ class InChatBrowser(
         return info
     }
 
+    private suspend fun dismissCookiesOnce() {
+        val before = try { eval("(function(){return (document.body?document.body.innerText:'').slice(0,600);})()", 4000).orEmpty() } catch (e: Exception) { "" }
+        var hit = "none"
+        for (attempt in 0 until 20) {
+            hit = try { eval(WebJs.DISMISS_COOKIE_JS, 5000) ?: "none" } catch (e: Exception) { "none" }
+            if (hit != "none") break
+            delay(700)
+        }
+        if (hit != "none") delay(800)
+        val after = try { eval("(function(){return (document.body?document.body.innerText:'').slice(0,600);})()", 4000).orEmpty() } catch (e: Exception) { "" }
+        val had = Regex("cookie|consent|privacy|gdpr", RegexOption.IGNORE_CASE).containsMatchIn(before)
+        val has = Regex("cookie|consent|privacy|gdpr", RegexOption.IGNORE_CASE).containsMatchIn(after)
+        safeLog("COOKIE source=load/read dismiss=" + hit.replace("\n", " ") + " beforeHasBanner=" + had + " afterHasBanner=" + has + " url=" + currentUrl + " before=" + before.replace("\n", " ").take(260) + " after=" + after.replace("\n", " ").take(260))
+    }
+
     private suspend fun collectBrief(): PageInfo {
         val raw = eval(CardWebJs.BRIEF_JS) ?: return PageInfo(currentUrl, "", "", "The page did not answer in time.")
         val parts = raw.split("@@@FIXER@@@", limit = 3)
@@ -414,6 +430,7 @@ class InChatBrowser(
     }
 
     override suspend fun readPage(): String {
+        dismissCookiesOnce()
         val raw = eval(CardWebJs.READ_JS, 7000)
             ?: return "Error: the page did not answer in time."
         return try {
