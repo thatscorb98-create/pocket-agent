@@ -29,10 +29,10 @@ class FileStore(
         return "Wrote $clean (${file.length()} bytes) to $where."
     }
 
-    /** Builds a real file (pdf, docx, csv, txt or md), capped at 2 MB, with a safe unique name. */
+    /** Builds a real file (pdf, docx, csv, txt, md, xlsx or pptx), capped at 2 MB, with a safe unique name. */
     fun makeFile(rawName: String, rawFormat: String, content: String): MakeFileResult {
         val format = FileRules.normalizeFormat(rawFormat)
-            ?: return MakeFileResult(false, null, "Error: make_file format must be pdf, docx, csv, txt or md.")
+            ?: return MakeFileResult(false, null, "Error: make_file format must be pdf, docx, csv, txt, md, xlsx or pptx.")
         val safeName = FileRules.fileNameFor(rawName, format)
             ?: return MakeFileResult(false, null, "Error: make_file needs a plain file name, for example report.pdf.")
         if (content.toByteArray(Charsets.UTF_8).size > FileRules.MAX_FILE_BYTES) {
@@ -44,7 +44,9 @@ class FileStore(
                 "docx" -> DocxBuilder.build(content, safeName.substringBeforeLast('.'))
                 "csv" -> CsvBuilder.build(content)
                 "md", "txt" -> content.toByteArray(Charsets.UTF_8)
-                else -> return MakeFileResult(false, null, "Error: make_file format must be pdf, docx, csv, txt or md.")
+                "xlsx" -> XlsxWriter.build(TableInput.sheetsFrom(content, safeName.substringBeforeLast('.')))
+                "pptx" -> PptxWriter.build(safeName.substringBeforeLast('.'), Slides.parse(content, safeName.substringBeforeLast('.')))
+                else -> return MakeFileResult(false, null, "Error: make_file format must be pdf, docx, csv, txt, md, xlsx or pptx.")
             }
         } catch (e: OutOfMemoryError) {
             return MakeFileResult(false, null, FileRules.tooLargeMessage("That file"))
@@ -165,6 +167,9 @@ class FileStore(
             "jpg", "jpeg" -> "image/jpeg"
             "pdf" -> "application/pdf"
             "docx" -> "application/vnd.openxmlformats-officedocument.wordprocessingml.document"
+            "xlsx" -> "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet"
+            "pptx" -> "application/vnd.openxmlformats-officedocument.presentationml.presentation"
+            "yaml", "yml" -> "text/plain"
             else -> "application/octet-stream"
         }
     }

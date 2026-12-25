@@ -399,7 +399,7 @@ class ToolRunner(
                         else -> rawContent.toString()
                     }
                     if (name.isEmpty() || format.isEmpty()) {
-                        ToolResult("Error: make_file needs name, format (pdf, docx, csv, txt or md) and content.", false)
+                        ToolResult("Error: make_file needs name, format (pdf, docx, csv, txt, md, xlsx or pptx) and content.", false)
                     } else {
                         val made = withContext(Dispatchers.IO) { files.makeFile(name, format, content) }
                         if (made.ok && made.file != null) {
@@ -495,12 +495,18 @@ class ToolRunner(
                         if (file == null) ToolResult("Error: no file named $name in Rook's files folder. Use list_files to see what exists.", false)
                         else {
                             try {
-                                val sheets = withContext(Dispatchers.IO) { SheetReader.readFile(file) }
-                                val maxRows = intArg(a, "max_rows") ?: SheetReader.PREVIEW_ROWS
-                                val text = sheets.joinToString("\n\n") { sh ->
-                                    "Sheet: ${sh.name} (${SheetReader.dimensions(sh.rows)})\n" + SheetReader.toMarkdown(sh.rows, maxRows.coerceIn(1, 100))
-                                }.take(14000)
-                                ToolResult("File: ${file.name}\n$text", true)
+                                val ext = file.extension.lowercase(java.util.Locale.US)
+                                if (ext == "json" || ext == "yaml" || ext == "yml" || ext == "pptx") {
+                                    val parsed = withContext(Dispatchers.IO) { DataReaders.readFile(file) }
+                                    ToolResult("File: ${file.name}\n${parsed.summary}\n${parsed.text.take(14000)}", true)
+                                } else {
+                                    val sheets = withContext(Dispatchers.IO) { SheetReader.readFile(file) }
+                                    val maxRows = intArg(a, "max_rows") ?: SheetReader.PREVIEW_ROWS
+                                    val text = sheets.joinToString("\n\n") { sh ->
+                                        "Sheet: ${sh.name} (${SheetReader.dimensions(sh.rows)})\n" + SheetReader.toMarkdown(sh.rows, maxRows.coerceIn(1, 100))
+                                    }.take(14000)
+                                    ToolResult("File: ${file.name}\n${DataReaders.summaryRows(sheets)}\n$text", true)
+                                }
                             } catch (e: Exception) {
                                 ToolResult("Error: ${e.message ?: "could not read that sheet"}", false)
                             }

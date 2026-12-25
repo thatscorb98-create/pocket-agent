@@ -2,6 +2,29 @@
 
 All versions of Rook (formerly Fixer) for Android (`com.corbin.pocketagent`). Newest first.
 
+## 1.5.0 - 2026-12-25
+
+Rook 1.5.0: files and media (piece 4 of the gap plan).
+
+### Read files
+- XLSX, JSON, YAML and PPTX are parsed to plain text for the model, with a short summary line in chat and in the tool result: sheet count and row count for spreadsheets, key/line count for JSON and YAML, slide count for decks. CSV stays plain text lines.
+- New `DataReaders` in `MediaFiles.kt`: XLSX via the existing `SheetReader`, PPTX slide text via `SheetReader.readPptx`, JSON flattened to dotted key/values, YAML read with a small indentation reader to plain keys (no new dependency).
+- Attachment picker now lets Corbin pick .xlsx, .pptx, .json, .yaml/.yml and .csv files; the summary line shows in chat before the model answer. `read_sheet` tool reads JSON, YAML and PPTX too.
+- The in-app viewer shows pretty JSON and plain YAML, and the Library previews slides from PPTX files (before it tried to read PPTX as text).
+- Audio: no genuinely free on-phone speech-to-text path with no sign-up and no key exists, so audio is not supported yet. Attaching an audio file answers with one plain line; the new Media screen says "Audio files are not supported yet." one line. Video says "Video files are not supported yet." No fake audio or video feature was added.
+
+### Make real files
+- New `XlsxWriter` and `PptxWriter` write valid OOXML by hand (zip + XML only, no Apache POI): XLSX with shared strings, plain text/number cells, a bold header row, fitted column widths and multiple sheets; PPTX with one title and plain body text per slide, using a minimal master, blank layout, theme and slide parts.
+- `make_file` and `FileStore` accept xlsx and pptx (content as JSON rows/objects/sheets or CSV for xlsx; "# Title" slides separated by "---" for pptx). Files are capped at 2 MB, saved in the app's files folder (temp folder in Abliterated, wiped on exit as before), appear in the Library and Files screen, open in the viewer and can be shared to another app.
+- File cards in chat show file name, kind, size and a short preview (first sheet summary and first row, or slide count and first slide title). View opens the real file in the in-app viewer; Share opens the share sheet with the real file.
+- New Media screen in the Tools hub (next to Library): what Rook can read and make, audio and video status, buttons to Library and Files.
+
+### Tests and checks
+- 186 unit tests pass locally (173 existing + 13 new in FeaturesV150Test.kt): JSON/YAML/XLSX/PPTX/CSV parsers and summaries, OOXML writers with required parts and well-formed XML checks, bold header style and column widths, round-trip through the app reader, FileStore makeFile xlsx/pptx and incognito wipe, preview card info, audio/video plain lines.
+- Emulator proof at 390x844 (debug build + local mock model server) in screenshots/v150/: made chess-dues.xlsx from a request, card with kind/size/preview, opened in viewer; made chess-club.pptx, card, opened in viewer showing both slides; attached a real XLSX and a real JSON through the file picker and Rook read them with summary lines; Media screen; Library showing both made files.
+- Real file check on the build machine: pulled both made files from the emulator, `zipfile` testzip clean, all XML parts well formed and expected cells/slides present (shared strings Member, Dues, Ada, Bob; numbers 50, 40; slides Chess Club/Goals text). LibreOffice, openpyxl and python-pptx are not installed on this build machine, so opening in Excel, Google Sheets, LibreOffice, PowerPoint, Google Slides was NOT tested here.
+- CI green, release v1.5.0 (versionCode 17), install-over from official v1.4.0 keeps data.
+
 ## 1.4.0 - 2026-12-25
 
 Rook 1.4.0: routines and initiative (piece 3 of the gap plan).

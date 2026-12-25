@@ -182,6 +182,11 @@
             android:exported="false" />
 
         <activity
+            android:name=".MediaActivity"
+            android:exported="false"
+            android:label="Media" />
+
+        <activity
             android:name=".RoutineActivity"
             android:exported="false"
             android:label="Routines"

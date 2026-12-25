@@ -52,6 +52,9 @@ class ChatAdapter : RecyclerView.Adapter<RecyclerView.ViewHolder>() {
     /** Finds a file so picture cards can show their picture. */
     var imageLoader: ((String) -> File?)? = null
 
+    /** Gives file cards their kind, size and a short preview. */
+    var previewLoader: ((String) -> FilePreview?)? = null
+
     /** Set by the owner before notifyDataSetChanged so the newest card slides in. */
     var animateLast: Boolean = false
 
@@ -322,8 +325,21 @@ class ChatAdapter : RecyclerView.Adapter<RecyclerView.ViewHolder>() {
                     image.setImageDrawable(null)
                     image.visibility = View.GONE
                 }
+                val preview = previewLoader?.invoke(item.name)
+                val kind = preview?.kind ?: MediaRules.kindLabel(item.name)
                 tv.text = if (imageFile != null) "Picture ready: ${item.name}" else "File ready: ${item.name}"
                 tv.setTextColor(palette.textOnCard)
+                val meta = holder.itemView.findViewById<TextView>(R.id.fileOfferMeta)
+                val previewText = holder.itemView.findViewById<TextView>(R.id.fileOfferPreview)
+                meta.text = if (preview != null) "$kind \u00B7 ${preview.size}" else kind
+                meta.setTextColor(palette.textSecondary)
+                if (preview != null && preview.preview.isNotBlank()) {
+                    previewText.text = preview.preview
+                    previewText.setTextColor(palette.textSecondary)
+                    previewText.visibility = View.VISIBLE
+                } else {
+                    previewText.visibility = View.GONE
+                }
                 open.text = "View"
                 Ui.primaryButton(open, palette, density, 12f)
                 Ui.quietButton(share, palette, density, 12f)

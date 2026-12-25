@@ -70,6 +70,7 @@ internal object FileTexts {
                         else -> ""
                     }
                 }
+                LibraryRules.SLIDE -> SheetReader.readPptx(file.readBytes()).joinToString(" ") { it.replace("\n", " ") }.take(4000)
                 LibraryRules.OTHER -> ""
                 else -> file.readText().take(4000)
             }

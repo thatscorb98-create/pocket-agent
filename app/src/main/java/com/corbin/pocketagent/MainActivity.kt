@@ -253,6 +253,7 @@ class MainActivity : AppCompatActivity() {
 
         adapter = ChatAdapter()
         adapter.onSaveSkill = { text -> saveSkillFromCard(text) }
+        adapter.previewLoader = { name -> fileStore.find(name)?.let { MediaRules.previewFor(it) } }
         adapter.onSuggestionAdd = { id -> onSuggestionAdd(id) }
         adapter.onSuggestionDismiss = { id -> onSuggestionDismiss(id) }
         adapter.onCopyText = { text -> copyBubbleText(text) }
@@ -526,6 +527,7 @@ class MainActivity : AppCompatActivity() {
         adapter.onSaveSkill = null
         adapter.onSuggestionAdd = null
         adapter.onSuggestionDismiss = null
+        adapter.previewLoader = null
         adapter.onCopyText = null
         adapter.onRetryItem = null
         adapter.onShareText = null
@@ -839,9 +841,19 @@ class MainActivity : AppCompatActivity() {
         if (pickResult != null) return null
         val deferred = CompletableDeferred<AttachmentPack?>()
         pickResult = deferred
-        attachLauncher.launch(arrayOf("image/*", "application/pdf", "text/*", "application/octet-stream"))
+        attachLauncher.launch(arrayOf(
+            "image/*", "application/pdf", "text/*", "application/json", "application/x-yaml",
+            "application/octet-stream",
+            "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet",
+            "application/vnd.openxmlformats-officedocument.presentationml.presentation",
+            "application/vnd.ms-excel"
+        ))
         val result = withTimeoutOrNull(120_000) { deferred.await() }
         if (pickResult === deferred) pickResult = null
+        if (result?.note != null && !store.isIncognito()) {
+            store.items().add(UiItem.Agent(result.note))
+            notifyAndScroll()
+        }
         return result
     }
 
@@ -854,12 +866,14 @@ class MainActivity : AppCompatActivity() {
             }
             val mime = contentResolver.getType(uri) ?: mimeHint ?: FileStore.mimeFor(name)
             val ext = name.substringAfterLast('.', "").lowercase()
-            if (ext == "xlsx" || ext == "pptx") return readSheetFile(uri, name, ext)
+            if (MediaRules.isAudio(name, mime)) return AttachmentPack(error = MediaRules.AUDIO_LINE)
+            if (MediaRules.isVideo(name, mime)) return AttachmentPack(error = MediaRules.VIDEO_LINE)
+            if (ext in setOf("xlsx", "pptx", "csv", "tsv", "json", "yaml", "yml")) return readDataFile(uri, name, ext)
             when (AttachmentRules.kind(mime, name)) {
                 AttachmentKind.IMAGE -> readImage(uri, name)
                 AttachmentKind.PDF -> readPdf(uri, name)
                 AttachmentKind.TEXT -> readTextFile(uri, name)
-                AttachmentKind.OTHER -> AttachmentPack(error = "I cannot read $name yet. I can read photos, screenshots, PDFs, text, Markdown and CSV files.")
+                AttachmentKind.OTHER -> AttachmentPack(error = "I cannot read $name yet. I can read photos, screenshots, PDFs, text, Markdown, CSV, XLSX, PPTX, JSON and YAML files. Audio is not supported yet and video is not supported.")
             }
         } catch (e: SecurityException) {
             AttachmentPack(error = "I could not open that file: Android did not give access to it.")
@@ -870,24 +884,29 @@ class MainActivity : AppCompatActivity() {
         }
     }
 
-    /** Reads an XLSX or PPTX file into readable text (tables for XLSX, slide text for PPTX). */
-    private fun readSheetFile(uri: Uri, name: String, ext: String): AttachmentPack {
+    /** Reads XLSX, PPTX, CSV, JSON and YAML into plain text for the model, with a short summary line. */
+    private fun readDataFile(uri: Uri, name: String, ext: String): AttachmentPack {
         val input = contentResolver.openInputStream(uri) ?: return AttachmentPack(error = "I could not open $name.")
-        val bytes = input.use { it.readBytes() }
+        val bytes = try { input.use { it.readBytes() } } catch (e: Exception) { return AttachmentPack(error = "I could not read $name.") }
         if (bytes.isEmpty()) return AttachmentPack(error = "That file is empty.")
         if (bytes.size > 12 * 1024 * 1024) return AttachmentPack(error = "$name is too large to read (over 12 MB).")
         return try {
-            if (ext == "pptx") {
-                val slides = SheetReader.readPptx(bytes)
-                if (slides.isEmpty()) return AttachmentPack(error = "That PowerPoint file has no readable text.")
-                val text = slides.mapIndexed { i, s -> "Slide ${i + 1}: $s" }.joinToString("\n\n").take(12000)
-                AttachmentPack(listOf(Attachment(name, "text/plain", text = text)), AttachmentKind.TEXT, "Read this PowerPoint and summarize it.")
-            } else {
-                val sheets = SheetReader.readXlsx(bytes)
-                if (sheets.isEmpty()) return AttachmentPack(error = "That spreadsheet has no readable cells.")
-                val text = sheets.joinToString("\n\n") { sh -> "Sheet: ${sh.name} (${SheetReader.dimensions(sh.rows)})\n" + SheetReader.toMarkdown(sh.rows, 60) }.take(12000)
-                AttachmentPack(listOf(Attachment(name, "text/plain", text = text)), AttachmentKind.TEXT, "Read this spreadsheet and tell me what it shows.")
+            val raw = String(bytes, Charsets.UTF_8)
+            val parsed: ParsedMedia = when (ext) {
+                "xlsx" -> DataReaders.xlsx(bytes)
+                "pptx" -> DataReaders.pptx(bytes)
+                "csv", "tsv" -> DataReaders.csv(name, if (ext == "tsv") raw.replace("\t", ",") else raw)
+                "json" -> DataReaders.json(raw) ?: return AttachmentPack(error = "$name is not valid JSON. Check the commas and brackets.")
+                else -> DataReaders.yaml(raw)
             }
+            val text = (parsed.summary + "\n\n" + parsed.text).take(12000)
+            val prompt = when (ext) {
+                "xlsx", "csv", "tsv" -> "Read this spreadsheet and tell me what it shows."
+                "pptx" -> "Read this presentation and summarize it."
+                "json" -> "Read this JSON data and tell me what it contains."
+                else -> "Read this YAML data and tell me what it contains."
+            }
+            AttachmentPack(listOf(Attachment(name, "text/plain", text = text)), AttachmentKind.TEXT, prompt, note = parsed.summary)
         } catch (e: Exception) {
             AttachmentPack(error = "I could not read $name: ${e.message ?: "unknown error"}")
         }
@@ -1025,6 +1044,10 @@ class MainActivity : AppCompatActivity() {
                     store.items().add(UiItem.Agent(pack.error, true))
                     notifyAndScroll()
                 } else if (pack.attachments.isNotEmpty()) {
+                    if (pack.note != null) {
+                        store.items().add(UiItem.Agent(pack.note))
+                        notifyAndScroll()
+                    }
                     sendInternal(
                         inputText = sharedText,
                         attachments = pack.attachments,

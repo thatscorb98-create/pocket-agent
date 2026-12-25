@@ -415,7 +415,7 @@ object LibraryRules {
 
     fun kindOf(name: String): String = when (name.substringAfterLast('.', "").lowercase(Locale.US)) {
         "png", "jpg", "jpeg", "webp", "gif", "bmp" -> IMAGE
-        "pdf", "docx", "md", "txt", "rtf" -> DOC
+        "pdf", "docx", "md", "txt", "rtf", "json", "yaml", "yml" -> DOC
         "xlsx", "csv", "tsv" -> SHEET
         "pptx" -> SLIDE
         else -> OTHER

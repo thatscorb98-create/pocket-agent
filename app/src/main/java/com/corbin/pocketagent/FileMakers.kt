@@ -15,7 +15,7 @@ import java.util.zip.ZipOutputStream
 object FileRules {
     const val MAX_FILE_BYTES = 2L * 1024L * 1024L
 
-    val FORMATS = setOf("pdf", "docx", "csv", "txt", "md")
+    val FORMATS = setOf("pdf", "docx", "csv", "txt", "md", "xlsx", "pptx")
 
     fun normalizeFormat(raw: String): String? {
         val f = raw.trim().lowercase(Locale.US).trimStart('.')
@@ -25,6 +25,8 @@ object FileRules {
             "csv" -> "csv"
             "txt", "text" -> "txt"
             "md", "markdown" -> "md"
+            "xlsx", "excel", "spreadsheet" -> "xlsx"
+            "pptx", "powerpoint", "slides" -> "pptx"
             else -> null
         }
     }
@@ -39,6 +41,8 @@ object FileRules {
         "docx" -> "application/vnd.openxmlformats-officedocument.wordprocessingml.document"
         "csv" -> "text/csv"
         "md" -> "text/markdown"
+        "xlsx" -> "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet"
+        "pptx" -> "application/vnd.openxmlformats-officedocument.presentationml.presentation"
         else -> "text/plain"
     }
 
@@ -51,7 +55,7 @@ object FileRules {
         val ext = extension(format)
         val dot = clean.lastIndexOf('.')
         val currentExt = if (dot > 0) clean.substring(dot + 1).lowercase(Locale.US) else ""
-        val recognized = setOf("pdf", "docx", "csv", "txt", "md", "markdown", "text", "log", "json")
+        val recognized = setOf("pdf", "docx", "csv", "txt", "md", "markdown", "text", "log", "json", "xlsx", "pptx", "yaml", "yml")
         val base = if (dot > 0 && currentExt in recognized) clean.substring(0, dot) else clean
         if (base.isBlank()) return null
         return "$base.$ext"

@@ -7,7 +7,8 @@ data class AttachmentPack(
     val attachments: List<Attachment> = emptyList(),
     val kind: AttachmentKind = AttachmentKind.OTHER,
     val prompt: String = "",
-    val error: String? = null
+    val error: String? = null,
+    val note: String? = null
 )
 
 /** Pure rules for shared files and images. */
@@ -19,7 +20,7 @@ object AttachmentRules {
     const val MAX_TEXT_CHARS = 8000
 
     private val IMAGE_EXT = setOf("png", "jpg", "jpeg", "webp", "gif", "bmp", "heic", "heif")
-    private val TEXT_EXT = setOf("txt", "md", "markdown", "csv", "log", "json", "tsv")
+    private val TEXT_EXT = setOf("txt", "md", "markdown", "csv", "log", "json", "tsv", "yaml", "yml")
 
     fun kind(mime: String, name: String): AttachmentKind {
         val m = mime.lowercase().substringBefore(';').trim()

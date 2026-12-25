@@ -100,7 +100,7 @@ class FileViewerActivity : AppCompatActivity() {
                 "csv" -> renderCsv(file)
                 "xlsx" -> renderXlsx(file)
                 "pptx" -> renderPptx(file)
-                "txt", "log", "json", "tsv" -> renderText(file)
+                "txt", "log", "json", "tsv", "yaml", "yml" -> renderText(file)
                 "png", "jpg", "jpeg", "webp", "gif", "bmp" -> renderImage(file)
                 "pdf" -> renderPdf(file)
                 "docx" -> renderDocx(file)
@@ -428,7 +428,9 @@ class FileViewerActivity : AppCompatActivity() {
     // ---------- Plain text ----------
     private fun renderText(file: File) {
         val raw = file.readBytes()
-        val text = if (raw.size > 2 * 1024 * 1024) String(raw, 0, 2 * 1024 * 1024, Charsets.UTF_8) + "\n\n[File cut at 2 MB for preview.]" else String(raw, Charsets.UTF_8)
+        val whole = if (raw.size > 2 * 1024 * 1024) null else String(raw, Charsets.UTF_8)
+        val text = if (whole == null) String(raw, 0, 2 * 1024 * 1024, Charsets.UTF_8) + "\n\n[File cut at 2 MB for preview.]"
+            else if (file.extension.lowercase() == "json") SheetReader.prettyJson(whole) ?: whole else whole
         val tv = simpleText(text.ifEmpty { "This file is empty." }, 13f, palette.textPrimary)
         tv.typeface = Typeface.MONOSPACE
         tv.setPadding(dp(18), dp(16), dp(18), dp(28))

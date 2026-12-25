@@ -2,6 +2,23 @@
 
 Newest first. Each entry says what changed, what passed, and what is open.
 
+## 2026-12-25 - Milestone 16: Rook v1.5.0 (files and media)
+
+Status: released v1.5.0 (versionCode 17), CI green.
+
+Done:
+1. Backup branch `backup-before-v150` at live main `621de6404f63828aa1a6ff0276d03734aa2cce2e` before edits.
+2. New `MediaFiles.kt`: DataReaders (JSON, YAML, XLSX, PPTX, CSV summaries + text), XlsxWriter and PptxWriter (hand-written OOXML zip), TableInput/Slides, MediaRules (file card preview, audio/video detection, plain not-supported lines).
+3. FileStore/FileRules/`make_file` accept xlsx and pptx; MainActivity reads xlsx, pptx, json, yaml, csv attachments through the picker/share path with a chat summary note and wider picker MIME filters; read_sheet tool reads json/yaml/pptx too; ChatAdapter file cards show kind, size and preview; FileViewer shows JSON pretty and YAML; Library previews PPTX slides; new MediaActivity screen in the Tools hub; Agent prompt updated for new formats.
+4. New `FeaturesV150Test.kt` (13 tests): parsers, writer required parts, XML well formed, bold header, round-trip cells/slides, slides split, FileStore xlsx/pptx + incognito wipe, preview cards, audio/video lines. 186 tests green locally.
+5. Emulator proof 390x844 (debug + local mock model server): screenshots/v150/00-11; made and opened xlsx and pptx, attached real xlsx and real JSON from Downloads and read them, Media and Library screens.
+6. Real file check on build machine with python zipfile/ElementTree: both files valid zips, all XML well formed, expected cells and slide text present. LibreOffice / openpyxl / python-pptx not installed here -> opening in office apps is unverified.
+
+Open / unverified:
+- Opening made xlsx/pptx in Excel, Google Sheets, LibreOffice, PowerPoint, Google Slides was NOT tested (no such software on the build machine; no physical phone).
+- Audio and video are not supported; no free keyless on-phone audio transcription path was found, so they are plain "not supported yet" lines.
+- Files made in Abliterated still go to the temp folder and are wiped on exit; verified by unit test and existing mode logic, not re-proven with a new emulator screenshot.
+
 ## 2026-12-25 - Milestone 15: Rook v1.4.0 (routines and initiative)
 
 Status: released v1.4.0 (versionCode 16), CI green.
