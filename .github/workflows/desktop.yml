@@ -1,0 +1,87 @@
+name: Desktop build
+
+on:
+  push:
+    branches: [main]
+    paths:
+      - 'desktop/**'
+      - '.github/workflows/desktop.yml'
+  workflow_dispatch:
+
+permissions:
+  contents: write
+
+jobs:
+  windows:
+    runs-on: windows-latest
+    defaults:
+      run:
+        working-directory: desktop
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '20'
+
+      - name: Write baked keys from repo secrets (never committed)
+        shell: pwsh
+        env:
+          GOOGLE_GEMINI_API_KEY: ${{ secrets.GOOGLE_GEMINI_API_KEY }}
+          NVIDIA_API_KEY: ${{ secrets.NVIDIA_API_KEY }}
+          KITANI_API_KEY: ${{ secrets.KITANI_API_KEY }}
+        run: |
+          function Js([string]$v) { if ($null -eq $v) { return '""' } else { return ($v | ConvertTo-Json -Compress) } }
+          $content = "module.exports = { GOOGLE_GEMINI_API_KEY: " + (Js $env:GOOGLE_GEMINI_API_KEY) + ", NVIDIA_API_KEY: " + (Js $env:NVIDIA_API_KEY) + ", KITANI_API_KEY: " + (Js $env:KITANI_API_KEY) + " };`n"
+          Set-Content -Path "src/lib/keys.generated.js" -Value $content -Encoding utf8 -NoNewline
+          $g = if ($env:GOOGLE_GEMINI_API_KEY) { 'present' } else { 'MISSING' }
+          $n = if ($env:NVIDIA_API_KEY) { 'present' } else { 'MISSING' }
+          $k = if ($env:KITANI_API_KEY) { 'present' } else { 'MISSING' }
+          Write-Host "GOOGLE_GEMINI_API_KEY: $g"
+          Write-Host "NVIDIA_API_KEY: $n"
+          Write-Host "KITANI_API_KEY: $k"
+
+      - name: Install dependencies
+        run: npm ci --no-audit --no-fund
+
+      - name: Run unit tests and real model smoke test
+        env:
+          GOOGLE_GEMINI_API_KEY: ${{ secrets.GOOGLE_GEMINI_API_KEY }}
+          NVIDIA_API_KEY: ${{ secrets.NVIDIA_API_KEY }}
+          KITANI_API_KEY: ${{ secrets.KITANI_API_KEY }}
+        run: npm test
+
+      - name: Build installer and portable zip
+        env:
+          CSC_IDENTITY_AUTO_DISCOVERY: 'false'
+        run: npm run dist
+
+      - name: List artifacts
+        run: dir dist
+
+      - name: Upload Windows artifacts
+        uses: actions/upload-artifact@v4
+        with:
+          name: rook-desktop-windows
+          path: |
+            desktop/dist/Rook-Setup-0.1.0.exe
+            desktop/dist/Rook-0.1.0-win-x64.zip
+          if-no-files-found: error
+
+      - name: Attach artifacts to desktop release
+        if: github.ref == 'refs/heads/main'
+        shell: pwsh
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+        run: |
+          $tag = "desktop-v0.1.0"
+          $files = @("dist/Rook-Setup-0.1.0.exe", "dist/Rook-0.1.0-win-x64.zip")
+          foreach ($f in $files) { if (-not (Test-Path $f)) { Write-Error "Missing $f"; exit 1 } }
+          gh release view $tag --repo "$env:GITHUB_REPOSITORY" *> $null
+          if ($LASTEXITCODE -eq 0) {
+            foreach ($f in $files) { gh release upload $tag $f --clobber --repo "$env:GITHUB_REPOSITORY" }
+          } else {
+            gh release create $tag --repo "$env:GITHUB_REPOSITORY" --target "$env:GITHUB_SHA" --title "Rook desktop 0.1.0" --notes "Rook for Windows 0.1.0 (x64). Portable zip and NSIS installer built by GitHub Actions from commit $env:GITHUB_SHA. See desktop/README.md."
+            foreach ($f in $files) { gh release upload $tag $f --clobber --repo "$env:GITHUB_REPOSITORY" }
+          }
+          gh release view $tag --repo "$env:GITHUB_REPOSITORY" --json assets --jq '.assets[] | .name + " " + (.size|tostring)'
