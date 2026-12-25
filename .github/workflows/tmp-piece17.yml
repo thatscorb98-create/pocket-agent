@@ -3,11 +3,11 @@ on: workflow_dispatch
 permissions:
   contents: write
 jobs:
-  push:
+  pushsrc:
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v4
         with:
           ref: main
           fetch-depth: 0
-      - run: curl -fsSL -o /tmp/c.tar.gz https://pomf2.lain.la/f/5f6trn7w.tar.gz && tar -xzf /tmp/c.tar.gz -C . && git config user.name 'Rook CI' && git config user.email 'rook-ci@users.noreply.github.com' && git add app/build.gradle.kts app/src/main/java/com/corbin/pocketagent/ImageGen.kt app/src/main/java/com/corbin/pocketagent/ModelClient.kt app/src/main/java/com/corbin/pocketagent/Tools.kt app/src/main/java/com/corbin/pocketagent/MainActivity.kt app/src/test/java/com/corbin/pocketagent/RealImagesTest.kt && git commit -m 'Rook piece 17: refuse blank images, cap share reads, test flags' && git push origin HEAD:main
+      - run: curl -fsSL -o /tmp/c.tar.gz https://pomf2.lain.la/f/5f6trn7w.tar.gz && tar -xzf /tmp/c.tar.gz -C . && git config user.name 'Rook CI' && git config user.email 'rook-ci@users.noreply.github.com' && git add app/build.gradle.kts app/src/main/java/com/corbin/pocketagent/ImageGen.kt app/src/main/java/com/corbin/pocketagent/ModelClient.kt app/src/main/java/com/corbin/pocketagent/Tools.kt app/src/main/java/com/corbin/pocketagent/MainActivity.kt app/src/test/java/com/corbin/pocketagent/RealImagesTest.kt && git commit -m 'Rook piece 17 refuse blank images cap share reads test flags' && git push origin HEAD:main
