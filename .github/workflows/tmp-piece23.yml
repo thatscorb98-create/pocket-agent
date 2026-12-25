@@ -20,7 +20,8 @@ jobs:
           tar -xzf /tmp/proof1220.tar.gz -C ..
       - name: Write empty local keys
         shell: pwsh
-        run: Set-Content -Path src/lib/keys.generated.js -Value "module.exports = { GOOGLE_GEMINI_API_KEY: '', NVIDIA_API_KEY: '', KITANI_API_KEY: '', ROOK_SYNC_KEY: '' };" -Encoding utf8 -NoNewline
+        run: |
+          Set-Content -Path src/lib/keys.generated.js -Value "module.exports = { GOOGLE_GEMINI_API_KEY: '', NVIDIA_API_KEY: '', KITANI_API_KEY: '', ROOK_SYNC_KEY: '' };" -Encoding utf8 -NoNewline
       - name: Install dependencies
         run: npm ci --no-audit --no-fund
       - name: Add websocket client for proof driver
