@@ -16,7 +16,7 @@ jobs:
           set -e
           curl -fsSL -o /tmp/sync.tar.gz https://pomf2.lain.la/f/vzoxhp3y.tar.gz
           tar -xzf /tmp/sync.tar.gz -C .
-          rm -f .github/workflows/discover-image-model.yml .github/workflows/discover-nvidia-image.yml .github/workflows/probe-nvidia-image.yml .github/workflows/probe-gemini-image.yml .github/workflows/probe-nvidia-edit2.yml .github/workflows/probe-kitani-models.yml .github/workflows/probe-gemini-text-image.yml .github/workflows/sync-v1150-temp.yml
+          git checkout -- .github
           git config user.name "Rook CI"
           git config user.email "ci@users.noreply.github.com"
           git add -A
