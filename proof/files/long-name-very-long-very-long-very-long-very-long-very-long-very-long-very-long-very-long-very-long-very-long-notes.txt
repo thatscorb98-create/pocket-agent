@@ -1,0 +1,1 @@
+A file with a very long name opens in the viewer.
