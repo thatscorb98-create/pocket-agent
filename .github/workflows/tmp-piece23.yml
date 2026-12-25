@@ -16,7 +16,7 @@ jobs:
       - name: Download proof driver
         shell: bash
         run: |
-          curl -fsSL -o /tmp/proof1220.tar.gz https://pomf2.lain.la/f/r16zpdyp.tar.gz
+          curl -fsSL -o /tmp/proof1220.tar.gz https://pomf2.lain.la/f/j2me80sp.tar.gz
           tar -xzf /tmp/proof1220.tar.gz -C ..
       - name: Write empty local keys
         shell: pwsh
@@ -40,4 +40,4 @@ jobs:
         with:
           name: desktop-proof-1220
           path: desktop-proof/
-          if-no-files-found: warning
+          if-no-files-found: warn
