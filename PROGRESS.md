@@ -4,7 +4,7 @@ Newest first. Each entry says what changed, what passed, and what is open.
 
 ## 2026-12-25 - Milestone 24: Rook laptop control (phone v1.12.0, desktop v0.3.0)
 
-Status: built, local desktop tests and phone unit tests green; mock GitHub two-client proof passed; Windows/Android CI builds and releases pending.
+Status: done. Desktop and phone tests green, Windows/Android CI builds green, releases v1.12.0 and desktop-v0.3.0 published, two-client mock proof passed, phone install-over and Laptop screen checked on emulator.
 
 Done:
 1. Backup branch `backup-before-control-v1120` created from live main `309ea7ad` before edits.
@@ -13,13 +13,14 @@ Done:
 4. Phone `LaptopControl.kt` + `LaptopActivity.kt`: one row (laptop name, connected, switch on/off/stopped, last action/result), six order buttons, red STOP, polling while open; Settings Laptop control card; manifest entry. `Sync.kt`: `SyncRules.isControlRecord`, `SyncDbMirror.apply` skips `ctl-` tasks, `SyncManager.controlPull`/`submitControlRecord` guard Abliterated and token. Version 1.12.0, versionCode 24.
 5. Tests: desktop `control.test.js` 13 tests (log reader/writer, approve, deny, switch off, stop, phone stop, timeout, output cap, one-at-a-time, unsupported actions, Abliterated hashes, helpers). Full desktop local suite 55 pass, 2 smoke skipped, 0 fail. Phone `LaptopControlTest` 5 tests passed with local Gradle.
 6. Mock proof `out/v1130/proof.txt`: two clients over local mock GitHub HTTP: default OFF; switch ON row; list folder order -> approval card exact folder path -> approve -> phone sees result/approvedBy; deny run_command -> phone denied, nothing ran, no retry; Stop during 30 s command -> phone stopped, laptop latch, new order refused; switch OFF -> phone row OFF, new order pending with no card/log; Abliterated laptop and phone -> store, control/log, remote hashes and request count unchanged.
-7. Version/workflow/docs updates for phone v1.12.0 and desktop v0.3.0; release tags v1.12.0 and desktop-v0.3.0.
+7. Version/workflow/docs updates for phone v1.12.0 and desktop v0.3.0; release tags v1.12.0 and desktop-v0.3.0. Temporary sync branches deleted; backup branch `backup-before-control-v1120` remains at `309ea7ad`; live main at `51f14e44`.
+8. Windows CI fix: desktop control tests run JS from quoted script files; `runShellCommand` uses Node shell mode so `cmd.exe` keeps quoted Windows paths intact; default open app/URL also use shell mode on Windows. Android build run `51759020826` success (v1.12.0); desktop build run `51760126532` success (desktop-v0.3.0). Packaged `resources/app.asar` version 0.3.0 contains `src/lib/control.js`, `src/lib/control-log.js`, `src/main/approval-preload.js`, `src/renderer/approval.html`, `src/renderer/approval.js`.
+9. Releases verified: v1.12.0 APK 4,862,821 bytes sha256 `b5694f47083860da4e72b40673c502b7da6a1365ef7e486c488729ceeebb0dbc`, versionCode 24, versionName 1.12.0, cert `CN=Pocket CI` SHA-256 `dfc2e79da5669ca59dfb7993b27d0d624703703841359d7e1995145856012eb9`; official v1.11.0 -> v1.12.0 install-over succeeded on emulator; `LaptopActivity` screen screenshot `out/v1130/phone_laptop_screen.png` shows laptop row, red STOP, Last order and action cards with no crash. desktop-v0.3.0 target `51f14e44`: `Rook-Setup-0.3.0.exe` 87,886,665 bytes sha256 `21fbfc255a24d730f64bcbfe8097953f4104cf46b703c999563624a924d743a2`; `Rook-0.3.0-win.zip` 121,733,797 bytes sha256 `9b0a4d752b18d99edbfdbfa4a84cee1e438f9c208e11d0865e3801617c7c74a3`. desktop-v0.2.0 and desktop-v0.1.0 assets unchanged (asset ids/sizes same).
 
 Open / unverified:
 - Real GitHub sign-in and repo use with a real token is unverified; mock GitHub API used.
-- Real Windows laptop approval window/UI and real phone UI were not run in this Linux VM; desktop and phone UIs are syntax/compile-checked and logic-tested. Windows installer/zip and APK are built by CI.
-- Opening real apps/URLs on Windows is unverified (stubbed in tests); command runner uses `cmd.exe` and `taskkill` on Windows, tested on Linux shell.
-- Install-over from v1.11.0 to v1.12.0 needs a check on the phone; same package id and signing path as before.
+- Real Windows laptop GUI/approval window was not run in this Linux VM (no display); packaged app.asar, Windows CI unit tests and control logic tests pass. Opening real apps/URLs and `taskkill` on a real Windows laptop remain unverified.
+- The phone Laptop screen visual check was against local data with no real laptop; the live phone row in the mock proof was checked from the phone store helper, not a second Android UI instance.
 
 ## 2026-12-25 - Milestone 23: Rook desktop v0.2.0 (shared memory on Windows)
 
