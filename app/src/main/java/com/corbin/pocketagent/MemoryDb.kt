@@ -7,7 +7,7 @@ import android.database.sqlite.SQLiteDatabase
 import android.database.sqlite.SQLiteOpenHelper
 
 /** SQLite storage in the app's own folder. No account, no sign-in, no cloud. */
-class MemoryDb(context: Context) : SQLiteOpenHelper(context.applicationContext, NAME, null, VERSION), MemoryBackend, JobStore, AutomationStore {
+class MemoryDb(context: Context) : SQLiteOpenHelper(context.applicationContext, NAME, null, VERSION), MemoryBackend, JobStore, AutomationStore, RoutineStore {
 
     override fun onCreate(db: SQLiteDatabase) {
         db.execSQL("CREATE TABLE facts (id INTEGER PRIMARY KEY AUTOINCREMENT, text TEXT NOT NULL, learned_at INTEGER NOT NULL, source TEXT NOT NULL, bot_id INTEGER NOT NULL DEFAULT 1)")
@@ -17,11 +17,13 @@ class MemoryDb(context: Context) : SQLiteOpenHelper(context.applicationContext, 
         createJobs(db)
         createAutomations(db)
         createBotTables(db)
+        createRoutineTables(db)
     }
 
     override fun onUpgrade(db: SQLiteDatabase, oldVersion: Int, newVersion: Int) {
         if (oldVersion < 2) createJobs(db)
         if (oldVersion < 3) createAutomations(db)
+        if (oldVersion < 5) createRoutineTables(db)
         if (oldVersion < 4) {
             db.execSQL("ALTER TABLE facts ADD COLUMN bot_id INTEGER NOT NULL DEFAULT 1")
             db.execSQL("ALTER TABLE tasks ADD COLUMN bot_id INTEGER NOT NULL DEFAULT 1")
@@ -513,8 +515,187 @@ class MemoryDb(context: Context) : SQLiteOpenHelper(context.applicationContext, 
         return out
     }
 
+    private fun createRoutineTables(db: SQLiteDatabase) {
+        db.execSQL("CREATE TABLE IF NOT EXISTS routines (id INTEGER PRIMARY KEY AUTOINCREMENT, name TEXT NOT NULL, what TEXT NOT NULL, trigger TEXT NOT NULL, every_minutes INTEGER NOT NULL DEFAULT 0, at_hour INTEGER NOT NULL DEFAULT 9, at_minute INTEGER NOT NULL DEFAULT 0, bot_id INTEGER NOT NULL DEFAULT 1, enabled INTEGER NOT NULL DEFAULT 1, filter TEXT NOT NULL DEFAULT '', watch_url TEXT NOT NULL DEFAULT '', watch_needle TEXT NOT NULL DEFAULT '', next_run_at INTEGER NOT NULL DEFAULT 0, last_snapshot TEXT NOT NULL DEFAULT '', last_trigger_at INTEGER NOT NULL DEFAULT 0, created_at INTEGER NOT NULL DEFAULT 0)")
+        db.execSQL("CREATE TABLE IF NOT EXISTS routine_runs (id INTEGER PRIMARY KEY AUTOINCREMENT, routine_id INTEGER NOT NULL, routine_name TEXT NOT NULL, bot_id INTEGER NOT NULL DEFAULT 1, scheduled_at INTEGER NOT NULL DEFAULT 0, ran_at INTEGER NOT NULL, late INTEGER NOT NULL DEFAULT 0, trigger_note TEXT NOT NULL DEFAULT '', result TEXT NOT NULL DEFAULT '', shown INTEGER NOT NULL DEFAULT 0)")
+        db.execSQL("CREATE TABLE IF NOT EXISTS suggestions (id INTEGER PRIMARY KEY AUTOINCREMENT, text TEXT NOT NULL, kind TEXT NOT NULL, payload TEXT NOT NULL DEFAULT '', status TEXT NOT NULL DEFAULT 'pending', created_at INTEGER NOT NULL)")
+        db.execSQL("CREATE TABLE IF NOT EXISTS file_opens (id INTEGER PRIMARY KEY AUTOINCREMENT, name TEXT NOT NULL, opened_at INTEGER NOT NULL)")
+    }
+
+    private fun routineFrom(c: Cursor) = Routine(
+        id = c.getLong(0), name = c.getString(1), what = c.getString(2), trigger = c.getString(3),
+        everyMinutes = c.getLong(4), atHour = c.getInt(5), atMinute = c.getInt(6), botId = c.getLong(7),
+        enabled = c.getInt(8) != 0, filter = c.getString(9), watchUrl = c.getString(10), watchNeedle = c.getString(11),
+        nextRunAt = c.getLong(12), lastSnapshot = c.getString(13), lastTriggerAt = c.getLong(14), createdAt = c.getLong(15)
+    )
+
+    override fun routines(): List<Routine> {
+        val out = mutableListOf<Routine>()
+        readableDatabase.query("routines", null, null, null, null, null, "id ASC").use { c ->
+            while (c.moveToNext()) out.add(routineFrom(c))
+        }
+        return out
+    }
+
+    override fun routine(id: Long): Routine? {
+        readableDatabase.query("routines", null, "id = ?", arrayOf(id.toString()), null, null, null).use { c ->
+            if (c.moveToFirst()) return routineFrom(c)
+        }
+        return null
+    }
+
+    override fun addRoutine(r: Routine): Long {
+        val v = routineValues(r)
+        v.put("created_at", if (r.createdAt > 0) r.createdAt else System.currentTimeMillis())
+        return writableDatabase.insert("routines", null, v)
+    }
+
+    override fun updateRoutine(r: Routine) {
+        writableDatabase.update("routines", routineValues(r), "id = ?", arrayOf(r.id.toString()))
+    }
+
+    private fun routineValues(r: Routine) = ContentValues().apply {
+        put("name", r.name); put("what", r.what); put("trigger", r.trigger)
+        put("every_minutes", r.everyMinutes); put("at_hour", r.atHour); put("at_minute", r.atMinute)
+        put("bot_id", r.botId); put("enabled", if (r.enabled) 1 else 0)
+        put("filter", r.filter); put("watch_url", r.watchUrl); put("watch_needle", r.watchNeedle)
+        put("next_run_at", r.nextRunAt); put("last_snapshot", r.lastSnapshot); put("last_trigger_at", r.lastTriggerAt)
+        put("created_at", r.createdAt)
+    }
+
+    override fun deleteRoutine(id: Long) {
+        writableDatabase.delete("routines", "id = ?", arrayOf(id.toString()))
+        writableDatabase.delete("routine_runs", "routine_id = ?", arrayOf(id.toString()))
+    }
+
+    override fun setRoutineEnabled(id: Long, enabled: Boolean) {
+        writableDatabase.update("routines", ContentValues().apply { put("enabled", if (enabled) 1 else 0) }, "id = ?", arrayOf(id.toString()))
+    }
+
+    override fun updateRoutineNext(id: Long, nextRunAt: Long) {
+        writableDatabase.update("routines", ContentValues().apply { put("next_run_at", nextRunAt) }, "id = ?", arrayOf(id.toString()))
+    }
+
+    override fun setRoutineSnapshot(id: Long, snapshot: String) {
+        writableDatabase.update("routines", ContentValues().apply { put("last_snapshot", snapshot) }, "id = ?", arrayOf(id.toString()))
+    }
+
+    override fun setRoutineTriggerAt(id: Long, at: Long) {
+        writableDatabase.update("routines", ContentValues().apply { put("last_trigger_at", at) }, "id = ?", arrayOf(id.toString()))
+    }
+
+    private fun runFrom(c: Cursor) = RoutineRun(
+        c.getLong(0), c.getLong(1), c.getString(2), c.getLong(3), c.getLong(4), c.getLong(5),
+        c.getInt(6) != 0, c.getString(7), c.getString(8), c.getInt(9) != 0
+    )
+
+    override fun addRoutineRun(run: RoutineRun): Long {
+        val v = ContentValues().apply {
+            put("routine_id", run.routineId); put("routine_name", run.routineName); put("bot_id", run.botId)
+            put("scheduled_at", run.scheduledAt); put("ran_at", run.ranAt); put("late", if (run.late) 1 else 0)
+            put("trigger_note", run.triggerNote); put("result", run.result); put("shown", if (run.shown) 1 else 0)
+        }
+        return writableDatabase.insert("routine_runs", null, v)
+    }
+
+    override fun routineRuns(limit: Int): List<RoutineRun> {
+        val out = mutableListOf<RoutineRun>()
+        readableDatabase.query("routine_runs", null, null, null, null, null, "ran_at DESC, id DESC", limit.toString()).use { c ->
+            while (c.moveToNext()) out.add(runFrom(c))
+        }
+        return out
+    }
+
+    override fun routineRunsFor(routineId: Long, limit: Int): List<RoutineRun> {
+        val out = mutableListOf<RoutineRun>()
+        readableDatabase.query("routine_runs", null, "routine_id = ?", arrayOf(routineId.toString()), null, null, "ran_at DESC, id DESC", limit.toString()).use { c ->
+            while (c.moveToNext()) out.add(runFrom(c))
+        }
+        return out
+    }
+
+    override fun unshownRoutineRuns(): List<RoutineRun> {
+        val out = mutableListOf<RoutineRun>()
+        readableDatabase.query("routine_runs", null, "shown = 0", null, null, null, "ran_at ASC, id ASC", "50").use { c ->
+            while (c.moveToNext()) out.add(runFrom(c))
+        }
+        return out
+    }
+
+    override fun markRoutineRunShown(id: Long) {
+        writableDatabase.update("routine_runs", ContentValues().apply { put("shown", 1) }, "id = ?", arrayOf(id.toString()))
+    }
+
+    override fun markRoutineRunsShownForBot(botId: Long) {
+        writableDatabase.update("routine_runs", ContentValues().apply { put("shown", 1) }, "bot_id = ? AND shown = 0", arrayOf(botId.toString()))
+    }
+
+    private fun suggestionFrom(c: Cursor) = Suggestion(c.getLong(0), c.getString(1), c.getString(2), c.getString(3), c.getString(4), c.getLong(5))
+
+    override fun suggestions(): List<Suggestion> {
+        val out = mutableListOf<Suggestion>()
+        readableDatabase.query("suggestions", null, null, null, null, null, "id DESC", "100").use { c ->
+            while (c.moveToNext()) out.add(suggestionFrom(c))
+        }
+        return out
+    }
+
+    override fun addSuggestion(s: Suggestion): Long {
+        val v = ContentValues().apply {
+            put("text", s.text); put("kind", s.kind); put("payload", s.payload); put("status", s.status); put("created_at", s.createdAt)
+        }
+        return writableDatabase.insert("suggestions", null, v)
+    }
+
+    override fun setSuggestionStatus(id: Long, status: String) {
+        writableDatabase.update("suggestions", ContentValues().apply { put("status", status) }, "id = ?", arrayOf(id.toString()))
+    }
+
+    override fun suggestionMadeSince(since: Long): Boolean {
+        readableDatabase.rawQuery("SELECT COUNT(*) FROM suggestions WHERE created_at >= ?", arrayOf(since.toString())).use { c ->
+            if (c.moveToFirst()) return c.getInt(0) > 0
+        }
+        return false
+    }
+
+    override fun recentUserTexts(botId: Long, limit: Int): List<String> {
+        val out = mutableListOf<String>()
+        readableDatabase.query("bot_messages", arrayOf("content"), "bot_id = ? AND role = 'user'", arrayOf(botId.toString()), null, null, "id DESC", limit.toString()).use { c ->
+            while (c.moveToNext()) out.add(c.getString(0))
+        }
+        out.reverse()
+        return out
+    }
+
+    override fun openTasksForBot(botId: Long): List<TaskItem> = openTasksFor(botId).filter { TaskStatus.isOpen(it.status) }
+
+    override fun recordFileOpen(name: String, at: Long) {
+        writableDatabase.insert("file_opens", null, ContentValues().apply { put("name", name); put("opened_at", at) })
+    }
+
+    override fun fileOpenCount(name: String, since: Long): Int {
+        readableDatabase.rawQuery("SELECT COUNT(*) FROM file_opens WHERE name = ? AND opened_at >= ?", arrayOf(name, since.toString())).use { c ->
+            if (c.moveToFirst()) return c.getInt(0)
+        }
+        return 0
+    }
+
+    fun fileNamesOpenedSince(since: Long): List<String> {
+        val out = mutableListOf<String>()
+        readableDatabase.rawQuery("SELECT DISTINCT name FROM file_opens WHERE opened_at >= ?", arrayOf(since.toString())).use { c ->
+            while (c.moveToNext()) out.add(c.getString(0))
+        }
+        return out
+    }
+
+    override fun botName(id: Long): String = bot(id)?.name ?: "Rook"
+
+    override fun addBotMessage(botId: Long, role: String, content: String, at: Long) = addMessageFor(botId, role, content, at)
+
+    override fun recentMessagesForBot(botId: Long, limit: Int): List<ChatMessage> = recentMessagesFor(botId, limit)
+
     companion object {
         private const val NAME = "fixer_memory.db"
-        private const val VERSION = 4
+        private const val VERSION = 5
     }
 }

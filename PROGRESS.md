@@ -2,6 +2,24 @@
 
 Newest first. Each entry says what changed, what passed, and what is open.
 
+## 2026-12-25 - Milestone 15: Rook v1.4.0 (routines and initiative)
+
+Status: released v1.4.0 (versionCode 16), CI green.
+
+Done:
+1. Backup branch `backup-before-v140` at live main `fbba6c0286e9c66c412c0c5e978a2f656f33434f` before edits.
+2. New `Routines.kt`: Routine/RoutineRun/Suggestion models, RoutineStore interface, pure RoutineRules (5 min floor, hourly/daily/weekdays next-run maths, 15 min watch floor, 5 watch cap, 10 min trigger guard, late flag, >10 active warning, one-line helper), RoutineScheduler (save/pause/resume/delete/run now), RoutineEngine (due check, Abliterated wait, watch/gmail trigger check, guard, one-line trigger post, bot chat turn, run row, next-run chain), RoutineWorker (WorkManager CoroutineWorker, background model with bot memory/skills/web, 5 steps, 90 s), ExactAlarm/RoutineAlarmReceiver, ModePrefs, SuggestionRules.
+3. `MemoryDb` v5 additive tables + routine/suggestion/file_opens methods; `MainActivity` routes repeating `schedule_job` to routines, saves the mode flag, delivers unshown routine runs to the open chat and reloads on resume, builds suggestion cards after Normal replies, records file opens; new `RoutineActivity` screen and `item_suggestion.xml` card; Tools hub row "Routines"; manifest registers RoutineActivity and RoutineAlarmReceiver.
+4. Webhook left out: no verified free relay without sign-up; nothing invented.
+5. 173 tests green locally (159 existing + 14 new FeaturesV140Test.kt).
+6. Emulator proof 390x844 (debug + local mock model and page servers): screenshots/v140/01-09; real page change fired the watch, chat shows trigger line, routine turn and history row; suggestion appeared after 3 repeats and Add opened the prefilled form; Abliterated screen says routines are off.
+
+Open / unverified:
+- No physical phone; boot-rearm after a real phone restart and OEM battery managers not tested (WorkManager unique work is persisted by the library; alarm uses exact only if Android allows).
+- Gmail trigger live firing not verified because Gmail was not connected on the emulator; not-connected path is tested and shown as one line.
+- Watch firing in the emulator used Run now to skip the 15 minute wait after changing the page; timing maths and guard are unit-tested.
+- Webhook left out (see 4).
+
 ## 2026-12-25 - Milestone 14: Rook v1.3.1 (skill menu and Abliterated images)
 
 Status: RELEASED v1.3.1 (versionCode 15)

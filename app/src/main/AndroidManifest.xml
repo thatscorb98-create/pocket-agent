@@ -177,6 +177,16 @@
             android:label="File"
             android:windowSoftInputMode="adjustResize" />
 
+        <receiver
+            android:name=".RoutineAlarmReceiver"
+            android:exported="false" />
+
+        <activity
+            android:name=".RoutineActivity"
+            android:exported="false"
+            android:label="Routines"
+            android:windowSoftInputMode="adjustResize" />
+
         <activity
             android:name=".ScheduledActivity"
             android:exported="false"

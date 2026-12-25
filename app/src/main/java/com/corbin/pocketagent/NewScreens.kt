@@ -237,7 +237,7 @@ class ToolsActivity : RookScreen("Tools") {
             Triple(R.drawable.ic_people, "Contacts & SMS", "Search contacts, review a text, then send or open your messaging app.") to ContactsActivity::class.java,
             Triple(R.drawable.ic_task, "Tasks", "Repeating background jobs: gather, compare, notify. Run now, pause, resume.") to TasksActivity::class.java,
             Triple(R.drawable.ic_shortcut, "Shortcuts", "Deep links to Spotify, Google Maps and a notes app, plus quick actions.") to ShortcutsActivity::class.java,
-            Triple(R.drawable.ic_clock, "Scheduled jobs", "Older one-step scheduled jobs and their results.") to ScheduledActivity::class.java
+            Triple(R.drawable.ic_clock, "Routines", "Background routines: clock and event triggers, pause and resume, run now, suggestions and run history.") to RoutineActivity::class.java
         )
         for ((info, target) in rows) {
             val c = LinearLayout(this).apply {

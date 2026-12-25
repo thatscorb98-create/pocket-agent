@@ -39,6 +39,10 @@ class ChatAdapter : RecyclerView.Adapter<RecyclerView.ViewHolder>() {
     /** Called when Corbin taps Save as skill on a finished answer card or in the long-press menu. */
     var onSaveSkill: ((String) -> Unit)? = null
 
+    /** Suggestion card buttons. Add opens the prefilled routine form; Dismiss removes it. */
+    var onSuggestionAdd: ((Long) -> Unit)? = null
+    var onSuggestionDismiss: ((Long) -> Unit)? = null
+
     /** Bubble long-press menu callbacks. */
     var onCopyText: ((String) -> Unit)? = null
     var onRetryItem: ((Int) -> Unit)? = null
@@ -74,6 +78,7 @@ class ChatAdapter : RecyclerView.Adapter<RecyclerView.ViewHolder>() {
         is UiItem.PhoneSetup -> 4
         is UiItem.FileOffer -> 5
         is UiItem.Welcome -> 6
+        is UiItem.Suggestion -> 8
         UiItem.Typing -> 7
     }
 
@@ -87,6 +92,7 @@ class ChatAdapter : RecyclerView.Adapter<RecyclerView.ViewHolder>() {
             4 -> R.layout.item_phone_setup
             5 -> R.layout.item_file_offer
             6 -> R.layout.item_welcome
+            8 -> R.layout.item_suggestion
             else -> R.layout.item_typing
         }
         val view = inflater.inflate(layout, parent, false)
@@ -364,6 +370,24 @@ class ChatAdapter : RecyclerView.Adapter<RecyclerView.ViewHolder>() {
                     Ui.quietButton(b, palette, density, 12f)
                     b.setOnClickListener { onSuggestion?.invoke(text) }
                 }
+            }
+            is UiItem.Suggestion -> {
+                val card = holder.itemView.findViewById<LinearLayout>(R.id.suggestionCard)
+                card.background = Ui.cardBackground(density, palette.cardTop, palette.cardBottom, palette.cardStroke, 18f)
+                Ui.elevate(card, density, 1f, null)
+                val tv = holder.itemView.findViewById<TextView>(R.id.suggestionText)
+                tv.text = item.text
+                tv.setTextColor(palette.textOnCard)
+                val add = holder.itemView.findViewById<Button>(R.id.suggestionAdd)
+                add.text = "Add"
+                add.stateListAnimator = null
+                Ui.primaryButton(add, palette, density, 12f)
+                add.setOnClickListener { onSuggestionAdd?.invoke(item.id) }
+                val dis = holder.itemView.findViewById<Button>(R.id.suggestionDismiss)
+                dis.text = "Dismiss"
+                dis.stateListAnimator = null
+                Ui.quietButton(dis, palette, density, 12f)
+                dis.setOnClickListener { onSuggestionDismiss?.invoke(item.id) }
             }
             UiItem.Typing -> {
                 val card = holder.itemView.findViewById<LinearLayout>(R.id.typingCard)

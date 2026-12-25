@@ -2,6 +2,37 @@
 
 All versions of Rook (formerly Fixer) for Android (`com.corbin.pocketagent`). Newest first.
 
+## 1.4.0 - 2026-12-25
+
+Rook 1.4.0: routines and initiative (piece 3 of the gap plan).
+
+### Routines
+- New Routines screen in the Tools hub (replaces the old Scheduled jobs row): list, pause, resume, edit, delete, Run now, last 20 runs with time, one-line result, a LATE marker and an Open chat link.
+- A routine has a name, what to do in plain words, a trigger (every N minutes with a 5 minute floor, hourly, daily at a time, weekdays at a time, new Gmail message, watch a web page), the bot that runs it, and on/off.
+- Old 5-job cap removed for routines; a clear warning shows when more than 10 are on at once because each run costs model calls.
+- Each run writes a normal user + assistant turn into the bot's own chat and uses that bot's memory, skills and background web tools (5 steps, 90 s cap).
+- Scheduling uses WorkManager one-time work chained to the next run (unique name per routine) so a 5 minute routine works even though WorkManager periodic minimum is 15 minutes. Exact alarms are used only when Android allows them without a special permission; otherwise a plain inexact alarm. Runs survive app close and phone restart (unique work + boot re-arm through WorkManager).
+- A run delayed by the system is marked LATE in history with the real time.
+- SQLite schema moved to v5 with additive tables routines, routine_runs, suggestions, file_opens; onUpgrade oldVersion<5 creates them. Legacy Jobs tables stay.
+
+### Event triggers
+- New Gmail message matching a sender or subject filter (uses the existing Gmail OAuth path). If Gmail is not connected the routine says so in one plain line and stays off.
+- Watch a web page: fetch every N minutes (minimum 15), compare the whole page text or only lines containing a chosen text; maximum 5 watch routines. First look saves the baseline; a real change fires.
+- Trigger guard: a Gmail or watch trigger cannot fire twice inside 10 minutes. Each fired trigger posts one line in the bot chat ("Trigger: ... fired (...)").
+- Incoming webhook: left out of this release. No free relay with no sign-up was verified, and a relay that needs an account would break the no-setup rule. No fake URL or invented service was added.
+
+### Suggestions
+- After a Normal reply Rook may suggest a routine or follow-up for a pattern: same request 3+ times, routine failed twice, open task older than a day, file opened 3+ times this week. Card shows one plain line with Add and Dismiss; Add opens the prefilled routine form. Rook never creates or changes a routine itself.
+- At most one suggestion per day (checked against stored suggestions), never in Abliterated mode. Suggestions are stored and shown in the routine screen under "Suggested" until added or dismissed.
+
+### Abliterated mode
+- No routine runs, no suggestions are made and nothing is saved. The mode flag is saved so the background worker knows Abliterated is on while the app is closed; a due routine waits and runs in Normal, marked LATE with the real time.
+
+### Tests and proof
+- 173 unit tests pass locally (159 existing + 14 new in FeaturesV140Test.kt): 5 minute floor/hourly/daily/weekdays maths, late flag, 10 minute trigger guard, 5 watch limit and 15 minute watch floor, Gmail not connected stays off, pause/resume/delete, no 5-job cap and >10 warning, watch fires only on a real change, run writes into bot chat, one suggestion per day, failing routine twice suggests, Abliterated runs nothing/saves nothing and waits for Normal.
+- Emulator proof at 390x844 (debug build with local mock model server and local page server) in screenshots/v140/: routine screen with paused and running routine, watch baseline, real page change fired trigger + chat turn, run history row with Open chat, suggestion card with Add and Dismiss, Add opening the prefilled form, Abliterated routines screen off, back to Normal.
+- CI green, release v1.4.0 (versionCode 16) built.
+
 ## 1.3.1 - 2026-12-25
 
 Rook 1.3.1: two fixes from Corbin's phone test of v1.3.0. Nothing else changed; bots, group chat, skills, search, library, tools hub, both palettes and install-over stay.

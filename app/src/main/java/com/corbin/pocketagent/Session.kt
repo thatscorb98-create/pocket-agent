@@ -10,6 +10,7 @@ sealed class UiItem {
     data class PhoneSetup(val text: String) : UiItem()
     data class FileOffer(val name: String) : UiItem()
     data class Welcome(val text: String) : UiItem()
+    data class Suggestion(val id: Long, val text: String) : UiItem()
     data object Typing : UiItem()
 }
 

@@ -253,6 +253,8 @@ class MainActivity : AppCompatActivity() {
 
         adapter = ChatAdapter()
         adapter.onSaveSkill = { text -> saveSkillFromCard(text) }
+        adapter.onSuggestionAdd = { id -> onSuggestionAdd(id) }
+        adapter.onSuggestionDismiss = { id -> onSuggestionDismiss(id) }
         adapter.onCopyText = { text -> copyBubbleText(text) }
         adapter.onRetryItem = { index -> retryFrom(index) }
         adapter.onShareText = { text -> shareBubbleText(text) }
@@ -308,7 +310,25 @@ class MainActivity : AppCompatActivity() {
             )
         }
         JobBridge.scheduleFn = { whenText, what ->
-            JobScheduler(db, WorkManagerOps, fastTest = debugJobFast()).schedule(whenText, what)
+            val now = System.currentTimeMillis()
+            val parsed = TimePhrase.parse(whenText, now, fastTest = debugJobFast())
+            if (parsed is WhenParse.Ok && parsed.periodic) {
+                val cal = java.util.Calendar.getInstance()
+                cal.timeInMillis = parsed.runAt
+                val daily = parsed.intervalMinutes >= 1440 && parsed.intervalMinutes % 1440 == 0L
+                val r = Routine(
+                    id = 0, name = RoutineRules.oneLine(what, 40), what = what,
+                    trigger = if (daily) "DAILY" else "MINUTES",
+                    everyMinutes = parsed.intervalMinutes,
+                    atHour = cal.get(java.util.Calendar.HOUR_OF_DAY), atMinute = cal.get(java.util.Calendar.MINUTE),
+                    botId = if (store.isIncognito()) BotRules.ROOK_ID else activeBot.id,
+                    createdAt = now
+                )
+                val sched = RoutineScheduler(db, RoutineWorkManagerOps, abliterated = { store.isIncognito() })
+                kotlinx.coroutines.runBlocking { sched.save(r) }
+            } else {
+                JobScheduler(db, WorkManagerOps, fastTest = debugJobFast()).schedule(whenText, what)
+            }
         }
         JobBridge.permissionFn = { ensureJobNotificationPermission() }
         NotifyBridge.post = { title, text ->
@@ -463,6 +483,11 @@ class MainActivity : AppCompatActivity() {
         // A chat task may have finished while Settings or the browser was open.
         syncActiveBot()
         applyMode(animate = false)
+        if (!store.isIncognito() && store.mode == Mode.NORMAL && !busy) {
+            // Pick up routine turns and trigger lines that ran in the background.
+            loadActiveChat()
+            adapter.bind(store.items())
+        }
         refreshOpenTasks()
         val target = openResultId
         deliverPendingResults(target)
@@ -499,6 +524,8 @@ class MainActivity : AppCompatActivity() {
         adapter.onSheetAction = null
         adapter.onSuggestion = null
         adapter.onSaveSkill = null
+        adapter.onSuggestionAdd = null
+        adapter.onSuggestionDismiss = null
         adapter.onCopyText = null
         adapter.onRetryItem = null
         adapter.onShareText = null
@@ -559,6 +586,7 @@ class MainActivity : AppCompatActivity() {
             return
         }
         if (store.isIncognito()) internalNavigation = true
+        else try { db.recordFileOpen(f.name, System.currentTimeMillis()) } catch (e: Exception) { }
         try {
             startActivity(
                 Intent(this, FileViewerActivity::class.java)
@@ -653,6 +681,7 @@ class MainActivity : AppCompatActivity() {
         pendingPrompt = ""
         updateAttachStatus()
         store.onAppLeft()
+        ModePrefs.setAbliterated(this, false)
         setLauncherIcon(Mode.NORMAL)
         currentStepIndex = -1
         if (store.isIncognito()) {
@@ -686,6 +715,7 @@ class MainActivity : AppCompatActivity() {
     }
 
     private fun applyModeNow() {
+        ModePrefs.setAbliterated(this, store.mode == Mode.ABLITERATED)
         val p = Palettes.forMode(store.mode)
         val d = resources.displayMetrics.density
 
@@ -1018,8 +1048,65 @@ class MainActivity : AppCompatActivity() {
         }
     }
 
+    private fun deliverPendingRoutineRuns() {
+        if (store.isIncognito() || store.mode != Mode.NORMAL) return
+        val runs = db.unshownRoutineRuns().filter { it.botId == activeBot.id }
+        if (runs.isEmpty()) return
+        var added = false
+        for (run in runs) {
+            db.markRoutineRunShown(run.id)
+            if (run.triggerNote.isNotBlank()) {
+                store.history().add(ChatMessage("assistant", run.triggerNote))
+                store.items().add(UiItem.Agent(run.triggerNote))
+                added = true
+            }
+            val full = db.recentMessagesForBot(activeBot.id, 12).lastOrNull { it.role == "assistant" && it.content.startsWith("Routine \"${run.routineName}\"") }?.content
+                ?: ("Routine \"${run.routineName}\"\n\n${run.result}")
+            val late = if (run.late) "\n\n(late: finished at ${RoutineRules.formatRunTime(run.ranAt)})" else ""
+            store.history().add(ChatMessage("assistant", full + late))
+            store.items().add(UiItem.Agent(full + late))
+            added = true
+        }
+        if (added) {
+            adapter.notifyDataSetChanged()
+            scrollToBottom()
+        }
+    }
+
+    /** At most one suggestion a day, only in Normal mode. Rook never adds or changes a routine itself. */
+    private fun maybeSuggest() {
+        if (store.isIncognito() || store.mode != Mode.NORMAL) return
+        val now = System.currentTimeMillis()
+        val draft = SuggestionRules.pick(db, activeBot.id, now, abliterated = store.isIncognito()) ?: return
+        val id = db.addSuggestion(Suggestion(0, draft.text, draft.kind, draft.payload, "pending", now))
+        store.items().add(UiItem.Suggestion(id, draft.text))
+        notifyAndScroll()
+    }
+
+    private fun onSuggestionAdd(id: Long) {
+        if (store.isIncognito()) return
+        val s = db.suggestions().firstOrNull { it.id == id } ?: return
+        db.setSuggestionStatus(id, "added")
+        store.items().removeAll { it is UiItem.Suggestion && it.id == id }
+        adapter.notifyDataSetChanged()
+        internalNavigation = true
+        startActivity(
+            Intent(this, RoutineActivity::class.java)
+                .putExtra("mode", store.mode.name)
+                .putExtra("prefill", s.payload)
+        )
+    }
+
+    private fun onSuggestionDismiss(id: Long) {
+        if (store.isIncognito()) return
+        db.setSuggestionStatus(id, "dismissed")
+        store.items().removeAll { it is UiItem.Suggestion && it.id == id }
+        adapter.notifyDataSetChanged()
+    }
+
     private fun deliverPendingResults(targetId: Long = -1L) {
         if (store.isIncognito() || deliveringResults) return
+        deliverPendingRoutineRuns()
         val pending = db.pendingResults()
         if (pending.isEmpty()) {
             if (targetId > 0) {
@@ -1097,6 +1184,7 @@ class MainActivity : AppCompatActivity() {
             }
         }
         loggedMessageCount = store.history().size
+        try { db.markRoutineRunsShownForBot(activeBot.id) } catch (e: Exception) { }
     }
 
     /** Picks up a bot switched or renamed in the Bots screen, and swaps chat + memory with no leakage. */
@@ -1628,6 +1716,7 @@ class MainActivity : AppCompatActivity() {
                 if (isNormal) {
                     memory.saveMessage("assistant", shownAnswer)
                     memory.finishTask(taskId, TaskStatus.DONE, "Answered.")
+                    withContext(Dispatchers.Main) { maybeSuggest() }
                 }
             } catch (e: CancellationException) {
                 if (isNormal) memory.finishTask(taskId, TaskStatus.FAILED, if (stoppedByUser) "Stopped by STOP." else "Cancelled.")
