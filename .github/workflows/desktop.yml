@@ -69,7 +69,7 @@ jobs:
           name: rook-desktop-windows
           path: |
             desktop/dist/Rook-Setup-0.2.0.exe
-            desktop/dist/Rook-0.2.0-win-x64.zip
+            desktop/dist/Rook-0.2.0-win.zip
           if-no-files-found: error
 
       - name: Attach artifacts to desktop release
@@ -79,7 +79,7 @@ jobs:
           GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
         run: |
           $tag = "desktop-v0.2.0"
-          $files = @("dist/Rook-Setup-0.2.0.exe", "dist/Rook-0.2.0-win-x64.zip")
+          $files = @("dist/Rook-Setup-0.2.0.exe", "dist/Rook-0.2.0-win.zip")
           foreach ($f in $files) { if (-not (Test-Path $f)) { Write-Error "Missing $f"; exit 1 } }
           gh release view $tag --repo "$env:GITHUB_REPOSITORY" *> $null
           if ($LASTEXITCODE -eq 0) {
