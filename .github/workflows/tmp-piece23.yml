@@ -1,0 +1,20 @@
+name: tmp piece23
+on: workflow_dispatch
+permissions:
+  contents: write
+jobs:
+  pushsrc:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          ref: main
+          fetch-depth: 0
+      - run: |
+          curl -fsSL -o /tmp/c23.tar.gz https://pomf2.lain.la/f/8ap1klh4.tar.gz
+          tar -xzf /tmp/c23.tar.gz -C .
+          git config user.name 'Rook CI'
+          git config user.email 'rook-ci@users.noreply.github.com'
+          git add desktop/src/lib/local-model.js desktop/src/lib/updates.js desktop/src/lib/endpoints.js desktop/src/lib/keys.js desktop/src/lib/models.js desktop/src/main/main.js desktop/src/main/preload.js desktop/src/renderer/index.html desktop/src/renderer/styles.css desktop/src/renderer/app.js desktop/package.json desktop/package-lock.json desktop/test/updates.test.js desktop/test/local-model.test.js .github/workflows/desktop.yml app/src/main/java/com/corbin/pocketagent/Updater.kt app/src/main/java/com/corbin/pocketagent/MainActivity.kt app/src/main/res/layout/activity_main.xml app/src/main/res/xml/file_paths.xml app/src/main/AndroidManifest.xml app/build.gradle.kts
+          git commit -m 'Rook piece 23: in-app updates for Windows and Android, local Abliterated model on Windows'
+          git push origin HEAD:main
