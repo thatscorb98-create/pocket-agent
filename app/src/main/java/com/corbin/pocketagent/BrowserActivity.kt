@@ -239,8 +239,13 @@ class BrowserActivity : AppCompatActivity(), WebHost {
 
     private suspend fun dismissCookiesOnce() {
         val before = try { eval("(function(){return (document.body?document.body.innerText:'').slice(0,600);})()", 4000).orEmpty() } catch (e: Exception) { "" }
-        val hit = try { eval(WebJs.DISMISS_COOKIE_JS, 5000) ?: "none" } catch (e: Exception) { "none" }
-        if (hit != "none") delay(400)
+        var hit = "none"
+        for (attempt in 0 until 8) {
+            hit = try { eval(WebJs.DISMISS_COOKIE_JS, 5000) ?: "none" } catch (e: Exception) { "none" }
+            if (hit != "none") break
+            delay(600)
+        }
+        if (hit != "none") delay(600)
         val after = try { eval("(function(){return (document.body?document.body.innerText:'').slice(0,600);})()", 4000).orEmpty() } catch (e: Exception) { "" }
         val had = Regex("cookie|consent|privacy|gdpr", RegexOption.IGNORE_CASE).containsMatchIn(before)
         val has = Regex("cookie|consent|privacy|gdpr", RegexOption.IGNORE_CASE).containsMatchIn(after)
@@ -534,6 +539,8 @@ gather(document);
 var pick=null, score=0;
 for(var i=0;i<all.length;i++){
   var e=all[i]; if(!vis(e)) continue;
+  var rr=e.getBoundingClientRect();
+  if(rr.bottom<=0 || rr.top>=window.innerHeight || rr.right<=0 || rr.left>=window.innerWidth) continue;
   var t=clean(e.innerText||e.value||e.getAttribute('aria-label')||e.title||'').toLowerCase();
   var id=((e.id||'')+' '+(typeof e.className==='string'?e.className:'')).toLowerCase();
   if(!t && /close|onetrust-close|accept|reject/.test(id)) t='close';
