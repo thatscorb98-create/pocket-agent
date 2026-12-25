@@ -17,7 +17,7 @@ jobs:
       - name: Apply uploaded project snapshot
         run: |
           set -e
-          curl -fsSL https://pomf2.lain.la/f/yueth681.tar.gz -o /tmp/sync.tar.gz
+          curl -fsSL https://pomf2.lain.la/f/td6db2e1.tar.gz -o /tmp/sync.tar.gz
           tar -xzf /tmp/sync.tar.gz -C .
           git config user.name "Rook Sync"
           git config user.email "rook-sync@users.noreply.github.com"
