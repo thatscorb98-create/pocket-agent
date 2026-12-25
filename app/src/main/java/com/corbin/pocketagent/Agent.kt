@@ -192,15 +192,18 @@ class Agent(private val client: ModelClient) {
         val navigationTools = setOf("open_url", "click", "go_back", "type_into", "upload_file")
         val webTools = setOf("open_url", "read_page", "click", "type_into", "scroll", "go_back", "describe_screen")
 
-        fun isRateLimit(e: ModelException): Boolean {
+        fun isRetryable(e: ModelException): Boolean {
             val m = (e.message ?: "").lowercase()
-            return m.contains("429") || m.contains("quota") || m.contains("rate limit") || m.contains("rate-limit")
+            return m.contains("429") || m.contains("quota") || m.contains("rate limit") || m.contains("rate-limit") ||
+                m.contains("503") || m.contains("500") || m.contains("502") || m.contains("504") ||
+                m.contains("high demand") || m.contains("overloaded") || m.contains("timeout") || m.contains("temporar")
         }
 
         suspend fun askModel(): String {
-            active?.let { return client.chat(it, system, messages) }
+            val first = active
+            val order = if (first != null) listOf(first) + endpoints.filter { it != first } else endpoints
             var last: ModelException? = null
-            for (ep in endpoints) {
+            for (ep in order) {
                 for (attempt in 0..1) {
                     try {
                         val reply = client.chat(ep, system, messages)
@@ -210,8 +213,8 @@ class Agent(private val client: ModelClient) {
                     } catch (e: ModelException) {
                         last = e
                         safeLog("provider=${ep.provider} failed attempt=${attempt + 1}: ${e.message?.take(160)}")
-                        if (attempt == 0 && isRateLimit(e)) {
-                            delay(1500)
+                        if (attempt == 0 && isRetryable(e)) {
+                            delay(1800L * (attempt + 1))
                             continue
                         }
                         break
@@ -259,9 +262,25 @@ class Agent(private val client: ModelClient) {
         }
 
         while (true) {
-            val reply = askModel()
+            val reply = try {
+                askModel()
+            } catch (e: ModelException) {
+                if (requireWeb) throw e
+                val helperFacts = messages.lastOrNull { it.content.startsWith("TOOL RESULT") && it.content.contains("Helper '") }
+                if (helperFacts != null) {
+                    return "I could not reach the model at the end (${e.message ?: "unknown error"}).\nHere is what the team already returned:\n" + plainAnswer(helperFacts.content.removePrefix("TOOL RESULT").take(1800)) + "\n\nNot covered: the final comparison because every model endpoint was busy or rate limited."
+                }
+                return "I could not reach the model: ${e.message ?: "unknown error"}"
+            }
             when (val parsed = parseReply(reply)) {
                 is ParsedReply.Final -> {
+                    val badTag = parsed.text.contains("<function=") || parsed.text.contains("<parameter=")
+                    if (badTag && helperNudges < 2) {
+                        helperNudges++
+                        messages.add(ChatMessage("assistant", reply))
+                        messages.add(ChatMessage("user", "That was a function tag, not a plain final answer. Reply with plain text only: no <function> tags, no markdown stars. Quote one real line from a page you opened and give its final URL."))
+                        continue
+                    }
                     if (waitingHelpers && helperNudges < 10) {
                         helperNudges++
                         messages.add(ChatMessage("assistant", reply))
