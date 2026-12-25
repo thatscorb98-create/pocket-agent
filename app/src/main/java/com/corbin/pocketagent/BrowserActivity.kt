@@ -240,12 +240,12 @@ class BrowserActivity : AppCompatActivity(), WebHost {
     private suspend fun dismissCookiesOnce() {
         val before = try { eval("(function(){return (document.body?document.body.innerText:'').slice(0,600);})()", 4000).orEmpty() } catch (e: Exception) { "" }
         var hit = "none"
-        for (attempt in 0 until 8) {
+        for (attempt in 0 until 20) {
             hit = try { eval(WebJs.DISMISS_COOKIE_JS, 5000) ?: "none" } catch (e: Exception) { "none" }
             if (hit != "none") break
-            delay(600)
+            delay(700)
         }
-        if (hit != "none") delay(600)
+        if (hit != "none") delay(800)
         val after = try { eval("(function(){return (document.body?document.body.innerText:'').slice(0,600);})()", 4000).orEmpty() } catch (e: Exception) { "" }
         val had = Regex("cookie|consent|privacy|gdpr", RegexOption.IGNORE_CASE).containsMatchIn(before)
         val has = Regex("cookie|consent|privacy|gdpr", RegexOption.IGNORE_CASE).containsMatchIn(after)
