@@ -64,8 +64,8 @@ jobs:
         with:
           name: rook-desktop-windows
           path: |
-            desktop/dist/Rook-Setup-0.1.0.exe
-            desktop/dist/Rook-0.1.0-win-x64.zip
+            desktop/dist/*.exe
+            desktop/dist/*.zip
           if-no-files-found: error
 
   release:
@@ -85,11 +85,13 @@ jobs:
           GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
           GH_REPO: ${{ github.repository }}
         run: |
-          set -x
+          set -euo pipefail
           ls -la release-files
-          gh --version
+          exe=$(ls release-files/*.exe | head -1)
+          zip=$(ls release-files/*.zip | head -1)
+          echo "installer=$exe zip=$zip"
           if ! gh release view desktop-v0.1.0 >/dev/null 2>&1; then
             gh release create desktop-v0.1.0 --target "$GITHUB_SHA" --title "Rook desktop 0.1.0" --notes "Rook for Windows 0.1.0 (x64). Portable zip and NSIS installer built by GitHub Actions from commit $GITHUB_SHA. See desktop/README.md."
           fi
-          gh release upload desktop-v0.1.0 release-files/Rook-Setup-0.1.0.exe release-files/Rook-0.1.0-win-x64.zip --clobber
+          gh release upload desktop-v0.1.0 "$exe" "$zip" --clobber
           gh release view desktop-v0.1.0 --json assets --jq '.assets[] | .name + " " + (.size|tostring)'
