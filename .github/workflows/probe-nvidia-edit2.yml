@@ -1,0 +1,92 @@
+name: Probe NVIDIA edit variants
+
+on:
+  workflow_dispatch:
+
+permissions:
+  contents: write
+
+jobs:
+  probe:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          ref: main
+          fetch-depth: 0
+      - name: Probe edit variants
+        env:
+          NVIDIA_API_KEY: ${{ secrets.NVIDIA_API_KEY }}
+        run: |
+          python3 - <<'PY'
+          import os, json, base64, urllib.request, urllib.error, pathlib
+          key = os.environ.get('NVIDIA_API_KEY', '')
+          out = {'key_present': bool(key), 'tests': []}
+          def post(label, url, body, timeout=180):
+              req = urllib.request.Request(url, data=json.dumps(body).encode(), headers={'Authorization': 'Bearer ' + key, 'Accept': 'application/json', 'Content-Type': 'application/json'}, method='POST')
+              rec = {'label': label, 'url': url, 'request': body, 'http': 0}
+              try:
+                  r = urllib.request.urlopen(req, timeout=timeout)
+                  status, raw = r.status, r.read()
+              except urllib.error.HTTPError as e:
+                  status, raw = e.code, e.read()
+              except Exception as e:
+                  status, raw = 0, str(e).encode()
+              rec['http'] = status
+              if status == 200:
+                  try:
+                      js = json.loads(raw)
+                      rec['top_keys'] = list(js.keys())
+                      if 'data' in js:
+                          rec['data_len'] = len(js['data'])
+                          rec['data0_keys'] = list(js['data'][0].keys()) if js['data'] else []
+                          b = base64.b64decode(js['data'][0].get('b64_json', '')) if js['data'] else b''
+                          rec['image_bytes'] = len(b)
+                      arts = js.get('artifacts', [])
+                      if arts:
+                          rec['finishReason'] = arts[0].get('finishReason')
+                          b = base64.b64decode(arts[0].get('base64', ''))
+                          rec['image_bytes'] = len(b)
+                  except Exception as e:
+                      rec['parse_error'] = str(e)[:300]
+                      rec['raw'] = raw[:300].decode('utf-8', 'ignore')
+              else:
+                  rec['error'] = raw[:1000].decode('utf-8', 'ignore')
+              out['tests'].append(rec)
+              return rec
+          if key:
+              gen = check = post('flux2klein-generate-no-mode', 'https://ai.api.nvidia.com/v1/genai/black-forest-labs/flux.2-klein-4b', {'prompt': 'A red apple on a wooden table, photograph', 'steps': 4})
+              # Tiny valid png generated from a 1x1 transparent PNG fallback; use generated if available via fetching saved proof is not easy, so make a simple PNG in Python
+              import zlib, struct
+              def png(w, h, rgb):
+                  raw = b''.join(b'\x00' + bytes(rgb) * w for _ in range(h))
+                  def chunk(t, d):
+                      return struct.pack('>I', len(d)) + t + d + struct.pack('>I', zlib.crc32(t + d) & 0xffffffff)
+                  return b'\x89PNG\r\n\x1a\n' + chunk(b'IHDR', struct.pack('>IIBBBBB', w, h, 8, 2, 0, 0, 0)) + chunk(b'IDAT', zlib.compress(raw)) + chunk(b'IEND', b'')
+              src = png(64, 64, (220, 50, 40))
+              uri = 'data:image/png;base64,' + base64.b64encode(src).decode()
+              raw_b64 = base64.b64encode(src).decode()
+              post('flux2klein-edit-no-mode-string', 'https://ai.api.nvidia.com/v1/genai/black-forest-labs/flux.2-klein-4b', {'prompt': 'Make the apple blue', 'image': uri, 'steps': 4})
+              post('flux2klein-edit-no-mode-array', 'https://ai.api.nvidia.com/v1/genai/black-forest-labs/flux.2-klein-4b', {'prompt': 'Make the apple blue', 'image': [uri], 'steps': 4})
+              post('flux3klein-edit-array', 'https://ai.api.nvidia.com/v1/genai/black-forest-labs/flux-3-image-klein', {'prompt': 'Make the apple blue', 'image': [uri], 'steps': 4})
+              post('nvidia-v1-images-edits-qwen', 'https://ai.api.nvidia.com/v1/images/edits', {'model': 'qwen/qwen-image-edit-2511', 'prompt': 'Make the apple blue', 'image': raw_b64, 'n': 1, 'response_format': 'b64_json'})
+              post('nvidia-v1-images-edits-flux2klein', 'https://ai.api.nvidia.com/v1/images/edits', {'model': 'black-forest-labs/flux.2-klein-4b', 'prompt': 'Make the apple blue', 'image': raw_b64, 'n': 1, 'response_format': 'b64_json'})
+              post('integrate-images-edits-qwen', 'https://integrate.api.nvidia.com/v1/images/edits', {'model': 'qwen/qwen-image-edit-2511', 'prompt': 'Make the apple blue', 'image': raw_b64, 'n': 1, 'response_format': 'b64_json'})
+              post('genai-qwen-edit-2511', 'https://ai.api.nvidia.com/v1/genai/qwen/qwen-image-edit-2511', {'prompt': 'Make the apple blue', 'image': uri, 'mode': 'Image Editing'})
+          # redact large base64 fields before writing proof
+          for t in out['tests']:
+              req = t.get('request', {})
+              for k in list(req.keys()):
+                  if k in ('image', 'images') and isinstance(req[k], str) and len(req[k]) > 200:
+                      req[k] = '<data uri len ' + str(len(req[k])) + '>'
+                  if k in ('image', 'images') and isinstance(req[k], list):
+                      req[k] = ['<data uri len ' + str(len(x)) + '>' if isinstance(x, str) and len(x) > 200 else x for x in req[k]]
+          pathlib.Path('proof').mkdir(exist_ok=True)
+          pathlib.Path('proof/nvidia_edit2.json').write_text(json.dumps(out, indent=2))
+          print(json.dumps(out, indent=2)[:8000])
+          PY
+          git config user.name "Rook Proof"
+          git config user.email "rook-proof@users.noreply.github.com"
+          git add proof
+          git commit -m "NVIDIA edit probe 2 [skip ci]"
+          git push --force origin HEAD:refs/heads/proof-v1150-discovery
