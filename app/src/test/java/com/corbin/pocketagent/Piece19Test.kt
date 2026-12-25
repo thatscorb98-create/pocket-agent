@@ -3,6 +3,7 @@ package com.corbin.pocketagent
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.runBlocking
 import org.json.JSONObject
+import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
 import org.junit.Assert.assertTrue
 import org.junit.Test
@@ -68,7 +69,7 @@ class Piece19Test {
             }
         }
         val out = Agent(client).run(listOf(endpoint()), 1, listOf(ChatMessage("user", "team job")), runner, onStepStart = {}, onStepEnd = { _, _, _ -> })
-        assertTrue(reads >= 5)
+        assertEquals(1, reads)
         assertTrue(out.contains("Final answer from helpers"))
     }
 

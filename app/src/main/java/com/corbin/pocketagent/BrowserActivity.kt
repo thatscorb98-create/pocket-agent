@@ -238,18 +238,17 @@ class BrowserActivity : AppCompatActivity(), WebHost {
     }
 
     private suspend fun dismissCookiesOnce() {
-        try {
-            eval(WebJs.DISMISS_COOKIE_JS, 5000)
-            delay(350)
-        } catch (e: Exception) { }
+        val before = try { eval("(function(){return (document.body?document.body.innerText:'').slice(0,600);})()", 4000).orEmpty() } catch (e: Exception) { "" }
+        val hit = try { eval(WebJs.DISMISS_COOKIE_JS, 5000) ?: "none" } catch (e: Exception) { "none" }
+        if (hit != "none") delay(400)
+        val after = try { eval("(function(){return (document.body?document.body.innerText:'').slice(0,600);})()", 4000).orEmpty() } catch (e: Exception) { "" }
+        val had = Regex("cookie|consent|privacy|gdpr", RegexOption.IGNORE_CASE).containsMatchIn(before)
+        val has = Regex("cookie|consent|privacy|gdpr", RegexOption.IGNORE_CASE).containsMatchIn(after)
+        safeLog("COOKIE source=load/read dismiss=" + hit.replace("\n", " ") + " beforeHasBanner=" + had + " afterHasBanner=" + has + " url=" + currentUrl + " before=" + before.replace("\n", " ").take(260) + " after=" + after.replace("\n", " ").take(260))
     }
 
     override suspend fun readPage(): String {
-        val before = eval("(function(){return (document.body?document.body.innerText:'').slice(0,500);})()", 4000).orEmpty()
-        val hit = try { eval(WebJs.DISMISS_COOKIE_JS, 5000) } catch (e: Exception) { "none" }
-        if (hit != "none") delay(400)
-        val afterCookie = eval("(function(){return (document.body?document.body.innerText:'').slice(0,500);})()", 4000).orEmpty()
-        safeLog("COOKIE dismiss=$hit beforeHasBanner=${before.contains("cookie", true) || before.contains("consent", true)} afterHasBanner=${afterCookie.contains("cookie", true) || afterCookie.contains("consent", true)} url=$currentUrl before=" + before.replace("\n", " ").take(180) + " after=" + afterCookie.replace("\n", " ").take(180))
+        dismissCookiesOnce()
         val raw = eval(WebJs.READ_JS)
             ?: return "Error: the page did not answer in time."
         return try {

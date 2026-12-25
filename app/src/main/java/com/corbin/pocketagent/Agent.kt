@@ -103,8 +103,8 @@ How to reply:
 - If open_url fails or the page shows an error or a rejected request, do not blame the site: try another URL or the next search result, and keep going until you reach the right page.
 - Many sites (ASP.NET) reload with a postback after a button, link or radio click. Click links, buttons and radio choices by their visible text or id (including __doPostBack links and radio buttons). After a click, the result waits for the page and shows the new text and form fields. Re-read with read_page before the next step when you need the full list.
 - Type into fields by their label, not by an old position. A failed click or type_into error names the exact step and what the page showed; retry once with the right target or move to another result.
-- For a job that needs two or three separate pages at the same time: call spawn_agent once per page with a clear one-page brief (for example "Open https://example.com and report its exact title"), then call read_inbox with {"wait_ms": 15000} to wait for the helpers, then write the final answer yourself. Do not fetch all those pages yourself.
-- A helper can send you a message with send_message. When a helper finishes, its result arrives in your inbox. Waiting with read_inbox is free: it does not use your step budget. Keep calling read_inbox until every helper has finished or failed, then compare all helper results: say where they agree, where they disagree, and what was not covered. Never drop a helper result.
+- For a job that needs two or three separate pages at the same time: call spawn_agent once per page with a clear one-page brief (for example "Open https://example.com and report its exact title"), then call read_inbox ONCE with {"wait_ms": 15000}. That one call is held open until every helper is done or the team time cap is reached, and returns all results together. Then write the final answer yourself. Do not fetch all those pages yourself.
+- A helper can send you a message with send_message. When a helper finishes, its result arrives in your inbox. The first read_inbox wait counts as one step; it covers the whole team. Do not call read_inbox a second time in the same team block: that repeat is refused and reads "the team is still working, one wait covers all of them". Compare all helper results in the one result: say where they agree, where they disagree, and what was not covered. Never drop a helper result.
 - If a helper fails, read the full reason. Retry once with a smaller one-page brief when the failure is fixable, or carry on with the other helpers and say plainly what was missed.
 - Cookie and consent banners: if a page shows a cookie banner, click X, Accept, Reject, or Cookie Preferences once, then read the page again. If the banner is still there, say the page was blocked and move to the next source. Do not read the same page twice in a row, and do not scroll bottom then scroll down.
 - Research needs real pages. A helper brief that names a URL or asks for research must be done by calling open_url and read_page, never from memory. Only name sources the helper or you actually opened. If a helper returns findings with no URL it read, retry once with a direct page brief or do it yourself.
@@ -186,7 +186,7 @@ class Agent(private val client: ModelClient) {
         var skipNotice = ""
         var usedWeb = false
         var webNudges = 0
-        var waitingHelpers = false
+        var teamWaitUsed = false
         var helperNudges = 0
         val realPages = mutableListOf<Pair<String, String>>()
         val navigationTools = setOf("open_url", "click", "go_back", "type_into", "upload_file")
@@ -281,12 +281,7 @@ class Agent(private val client: ModelClient) {
                         messages.add(ChatMessage("user", "That was a function tag, not a plain final answer. Reply with plain text only: no <function> tags, no markdown stars. Quote one real line from a page you opened and give its final URL."))
                         continue
                     }
-                    if (waitingHelpers && helperNudges < 10) {
-                        helperNudges++
-                        messages.add(ChatMessage("assistant", reply))
-                        messages.add(ChatMessage("user", "Helpers are still running. Do not write the final answer yet. Call read_inbox with wait_ms 15000 again and collect every helper result first."))
-                        continue
-                    }
+
                     if (requireWeb && (!usedWeb || !quotesPage(parsed.text, realPages))) {
                         if (webNudges < 1) {
                             webNudges++
@@ -307,11 +302,15 @@ class Agent(private val client: ModelClient) {
                 }
                 is ParsedReply.Tool -> {
                     val label = describe(parsed.call)
-                    val freeWait = parsed.call.name == "read_inbox"
+                    val isMainWait = parsed.call.name == "read_inbox" && !requireWeb
+                    val repeatedMainWait = isMainWait && teamWaitUsed
+                    val freeWait = parsed.call.name == "read_inbox" && (!isMainWait || teamWaitUsed)
                     val actionKey = parsed.call.name + " " + parsed.call.args.toString()
                     var cached: String? = null
                     var skipReason = ""
-                    if (!freeWait) {
+                    if (repeatedMainWait) {
+                        skipReason = "The team is still working, one wait covers all of them."
+                    } else if (!freeWait) {
                         if (seen.containsKey(actionKey)) {
                             cached = seen[actionKey]
                             skipReason = "Already did that on this page. Use the result above."
@@ -329,6 +328,7 @@ class Agent(private val client: ModelClient) {
                     if (parsed.call.name in navigationTools) {
                         seen.clear(); lastScroll = ""
                     }
+                    if (parsed.call.name == "spawn_agent") teamWaitUsed = false
                     val result = if (skipReason.isNotBlank()) {
                         if (cached != null) ToolResult(cached, true) else ToolResult(skipReason, true)
                     } else {
@@ -338,7 +338,7 @@ class Agent(private val client: ModelClient) {
                         if (!freeWait) onStepEnd(label, r.ok, r.text)
                         if (parsed.call.name == "read_page") seen[actionKey] = r.text
                         if (parsed.call.name == "scroll") lastScroll = parsed.call.args.optString("direction", "down").trim().lowercase().ifBlank { "down" }
-                        if (parsed.call.name == "read_inbox") waitingHelpers = r.text.contains("Helpers still running:")
+                        if (isMainWait) teamWaitUsed = true
                         if (parsed.call.name == "open_url" || parsed.call.name == "read_page") {
                             if (r.ok) lookupRealUrl(r.text)?.let { pair ->
                                 val list = realPages.toMutableList()

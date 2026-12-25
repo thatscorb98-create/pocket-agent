@@ -181,13 +181,14 @@ class TeamTest {
             scope = this,
             memory = mem,
             isNormal = false,
+            timeCapMs = 500,
             runHelper = { _, _, _ ->
                 delay(10000)
                 "never"
             }
         )
         team.spawn("main", 0, "ghost", "secret page")
-        assertTrue(team.readInbox("main", 300).contains("Helpers still running: ghost"))
+        assertTrue(team.readInbox("main", 300).contains("Helper 'ghost' failed: ran out of time"))
         team.shutdown()
         assertEquals(0, backend.updates.size)
         assertTrue(backend.openTasks().isEmpty())

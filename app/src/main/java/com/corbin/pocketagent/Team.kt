@@ -190,13 +190,16 @@ class AgentTeam(
             return out
         }
         var msgs = drain()
-        val deadline = System.currentTimeMillis() + waitMs.coerceIn(0L, 15_000L)
-        if (waitMs > 0) {
+        val capped = waitMs.coerceIn(0L, 15_000L)
+        val holdMs = if (agent == "main") maxOf(timeCapMs + 2_000L, capped) else capped
+        val deadline = System.currentTimeMillis() + holdMs
+        if (waitMs > 0 || (agent == "main" && synchronized(lock) { jobs.isNotEmpty() })) {
             if (msgs.isEmpty()) {
-                val first = withTimeoutOrNull(waitMs.coerceIn(0L, 15_000L)) { ch.receive() }
+                val first = withTimeoutOrNull(maxOf(0L, deadline - System.currentTimeMillis())) { ch.receive() }
                 if (first != null) msgs = listOf(first) + drain()
             }
-            // The main agent must collect every helper before it writes the final answer.
+            // The main agent gets ONE wait for the whole team: hold until every helper is done
+            // or the team time cap is reached, then return all results together.
             if (agent == "main") {
                 while (true) {
                     val running = synchronized(lock) { jobs.keys.toList() }
@@ -206,6 +209,8 @@ class AgentTeam(
                     val next = withTimeoutOrNull(left) { ch.receive() }
                     if (next != null) msgs = msgs + next + drain() else break
                 }
+                // Pick up anything that landed just before the last job removed itself.
+                msgs = msgs + drain()
             } else if (msgs.isNotEmpty()) {
                 // Let results from helpers that finish together arrive in the same read.
                 val more = withTimeoutOrNull(300) { ch.receive() }
