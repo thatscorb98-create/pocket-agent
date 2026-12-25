@@ -55,6 +55,20 @@ jobs:
           ROOK_SYNC_KEY: ${{ secrets.ROOK_SYNC_KEY }}
         run: npm test
 
+      - name: Live image generate proof (laptop code path)
+        env:
+          ROOK_LIVE_IMAGE_SMOKE: '1'
+        run: node --test test/real-image.smoke.test.js
+
+      - name: Upload live image proof
+        uses: actions/upload-artifact@v4
+        with:
+          name: rook-desktop-live-image
+          path: |
+            desktop/out-proof/desktop-live-generate.jpg
+            desktop/out-proof/desktop_live_generate.txt
+          if-no-files-found: error
+
       - name: Build installer and portable zip
         env:
           CSC_IDENTITY_AUTO_DISCOVERY: 'false'
