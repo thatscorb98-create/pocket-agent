@@ -34,6 +34,7 @@
     </queries>
 
     <application
+        android:name=".RookApp"
         android:allowBackup="false"
         android:icon="@mipmap/ic_launcher"
         android:label="@string/app_name"
@@ -104,6 +105,13 @@
                 android:name="android.app.shortcuts"
                 android:resource="@xml/shortcuts" />
         </activity-alias>
+
+        <activity
+            android:name=".LockActivity"
+            android:exported="false"
+            android:excludeFromRecents="true"
+            android:launchMode="singleTop"
+            android:label="Rook is locked" />
 
         <activity
             android:name=".ToolsActivity"

@@ -12,6 +12,8 @@ import android.graphics.BitmapFactory
 import android.graphics.Canvas
 import android.graphics.Color
 import android.graphics.Matrix
+import android.graphics.Typeface
+import android.graphics.drawable.ColorDrawable
 import android.graphics.pdf.PdfRenderer
 import android.net.Uri
 import android.os.Build
@@ -26,8 +28,10 @@ import android.speech.RecognizerIntent
 import android.speech.SpeechRecognizer
 import android.util.Log
 import android.util.Base64
+import android.view.Gravity
 import android.view.MotionEvent
 import android.view.View
+import android.view.ViewGroup
 import android.view.inputmethod.EditorInfo
 import android.widget.Button
 import android.widget.EditText
@@ -37,6 +41,7 @@ import android.widget.ImageView
 import android.widget.LinearLayout
 import android.widget.TextView
 import android.widget.Toast
+import android.app.Dialog
 import androidx.activity.result.contract.ActivityResultContracts
 import androidx.appcompat.app.AppCompatActivity
 import androidx.core.content.ContextCompat
@@ -72,6 +77,7 @@ class MainActivity : AppCompatActivity() {
     private lateinit var stopButton: Button
     private lateinit var normalButton: Button
     private lateinit var abliteratedButton: Button
+    private lateinit var abliteratedResetButton: ImageButton
     private lateinit var scheduledButton: ImageButton
     private lateinit var filesButton: ImageButton
     private lateinit var modeSwitch: View
@@ -229,6 +235,7 @@ class MainActivity : AppCompatActivity() {
         stopButton = findViewById(R.id.stopButton)
         normalButton = findViewById(R.id.normalModeButton)
         abliteratedButton = findViewById(R.id.abliteratedModeButton)
+        abliteratedResetButton = findViewById(R.id.abliteratedResetButton)
         scheduledButton = findViewById(R.id.scheduledButton)
         filesButton = findViewById(R.id.filesButton)
         modeSwitch = findViewById(R.id.modeSwitch)
@@ -247,7 +254,10 @@ class MainActivity : AppCompatActivity() {
         stopButton.stateListAnimator = null
         openTaskContinue.stateListAnimator = null
 
+        if (AppLockPrefs.enabled(this) && AppLock.machine.isCovered) root.visibility = View.INVISIBLE
         val docsDir = getExternalFilesDir(android.os.Environment.DIRECTORY_DOCUMENTS) ?: File(filesDir, "documents")
+        // A fresh Activity starts a fresh session: any incognito files left by a dead process go now.
+        File(cacheDir, "incognito_files").deleteRecursively()
         fileStore = FileStore(docsDir, File(cacheDir, "incognito_files")) { store.isIncognito() }
         db = MemoryDb(this)
         JobApp.context = applicationContext
@@ -422,6 +432,7 @@ class MainActivity : AppCompatActivity() {
         updateSpeakerButton()
         normalButton.setOnClickListener { requestMode(Mode.NORMAL) }
         abliteratedButton.setOnClickListener { requestMode(Mode.ABLITERATED) }
+        abliteratedResetButton.setOnClickListener { showRestartAbliteratedConfirm() }
         sendButton.setOnClickListener { send() }
         attachButton.setOnClickListener {
             lifecycleScope.launch {
@@ -499,6 +510,8 @@ class MainActivity : AppCompatActivity() {
     override fun onResume() {
         super.onResume()
         internalNavigation = false
+        // Hidden while the opaque lock shield is up.
+        root.visibility = if (AppLockPrefs.enabled(this) && AppLock.machine.isCovered) View.INVISIBLE else View.VISIBLE
         // A chat task may have finished while Settings or the browser was open.
         syncActiveBot()
         applyMode(animate = false)
@@ -579,10 +592,26 @@ class MainActivity : AppCompatActivity() {
         if (store.isIncognito()) {
             BrowserBridge.closeBrowser()
             AskBridge.registry.cancelAll()
-            fileStore.wipeTemp()
+            PhoneBridge.halt()
+            PhoneBridge.endJob()
+            activeTeam?.shutdown()
+            activeTeam = null
+            try { activeJob?.cancel() } catch (e: Exception) { }
+            activeJob = null
+            stopSpeaking()
         }
-        store.onAppLeft()
+        // Nothing from Abliterated mode may survive the Activity: transcript, context and temp files.
+        if (::fileStore.isInitialized) AbliteratedRules.destroy(store, fileStore.tempDir)
+        store.onActivityDestroyed()
         super.onDestroy()
+    }
+
+    /** Back or any finish: Abliterated chat, context and temp files go now. */
+    override fun finish() {
+        if (::fileStore.isInitialized && (store.isIncognito() || fileStore.hasTempFiles())) {
+            if (store.isIncognito()) wipeIncognitoSession() else fileStore.wipeTemp()
+        }
+        super.finish()
     }
 
     /** Shows an approval card in chat and waits for Approve or Deny. Called by the approval gate. */
@@ -787,6 +816,107 @@ class MainActivity : AppCompatActivity() {
         refreshOpenTasks()
     }
 
+    /** Short confirm before the Abliterated chat is restarted, so a stray tap cannot wipe it. */
+    private fun showRestartAbliteratedConfirm() {
+        if (!store.isIncognito()) return
+        val p = Palettes.ABLITERATED
+        val d = resources.displayMetrics.density
+        val dialog = Dialog(this)
+        dialog.requestWindowFeature(android.view.Window.FEATURE_NO_TITLE)
+        val content = LinearLayout(this).apply {
+            orientation = LinearLayout.VERTICAL
+            background = Ui.sheetBackground(p, d)
+            setPadding((24 * d).toInt(), (12 * d).toInt(), (24 * d).toInt(), (24 * d).toInt())
+            clipToOutline = true
+        }
+        val handle = View(this).apply {
+            background = Ui.rounded(d, Ui.withAlpha(p.textSecondary, 0.45f), null, 0f, 2f)
+        }
+        content.addView(handle, LinearLayout.LayoutParams((36 * d).toInt(), (4 * d).toInt()).apply {
+            gravity = Gravity.CENTER_HORIZONTAL
+            bottomMargin = (20 * d).toInt()
+        })
+        content.addView(TextView(this).apply {
+            text = "Restart Abliterated chat?"
+            textSize = 17f
+            setTypeface(typeface, Typeface.BOLD)
+            setTextColor(p.textPrimary)
+        })
+        content.addView(TextView(this).apply {
+            text = "This clears this chat and its temporary files. Normal mode is not touched."
+            textSize = 15f
+            setTextColor(p.textSecondary)
+            setLineSpacing(4 * d, 1f)
+            setPadding(0, (8 * d).toInt(), 0, (20 * d).toInt())
+        })
+        val row = LinearLayout(this).apply {
+            orientation = LinearLayout.HORIZONTAL
+            gravity = Gravity.CENTER_VERTICAL
+        }
+        val cancel = Button(this).apply {
+            text = "Cancel"
+            isAllCaps = false
+            textSize = 15f
+            minHeight = (48 * d).toInt()
+            setOnClickListener { dialog.dismiss() }
+        }
+        Ui.quietButton(cancel, p, d, 14f)
+        val restart = Button(this).apply {
+            text = "Restart"
+            isAllCaps = false
+            textSize = 15f
+            minHeight = (48 * d).toInt()
+            setOnClickListener {
+                dialog.dismiss()
+                restartAbliteratedChat()
+            }
+        }
+        Ui.dangerButton(restart, p, d, 14f)
+        row.addView(cancel, LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f))
+        row.addView(restart, LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f).apply { marginStart = (10 * d).toInt() })
+        content.addView(row, LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT))
+
+        dialog.setContentView(content)
+        dialog.window?.apply {
+            setBackgroundDrawable(ColorDrawable(Color.TRANSPARENT))
+            setLayout(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT)
+            setGravity(Gravity.BOTTOM)
+            attributes = attributes.apply {
+                dimAmount = 0.55f
+                windowAnimations = android.R.style.Animation_Dialog
+            }
+        }
+        dialog.show()
+    }
+
+    /** Clears the Abliterated chat and its in-memory context, deletes its temp files and returns to the fresh welcome. */
+    private fun restartAbliteratedChat() {
+        if (!store.isIncognito()) return
+        stoppedByUser = false
+        try { activeJob?.cancel() } catch (e: Exception) { }
+        activeJob = null
+        activeTeam?.shutdown()
+        activeTeam = null
+        approvalRegistry.cancelAll()
+        AskBridge.registry.cancelAll()
+        PhoneBridge.halt()
+        PhoneBridge.endJob()
+        BrowserBridge.closeBrowser()
+        stopSpeaking()
+        cancelListening()
+        busy = false
+        currentStepIndex = -1
+        cloudStepIndex = -1
+        pendingAttachments = emptyList()
+        pendingPrompt = ""
+        updateAttachStatus()
+        AbliteratedRules.reset(store, fileStore.tempDir, greeting)
+        adapter.notifyDataSetChanged()
+        refreshSendState()
+        refreshOpenTasks()
+        scrollToBottom()
+    }
+
     private fun wipeIncognitoSession() {
         PhoneBridge.halt()
         PhoneBridge.endJob()
@@ -794,11 +924,10 @@ class MainActivity : AppCompatActivity() {
         activeTeam = null
         BrowserBridge.closeBrowser()
         AskBridge.registry.cancelAll()
-        fileStore.wipeTemp()
         pendingAttachments = emptyList()
         pendingPrompt = ""
         updateAttachStatus()
-        store.onAppLeft()
+        AbliteratedRules.destroy(store, fileStore.tempDir)
         ModePrefs.setAbliterated(this, false)
         setLauncherIcon(Mode.NORMAL)
         currentStepIndex = -1
@@ -849,10 +978,13 @@ class MainActivity : AppCompatActivity() {
         modePill.background = Ui.gradient(d, p.accentTop, p.accentBottom, null, 0f, 8f)
         modePill.setTextColor(p.accentText)
 
-        incognitoBadge.visibility = if (p.showIncognitoBadge) View.VISIBLE else View.GONE
+        // The top bar holds the Abliterated restart icon in place of the old Incognito badge.
+        incognitoBadge.visibility = View.GONE
         incognitoBadge.background = Ui.rounded(d, p.badgeFill, p.cardStroke, 1f, 8f)
         incognitoBadge.setTextColor(p.textPrimary)
 
+        abliteratedResetButton.visibility = if (store.isIncognito()) View.VISIBLE else View.GONE
+        Ui.iconButton(abliteratedResetButton, p, d)
         Ui.iconButton(settingsButton, p, d)
         Ui.iconButton(scheduledButton, p, d)
         Ui.iconButton(filesButton, p, d)

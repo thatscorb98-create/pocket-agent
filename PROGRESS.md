@@ -2,6 +2,23 @@
 
 Newest first. Each entry says what changed, what passed, and what is open.
 
+## 2026-12-25 - Milestone 19: Rook v1.8.0 (Abliterated refresh/delete + app lock)
+
+Status: released v1.8.0 (versionCode 20), CI green.
+
+Done:
+1. Backup branch `backup-before-v180` created at live main `a4682eb` before edits.
+2. Abliterated refresh button in top bar (44dp, left of speaker, hidden in Normal), small confirm sheet (Cancel / Restart). Restart clears transcript, in-memory context, temp files and running task, then shows fresh welcome. Normal mode untouched.
+3. Abliterated delete on close: `finish()`, `onDestroy()`, stale `cache/incognito_files` deleted in `MainActivity.onCreate`; `SessionStore.onActivityDestroyed()` and `AbliteratedRules` added.
+4. Settings row "Lock app with phone password" off by default; on/off both ask the phone credential with KeyguardManager; no lock screen shows one plain line and keeps it off; only a boolean is saved.
+5. `LockActivity` opaque shield + `RookApp` lifecycle watcher: lock on open and on return from background; cancel keeps shield up; Back swallowed; cold start via launcher goes to shield; MainActivity hidden while covered.
+6. Tests: `FeaturesV180Test.kt` 14 new tests (lock machine + plain lines, Abliterated reset/close/destroy). Total 222 pass locally.
+7. Emulator proof 390x844, screenshots/v180/00-13: Abliterated refresh/confirm/cancel/restart, close + force-stop cleanup, Settings no-lock line, PIN on flow, shield after cancel, background prompt + unlock, PIN off flow, cancel turn-on line. System prompt screenshots are black (FLAG_SECURE); verified by UI hierarchy text and PIN entry.
+
+Open / unverified:
+- Real phone check: OEM lock screen prompt look/feel (PIN, pattern, password, biometric), Android 8-10 OEM behavior, real process death locking, opening from share sheet/notification while locked.
+- Emulator proof used debug build and mock model; no live GitHub/model use in this version.
+
 ## 2026-12-25 - Milestone 18: Rook v1.7.0 (free cloud computer, piece 6a)
 
 Status: released v1.7.0 (versionCode 19), CI green.

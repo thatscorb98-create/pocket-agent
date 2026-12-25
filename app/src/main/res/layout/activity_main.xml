@@ -63,6 +63,16 @@
                 android:layout_weight="1" />
 
             <ImageButton
+                android:id="@+id/abliteratedResetButton"
+                android:layout_width="44dp"
+                android:layout_height="44dp"
+                android:layout_marginStart="2dp"
+                android:background="@android:color/transparent"
+                android:contentDescription="Restart Abliterated chat"
+                android:src="@drawable/ic_refresh"
+                android:visibility="gone" />
+
+            <ImageButton
                 android:id="@+id/speakerButton"
                 android:layout_width="40dp"
                 android:layout_height="40dp"

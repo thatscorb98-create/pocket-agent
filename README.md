@@ -41,6 +41,34 @@ Switch with the **Normal / Abliterated** buttons at the top of the chat screen. 
 
 Rook also runs on Windows 10 and 11 x64. Download `Rook-Setup-0.1.0.exe` or the portable zip from <https://github.com/thatscorb98-create/pocket-agent/releases/tag/desktop-v0.1.0>. It has the same look, system prompt, free models and Abliterated rules as the phone app, plus computer tools and memory in `%APPDATA%\Rook`. All desktop code is in `desktop/`; see `desktop/README.md` for install, run, test and build steps, and for what the phone sync piece must touch.
 
+## What is in version 1.8.0
+
+Two changes Corbin asked for. Download: <https://github.com/thatscorb98-create/pocket-agent/releases/tag/v1.8.0> (`pocket-agent.apk`, versionCode 20).
+
+- **Abliterated refresh button.** In Abliterated mode the top bar has a refresh icon (44dp tap target, same line-icon style, left of the speaker icon; it replaces the old Incognito badge because the bar has no room for both). Tapping it opens a small confirm sheet: "Restart Abliterated chat?" with **Cancel** and **Restart**. Cancel leaves the chat and temp files untouched. Restart cancels any running Abliterated task, clears the transcript and the in-memory chat context, deletes the temporary incognito files, and returns to the fresh Abliterated welcome. Normal mode, SQLite and SharedPreferences are not touched. The button is hidden in Normal mode.
+- **Delete on close.** Abliterated data is dropped when the Activity finishes (back or any finish), in `onDestroy` (transcript, context, temp files, active task, browser/ask bridges) and when a fresh Activity starts (any `cache/incognito_files` folder left by a dead process is deleted). Nothing from Abliterated is written to SQLite, the documents folder or saved instance state. The mode flag SharedPreferences still holds only the on/off mode bit used by routines; it is reset when the Abliterated session is wiped.
+- **Settings row: "Lock app with phone password"** (off by default, on the Settings screen above "What I remember").
+  - Turning it on asks for the phone credential once through the standard Android device credential prompt (`KeyguardManager.createConfirmDeviceCredentialIntent`). Only after success is the setting saved.
+  - If the phone has no lock screen set, Settings shows one plain line: "No phone lock screen is set. Set a phone screen lock first, then turn this on." The setting stays off.
+  - When on, Rook shows an opaque shield screen ("Rook is locked" with an Unlock button) every time the app opens and every time it comes back from the background, then asks for the device credential. The shield has no content from the app behind it and swallows Back.
+  - If the prompt is cancelled, the shield stays up with "Rook stays locked. Tap Unlock to try again." and the app stays covered.
+  - Turning the setting off also asks for the credential first. Cancelling leaves it on.
+  - Rook stores only one boolean (`rook_app_lock` SharedPreferences: `enabled`). It never sees, keeps or sends the phone password. No new services, keys or sign-up. Works on Android 8+ (minSdk 26, target 35).
+  - The lock lives in process memory only, so process death starts locked again when the setting is on. A `RookApp` Application watches app foreground/background to relock on background and launch the shield over whichever screen was open; the launcher sends cold starts to the shield first.
+
+### v1.8.0 verification record
+
+- **Unit tests**: 222 pass locally (208 from v1.7.0 + 14 new in `FeaturesV180Test.kt`). New tests cover the lock state machine (off by default, locked at open, prompt start/success, cancel keeps covered, background relocks, prompt state survives the system prompt going to background, process-death fresh state, turning on after credential is already unlocked, sync with saved setting, no-lock line and plain lines) and Abliterated reset/close (refresh clears only incognito items, context and temp files, fresh welcome, normal untouched, docs folder untouched; refresh does nothing in Normal; nothing abliterated-related survives Activity destroy; stale temp folder deleted on fresh start).
+- **Emulator 390x844** (debug build with the local mock model server, screenshots in `screenshots/v180/`):
+  - Abliterated top bar shows the refresh icon and fits at 390dp with no overlap (`02-abliterated-chat.png`). First tap opens the confirm sheet (`03-restart-confirm.png`). Cancel kept the message "secret" and the temp file `secret.txt`. Restart returned to the fresh welcome (`04-abliterated-restarted.png`) and deleted `cache/incognito_files`. Normal chat (`05-normal-chat.png`) stayed intact.
+  - After sending an Abliterated message ("hiddenword") and using Home, the temp folder was gone on stop; after force-stop and cold start the app opened in Normal mode with the Normal chat restored and no trace of "hiddenword" anywhere in the app data folder (`06-after-close.png`).
+  - Settings shows the new row off (`08-settings-lock-off.png`). With no phone lock screen, tapping Turn on showed the plain no-lock line and kept it off (`09-no-lock-screen.png`).
+  - Set a PIN on the emulator with `adb shell locksettings set-pin 1234`. Tapping Turn on showed the Android prompt (UI hierarchy title "Turn on app lock"); after the PIN the row changed to On and the pref file held only `<boolean name="enabled" value="true" />` (`10-lock-on-settings.png`).
+  - Pressing Home and returning to the task showed the Android prompt "Unlock Rook". Cancelling it left the opaque shield with "Rook stays locked. Tap Unlock to try again." (`11-lock-shield.png`); Back did not dismiss the shield. Tapping Unlock and entering the PIN returned to the app (`12-unlocked.png`). Force-stop cold start also showed the "Unlock Rook" prompt first.
+  - Tapping Turn off showed the prompt "Turn off app lock"; after the PIN the row changed to Off and the pref became `false` (`13-lock-off-settings.png`). Cancelling the Turn on prompt showed "Cancelled. The app lock stays off." and kept the pref off. After turning the lock off, Home and return opened the app with no prompt.
+  - **Screenshot note**: the Android device credential prompt sets FLAG_SECURE, so screenshots of that system screen come out black. It was verified through the UI hierarchy text ("Unlock Rook", "Turn on app lock", "Turn off app lock") and by typing the PIN to continue. It is not shown as an image.
+- **Needs a real phone check**: the look and feel of the phone's own lock screen prompt on Corbin's device (PIN, pattern, password or biometric), the prompt on Android 8-10 OEM builds, locking after real process death, and opening Rook from a share sheet or notification while locked. The emulator run used a PIN and the debug build.
+
 ## What is in version 1.7.0
 
 The free cloud computer, first half (piece 6a). Download: <https://github.com/thatscorb98-create/pocket-agent/releases/tag/v1.7.0> (`pocket-agent.apk`, versionCode 19).

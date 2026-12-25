@@ -15,10 +15,13 @@ import androidx.appcompat.app.AppCompatActivity
 class LauncherActivity : AppCompatActivity() {
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
-        startActivity(
+        val lockOn = AppLockPrefs.enabled(this) && AppLock.machine.needsLock
+        val next = if (lockOn) {
+            Intent(this, LockActivity::class.java).putExtra(LockActivity.EXTRA_START_MAIN, true)
+        } else {
             Intent(this, MainActivity::class.java)
-                .addFlags(Intent.FLAG_ACTIVITY_NEW_TASK or Intent.FLAG_ACTIVITY_CLEAR_TASK)
-        )
+        }
+        startActivity(next.addFlags(Intent.FLAG_ACTIVITY_NEW_TASK or Intent.FLAG_ACTIVITY_CLEAR_TASK))
         finish()
         overridePendingTransition(0, 0)
     }

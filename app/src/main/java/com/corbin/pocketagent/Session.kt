@@ -60,4 +60,29 @@ class SessionStore {
         incognitoItems.clear()
         incognitoHistory.clear()
     }
+
+    /** Call when the Activity is destroyed: nothing from an Abliterated chat may survive it. */
+    fun onActivityDestroyed() {
+        wipeIncognito()
+    }
+}
+
+/**
+ * Pure Abliterated chat reset and close rules. They touch only the in-memory incognito lists and
+ * the temporary incognito folder. Normal mode, SQLite and SharedPreferences are never touched here.
+ */
+object AbliteratedRules {
+    /** Clears the Abliterated transcript and context, deletes its temp files and returns the fresh welcome state. */
+    fun reset(store: SessionStore, tempDir: java.io.File, greeting: String) {
+        if (!store.isIncognito()) return
+        store.wipeIncognito()
+        tempDir.deleteRecursively()
+        store.items().add(UiItem.Welcome(greeting))
+    }
+
+    /** Wipes all Abliterated data (transcript, context, temp files) with no welcome line. */
+    fun destroy(store: SessionStore, tempDir: java.io.File) {
+        store.wipeIncognito()
+        tempDir.deleteRecursively()
+    }
 }

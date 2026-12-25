@@ -2,6 +2,29 @@
 
 All versions of Rook (formerly Fixer) for Android (`com.corbin.pocketagent`). Newest first.
 
+## 1.8.0 - 2026-12-25
+
+Rook 1.8.0: Abliterated refresh and delete on close, and app lock with the phone password.
+
+### Abliterated refresh and close
+- New refresh icon in the Abliterated top bar (44dp target, hidden in Normal). Tapping it opens a small confirm sheet with Cancel and Restart.
+- Restart cancels a running Abliterated task, clears the transcript and in-memory context, deletes temporary incognito files, and shows the fresh welcome. Normal mode, SQLite and SharedPreferences are not touched.
+- Abliterated data is dropped on `finish()`, on `onDestroy()` and for a dead process on the next fresh start (`cache/incognito_files` deleted in `MainActivity.onCreate`). `SessionStore.onActivityDestroyed()` and `AbliteratedRules` added; `wipeIncognitoSession` now uses them.
+- The old Incognito badge in the top bar is hidden in Abliterated mode to make room for the refresh icon; the incognito reminder line stays.
+
+### App lock with phone password
+- New Settings row "Lock app with phone password", off by default.
+- Turning it on asks once with the standard Android device credential prompt (`KeyguardManager.createConfirmDeviceCredentialIntent`). Turning it off also asks. With no lock screen set, Settings shows one plain line and keeps it off.
+- New opaque `LockActivity` shield + `RookApp` Application lifecycle watcher: when on, the app shows the shield and asks for the phone credential on open and on every return from the background. Cancelling keeps the shield up; Back does not dismiss it. Only a boolean (`rook_app_lock` -> `enabled`) is saved; no password is stored.
+- New `Lock.kt`: `AppLockPrefs`, `LockState`, `AppLockMachine` (pure, unit tested), `AppLockRules`, process-only `AppLock` session.
+- Cold starts from the launcher go to the shield first via `LauncherActivity`; `MainActivity` hides its content while covered.
+- About line in Settings now reads the real version.
+
+### Checks
+- 222 unit tests pass locally (208 existing + 14 new in `FeaturesV180Test.kt`).
+- Emulator 390x844, screenshots/v180/00-13: Abliterated refresh icon, confirm sheet, cancel keeps chat and temp file, restart clears chat and temp file to fresh welcome, Normal chat untouched, close/force-stop removes all Abliterated data and returns to Normal with saved chat; Settings row off, no-lock line, credential-on flow with PIN, shield after cancel, background return prompt, unlock, credential-off flow. The system credential prompt sets FLAG_SECURE so its screenshot is black; it was verified by UI hierarchy text and by typing the PIN.
+- CI green, release v1.8.0 (versionCode 20), install-over from v1.7.0 keeps data.
+
 ## 1.7.0 - 2026-12-25
 
 Rook 1.7.0: the free cloud computer, first half (piece 6a).
