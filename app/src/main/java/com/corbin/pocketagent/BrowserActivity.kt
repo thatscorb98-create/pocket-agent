@@ -557,6 +557,17 @@ for(var i=0;i<all.length;i++){
 }
 if(!pick) return 'none';
 try { pick.click(); } catch(err){ return 'none'; }
+try {
+  var p=pick;
+  while(p && p!==document.body){
+    var psig=((p.id||'')+' '+(typeof p.className==='string'?p.className:'')).toLowerCase();
+    if(/onetrust-banner|onetrust-consent-sdk|cookie-banner|consent-banner|gdpr/.test(psig)){
+      p.style.setProperty('display','none','important');
+      p.style.setProperty('visibility','hidden','important');
+    }
+    p=p.parentElement;
+  }
+} catch(err){}
 return 'clicked ' + clean(pick.innerText||pick.getAttribute('aria-label')||'cookie') + ' score=' + score;
 })()
 """.trimIndent()
