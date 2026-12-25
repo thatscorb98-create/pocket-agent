@@ -1,0 +1,5 @@
+{
+    "success": false,
+    "errorcode": 500,
+    "description": "File not permitted or server error."
+}
