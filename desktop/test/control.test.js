@@ -74,6 +74,13 @@ function taskRecord(store, id) {
   return store.read('tasks').find((r) => r.id === id);
 }
 
+// Run a JS file instead of inline `node -e` text so the same command works through Windows cmd.exe.
+function nodeScript(t, name, content) {
+  const script = path.join(t.userData, name);
+  fs.writeFileSync(script, content, 'utf8');
+  return `"${process.execPath}" "${script}"`;
+}
+
 async function settle(service, ms = 3000) {
   await waitFor(() => !service._runningPromise && !service._runningOrder, ms);
   await sleep(15);
@@ -304,13 +311,14 @@ test('commands run one at a time', async () => {
 test('timeout stops a long command and reports timeout', async () => {
   const t = tmpDirs();
   try {
-    const h = makeHarness(t, { timeoutMs: 150 });
+    const h = makeHarness(t, { timeoutMs: 500 });
     await h.service.setEnabled(true);
     h.state.now += 10;
-    const id = putOrder(h.store, { orderId: 'to1', action: 'run_command', command: `node -e "setTimeout(()=>{console.log('late')}, 4000)"`, createdAt: h.state.now });
+    const slow = nodeScript(t, 'slow-timeout.js', 'setTimeout(function () { console.log("late"); }, 8000);\n');
+    const id = putOrder(h.store, { orderId: 'to1', action: 'run_command', command: slow, createdAt: h.state.now });
     const start = Date.now();
     await h.service.tick();
-    await waitFor(() => taskRecord(h.store, id).data.status === 'timeout', 3000);
+    await waitFor(() => taskRecord(h.store, id).data.status === 'timeout', 5000);
     const elapsed = Date.now() - start;
     assert.equal(taskRecord(h.store, id).data.status, 'timeout');
     assert.match(taskRecord(h.store, id).data.result, /timed out/i);
@@ -326,9 +334,10 @@ test('output is capped at the configured length', async () => {
     const h = makeHarness(t, { maxOutput: 200 });
     await h.service.setEnabled(true);
     h.state.now += 10;
-    const id = putOrder(h.store, { orderId: 'cap1', action: 'run_command', command: `node -e "console.log('x'.repeat(20000))"`, createdAt: h.state.now });
+    const big = nodeScript(t, 'big-output.js', 'console.log("x".repeat(20000));\n');
+    const id = putOrder(h.store, { orderId: 'cap1', action: 'run_command', command: big, createdAt: h.state.now });
     await h.service.tick();
-    await waitFor(() => taskRecord(h.store, id).data.status === 'done', 3000);
+    await waitFor(() => taskRecord(h.store, id).data.status === 'done', 5000);
     const out = taskRecord(h.store, id).data.output;
     assert.ok(out.length <= 200 + 100, `output capped (length ${out.length})`);
     assert.match(out, /output cut at 200 characters/);
@@ -343,7 +352,8 @@ test('Stop kills the running command, refuses new orders, and switch off/on clea
     const h = makeHarness(t, { askApproval: async () => { asked++; return true; } });
     await h.service.setEnabled(true);
     h.state.now += 10;
-    const runId = putOrder(h.store, { orderId: 'long1', action: 'run_command', command: `node -e "setTimeout(()=>{console.log('late')}, 5000)"`, createdAt: h.state.now });
+    const slow1 = nodeScript(t, 'slow-stop.js', 'setTimeout(function () { console.log("late"); }, 8000);\n');
+    const runId = putOrder(h.store, { orderId: 'long1', action: 'run_command', command: slow1, createdAt: h.state.now });
     await h.service.tick();
     await waitFor(() => !!h.service._runningChild, 2000);
     assert.ok(h.service._runningChild, 'command started');
@@ -385,7 +395,8 @@ test('Stop sent from the phone stops the running command on the next tick', asyn
     const h = makeHarness(t, { askApproval: async () => { asked++; return true; } });
     await h.service.setEnabled(true);
     h.state.now += 10;
-    const runId = putOrder(h.store, { orderId: 'long2', action: 'run_command', command: `node -e "setTimeout(()=>{}, 5000)"`, createdAt: h.state.now });
+    const slow2 = nodeScript(t, 'slow-phone-stop.js', 'setTimeout(function () {}, 8000);\n');
+    const runId = putOrder(h.store, { orderId: 'long2', action: 'run_command', command: slow2, createdAt: h.state.now });
     await h.service.tick();
     await waitFor(() => !!h.service._runningChild, 2000);
     // The phone writes a stop record into the shared store.
