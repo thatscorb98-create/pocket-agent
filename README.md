@@ -41,6 +41,18 @@ Switch with the **Normal / Abliterated** buttons at the top of the chat screen. 
 
 Rook also runs on Windows 10 and 11 x64. Download `Rook-Setup-0.1.0.exe` or the portable zip from <https://github.com/thatscorb98-create/pocket-agent/releases/tag/desktop-v0.1.0>. It has the same look, system prompt, free models and Abliterated rules as the phone app, plus computer tools and memory in `%APPDATA%\Rook`. All desktop code is in `desktop/`; see `desktop/README.md` for install, run, test and build steps, and for what the phone sync piece must touch.
 
+## What is in version 1.10.0
+
+Rook 1.10.0: the browser lives in the chat as a live card, with take over, and its clicks and typing work.
+
+- **Live browser card**: when Rook opens a page or uses the web tool, a card drops into the chat with a small live WebView and a status line such as "Rook is browsing: cpdocket.cp.cuyahogacounty.gov".
+- **Take over / I'm done in**: spectating is the default and shows Rook's tap or text highlighted. **Take over** gives Corbin the page to scroll, tap and type while Rook pauses and waits; **I'm done in** lets Rook carry on from that page state.
+- **Full-screen sheet**: the expand button opens the card as a full-screen sheet; closing returns to the chat. The page reloads in place when it moves between card and sheet so it draws live.
+- **Look**: dark black-blue in Normal, dark red in Abliterated, no pink, no overlaps.
+- **Docket fix**: Rook now starts on `https://cpdocket.cp.cuyahogacounty.gov/tos.aspx`, moves on when an older URL fails 404, waits for ASP.NET postbacks, follows `__doPostBack` links and form submits, clicks Yes/radios, types by field label and retries once on a stale target. Failures name the exact step and what page showed.
+- **Real-site proof**: name search (John Smith) ran end to end on the emulator to the Criminal Case Docket Page, and the case-number flow passed; screenshots at 390x844 in `screenshots/v1100/`. The expanded sheet was tested on the final build with the site Terms page; a live docket inside the expanded sheet was not recaptured on the final build.
+- Checks: new `FeaturesV1100Test.kt` unit tests; full local unit suite green; CI and release v1.10.0 (versionCode 22) follow this build.
+
 ## What is in version 1.9.0
 
 Rook 1.9.0: the side menu shows bots as contacts, past chats, and a bottom bar.

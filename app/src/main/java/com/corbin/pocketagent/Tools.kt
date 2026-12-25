@@ -67,10 +67,11 @@ object BrowserBridge {
     suspend fun open(url: String): PageInfo = lock.withLock {
         val h = host
         if (h != null) {
+            if (h is TakeoverHost) h.awaitTurn()
             return@withLock try {
                 withContext(Dispatchers.Main) {
-                    withTimeoutOrNull(35_000) { h.load(url) }
-                } ?: PageInfo(url, "", "", "Timed out after 35 seconds waiting for the page to load.")
+                    withTimeoutOrNull(60_000) { h.load(url) }
+                } ?: PageInfo(url, "", "", "Timed out after 60 seconds waiting for the page to load.")
             } catch (e: CancellationException) {
                 throw e
             } catch (e: Exception) {
@@ -82,9 +83,9 @@ object BrowserBridge {
         val deferred = CompletableDeferred<PageInfo>()
         synchronized(this) { initialWaiter = deferred }
         main.post { launcher(url) }
-        val result = withTimeoutOrNull(35_000) { deferred.await() }
+        val result = withTimeoutOrNull(60_000) { deferred.await() }
         synchronized(this) { if (initialWaiter === deferred) initialWaiter = null }
-        result ?: PageInfo(url, "", "", "Timed out after 35 seconds waiting for the browser to open.")
+        result ?: PageInfo(url, "", "", "Timed out after 60 seconds waiting for the browser to open.")
     }
 
     /** BrowserActivity calls this when its WebView has loaded the first page. */
@@ -105,6 +106,7 @@ object BrowserBridge {
 
     private suspend fun command(timeoutMs: Long, block: suspend (WebHost) -> String): String = lock.withLock {
         val h = host ?: return@withLock "Error: the browser is not open. Call open_url first."
+        if (h is TakeoverHost) h.awaitTurn()
         try {
             withContext(Dispatchers.Main) {
                 withTimeoutOrNull(timeoutMs) { block(h) }
@@ -116,14 +118,14 @@ object BrowserBridge {
         }
     }
 
-    suspend fun readPage(): String = command(15_000) { it.readPage() }
-    suspend fun click(target: String): String = command(20_000) { it.click(target) }
-    suspend fun typeInto(field: String, text: String): String = command(15_000) { it.typeInto(field, text) }
-    suspend fun scroll(direction: String): String = command(10_000) { it.scroll(direction) }
-    suspend fun waitFor(ms: Long?, text: String?): String = command(18_000) { it.waitFor(ms, text) }
-    suspend fun goBack(): String = command(20_000) { it.goBack() }
-    suspend fun describe(): String = command(15_000) { it.describe() }
-    suspend fun uploadFile(field: String, file: File): String = command(20_000) { it.uploadFile(field, file) }
+    suspend fun readPage(): String = command(25_000) { it.readPage() }
+    suspend fun click(target: String): String = command(55_000) { it.click(target) }
+    suspend fun typeInto(field: String, text: String): String = command(30_000) { it.typeInto(field, text) }
+    suspend fun scroll(direction: String): String = command(15_000) { it.scroll(direction) }
+    suspend fun waitFor(ms: Long?, text: String?): String = command(25_000) { it.waitFor(ms, text) }
+    suspend fun goBack(): String = command(50_000) { it.goBack() }
+    suspend fun describe(): String = command(25_000) { it.describe() }
+    suspend fun uploadFile(field: String, file: File): String = command(35_000) { it.uploadFile(field, file) }
 }
 
 /** The real browser behind the WebOps tools. */
@@ -978,7 +980,7 @@ class ToolRunner(
         val full = if (url.startsWith("http://") || url.startsWith("https://")) url else "https://$url"
         val info = web.open(full)
         return if (info.error != null) {
-            ToolResult("Error: ${info.error}", false)
+            ToolResult(BrowserRules.loadFailed(full, info.error), false)
         } else {
             ToolResult("URL: ${info.url}\nTitle: ${info.title}\nVisible text:\n${info.text.take(1200)}", true)
         }

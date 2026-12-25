@@ -2,6 +2,30 @@
 
 All versions of Rook (formerly Fixer) for Android (`com.corbin.pocketagent`). Newest first.
 
+## 1.10.0 - 2026-12-25
+
+Rook 1.10.0: the browser lives in the chat as a live card, with take over, and its clicks and typing work.
+
+### Live browser card
+- New in-chat `UiItem.Browser` card (`BrowserCard.kt`, `item_browser_card.xml`) with a small live WebView and a status line, for example "Rook is browsing: cpdocket.cp.cuyahogacounty.gov".
+- **Take over**: gives the page to Corbin (scroll, tap, type); Rook pauses and waits at `TakeoverHost.awaitTurn()` outside the per-command timeout. **I'm done in** resumes Rook from the page state Corbin left it on.
+- Spectating by default: the card shows the live page and highlights the tap or text Rook sends.
+- Expand button opens a full-screen sheet at 390x844; closing returns to the chat. The moved WebView reloads its current URL so the live page draws in the sheet and back in the card.
+- Same dark black-blue Normal and dark red Abliterated colours; no pink, no overlap. Browser card stays in the chat when the job finishes; it closes on mode switch, wipe, restart, new chat, bot switch and destroy.
+
+### Docket fix (Part B)
+- Correct host `https://cpdocket.cp.cuyahogacounty.gov/tos.aspx`; the older `cpdocket.cp.cuyahogacounty.gov/CrCaseSearch.aspx` fails HTTP 404 and Rook moves on to the next result.
+- ASP.NET postbacks: waits after each postback, re-reads the page, follows `__doPostBack` links and form submits, clicks radios/selects/labels, types by label instead of index, retries a postback click once when the page does not change, supports select options, and waits for redirect/challenge pages.
+- Failure text says exactly which step failed and what page showed (URL, title, HTTP/problem).
+- System prompt now tells the model to try the right host, handle postbacks/radios/`__doPostBack`, type by label and report exact failed steps.
+
+### Checks
+- New unit tests in `FeaturesV1100Test.kt` for `BrowserRules` (host, status, tapped, typed, failed step, load failed); full local unit test suite passes.
+- Real site on the emulator: old host fails 404, then `tos.aspx` -> Yes -> `Search.aspx` -> `#SheetContentPlaceHolder_rbCrName` -> type Last Name Smith / First Name John -> submit -> results -> JOHN SMITH JR -> Case List -> CR-94-314903-A -> Summary -> Docket (`CR_CaseInformation_Docket.aspx`, "Criminal Case Docket Page"). Case-number flow also passed in the same run session.
+- 390x844 screenshots in `screenshots/v1100/`: `01-card-spectating-docket.png`, `02-take-over.png`, `03-after-done-in.png`, `04-sheet-fullscreen.png`.
+- Sheet was checked with the Terms of Service page on the final build (full page renders in the sheet, close returns to the card). A live docket screenshot inside the expanded sheet was not recaptured on the final build.
+- Take-over scroll gesture and the 04 sheet capture use the final build; the docket card screenshots 01-03 were captured just before the sheet reload tweak on the same v1.10.0 debug build that passed the full name flow.
+
 ## 1.9.0 - 2026-12-25
 
 Rook 1.9.0: side menu shows the bots as contacts, past chats, and a bottom bar.

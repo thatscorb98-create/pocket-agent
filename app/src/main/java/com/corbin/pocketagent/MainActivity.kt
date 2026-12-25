@@ -141,7 +141,16 @@ class MainActivity : AppCompatActivity() {
     private val incognitoNotice =
         "Incognito session. Nothing from this chat is saved. It is wiped when you leave this mode or close the app."
 
-    private val browserLauncher = registerForActivityResult(ActivityResultContracts.StartActivityForResult()) { }
+    private var browser: InChatBrowser? = null
+    private var browserSheet: View? = null
+    private var browserSheetColumn: LinearLayout? = null
+    private var browserSheetSlot: FrameLayout? = null
+    private var browserSheetStatus: TextView? = null
+    private var browserSheetAction: TextView? = null
+    private var browserSheetTake: Button? = null
+    private var browserSheetDone: Button? = null
+    private var browserSlot: FrameLayout? = null
+    private var browserExpanded = false
 
     private val notifPermLauncher = registerForActivityResult(ActivityResultContracts.RequestPermission()) { granted ->
         val c = notifPermContinuation
@@ -322,6 +331,19 @@ class MainActivity : AppCompatActivity() {
             }
         }
         adapter.onApprovalDecide = { id, approve -> decideApproval(id, approve) }
+        adapter.onBrowserTakeOver = { browser?.takeOver() }
+        adapter.onBrowserDone = { browser?.doneIn() }
+        adapter.onBrowserExpand = { openBrowserSheet() }
+        adapter.onBrowserSlot = { slot ->
+            browserSlot = slot
+            browser?.let { syncBrowserAttachment() }
+        }
+        adapter.onBrowserRecycled = { slot ->
+            if (!browserExpanded && slot === browserSlot) {
+                browser?.detach()
+                browserSlot = null
+            }
+        }
         CloudBridge.progress = { label -> runOnUiThread { showCloudProgress(label) } }
         CloudBridge.notice = { text -> appendAssistantLine(text) }
         adapter.onAskAnswer = { id, answer ->
@@ -336,15 +358,13 @@ class MainActivity : AppCompatActivity() {
 
         // Pad the whole screen for the status bar, nav bar, cutout and keyboard.
         // When the keyboard opens the inset grows, so the input row and Send button rise with it.
-        Ui.applyEdgeToEdge(this, root, contentView) { scrollToBottom() }
+        Ui.applyEdgeToEdge(this, root, contentView) {
+            scrollToBottom()
+            applyBrowserSheetInsets()
+        }
 
         BrowserBridge.launch = { url ->
-            internalNavigation = true
-            browserLauncher.launch(
-                Intent(this, BrowserActivity::class.java)
-                    .putExtra("url", url)
-                    .putExtra("mode", store.mode.name)
-            )
+            runOnUiThread { openBrowserUrl(url) }
         }
         JobBridge.scheduleFn = { whenText, what ->
             val now = System.currentTimeMillis()
@@ -538,6 +558,7 @@ class MainActivity : AppCompatActivity() {
 
     override fun onPause() {
         mainHandler.removeCallbacks(resultPoll)
+        browser?.flushCookies()
         super.onPause()
     }
 
@@ -558,6 +579,16 @@ class MainActivity : AppCompatActivity() {
 
     override fun onDestroy() {
         BrowserBridge.launch = null
+        adapter.onBrowserTakeOver = null
+        adapter.onBrowserDone = null
+        adapter.onBrowserExpand = null
+        adapter.onBrowserSlot = null
+        adapter.onBrowserRecycled = null
+        closeInChatBrowser()
+        closeBrowserSheet(reattach = false)
+        browser?.destroy()
+        browser = null
+        if (BrowserBridge.host is InChatBrowser) BrowserBridge.host = null
         NotifyBridge.post = null
         ShareBridge.launch = null
         adapter.onOpenFile = null
@@ -599,7 +630,7 @@ class MainActivity : AppCompatActivity() {
         }
         ttsSpeaker = null
         if (store.isIncognito()) {
-            BrowserBridge.closeBrowser()
+            closeInChatBrowser()
             AskBridge.registry.cancelAll()
             PhoneBridge.halt()
             PhoneBridge.endJob()
@@ -804,6 +835,7 @@ class MainActivity : AppCompatActivity() {
         }
         val leavingAbliterated = store.isIncognito()
         val hadTempFiles = fileStore.hasTempFiles()
+        closeInChatBrowser()
         if (newMode == Mode.ABLITERATED) {
             approvalRegistry.cancelAll()
             fileStore.wipeTemp()
@@ -910,7 +942,7 @@ class MainActivity : AppCompatActivity() {
         AskBridge.registry.cancelAll()
         PhoneBridge.halt()
         PhoneBridge.endJob()
-        BrowserBridge.closeBrowser()
+        closeInChatBrowser()
         stopSpeaking()
         cancelListening()
         busy = false
@@ -931,7 +963,7 @@ class MainActivity : AppCompatActivity() {
         PhoneBridge.endJob()
         activeTeam?.shutdown()
         activeTeam = null
-        BrowserBridge.closeBrowser()
+        closeInChatBrowser()
         AskBridge.registry.cancelAll()
         pendingAttachments = emptyList()
         pendingPrompt = ""
@@ -1671,8 +1703,271 @@ class MainActivity : AppCompatActivity() {
         menuOverlay = overlay
     }
 
+    // ---------- in-chat browser card ----------
+
+    private fun ensureBrowser(): InChatBrowser {
+        browser?.let { return it }
+        val b = InChatBrowser(this, store.isIncognito(), Palettes.forMode(store.mode))
+        b.onState = { st -> onBrowserState(st) }
+        b.onClosed = { onBrowserClosed(b) }
+        browser = b
+        BrowserBridge.host = b
+        return b
+    }
+
+    private fun openBrowserUrl(url: String) {
+        if (isFinishing || isDestroyed) {
+            BrowserBridge.deliverInitial(PageInfo(url, "", "", "The browser is not open."))
+            return
+        }
+        val b = ensureBrowser()
+        lifecycleScope.launch {
+            val info = try {
+                b.load(url)
+            } catch (e: kotlinx.coroutines.CancellationException) {
+                throw e
+            } catch (e: Exception) {
+                PageInfo(url, "", "", "Could not open the page: ${e.message ?: "unknown error"}")
+            }
+            BrowserBridge.deliverInitial(info)
+        }
+    }
+
+    private fun onBrowserState(st: BrowserUiState) {
+        val item = UiItem.Browser(st.url, st.status, st.action, st.takenOver, browserExpanded)
+        val items = store.items()
+        val idx = items.indexOfFirst { it is UiItem.Browser }
+        if (idx >= 0) {
+            items[idx] = item
+            adapter.notifyItemChanged(idx, "browser")
+        } else {
+            items.add(item)
+            adapter.notifyDataSetChanged()
+            scrollToBottom()
+        }
+        updateBrowserSheet(st)
+        if (!browserExpanded) browser?.let { syncBrowserAttachment() }
+    }
+
+    private fun onBrowserClosed(b: InChatBrowser) {
+        if (browser !== b) return
+        if (browserExpanded) closeBrowserSheet(reattach = false)
+        if (BrowserBridge.host === b) BrowserBridge.host = null
+        browser = null
+        browserSlot = null
+        val items = store.items()
+        if (items.removeAll { it is UiItem.Browser }) adapter.notifyDataSetChanged()
+    }
+
+    private fun closeInChatBrowser() {
+        val b = browser ?: return
+        b.closeBrowser()
+    }
+
+    /** Keeps the one WebView attached to either the chat card or the full-screen sheet. */
+    private fun syncBrowserAttachment() {
+        val b = browser ?: return
+        if (browserExpanded) {
+            browserSheetSlot?.let { b.attachTo(it) }
+        } else {
+            browserSlot?.let { b.attachTo(it) }
+        }
+    }
+
+    private fun openBrowserSheet() {
+        val b = browser ?: return
+        if (browserExpanded) return
+        val p = Palettes.forMode(store.mode)
+        val d = resources.displayMetrics.density
+        val sheet = FrameLayout(this).apply {
+            background = Ui.screenBackground(p)
+            isClickable = true
+            contentDescription = "Browser full screen"
+        }
+        val col = LinearLayout(this).apply { orientation = LinearLayout.VERTICAL }
+        sheet.addView(col, FrameLayout.LayoutParams(
+            FrameLayout.LayoutParams.MATCH_PARENT, FrameLayout.LayoutParams.MATCH_PARENT))
+
+        val head = LinearLayout(this).apply {
+            orientation = LinearLayout.HORIZONTAL
+            gravity = android.view.Gravity.CENTER_VERTICAL
+        }
+        val statusTv = TextView(this).apply {
+            textSize = 15f
+            maxLines = 2
+            ellipsize = android.text.TextUtils.TruncateAt.END
+            setTextColor(p.textPrimary)
+            text = b.state.status
+        }
+        head.addView(statusTv, LinearLayout.LayoutParams(0, LinearLayout.LayoutParams.WRAP_CONTENT, 1f))
+        val close = ImageButton(this).apply {
+            setImageResource(R.drawable.ic_close)
+            contentDescription = "Close browser and return to chat"
+            setOnClickListener { closeBrowserSheet() }
+        }
+        Ui.iconButton(close, p, d)
+        head.addView(close, LinearLayout.LayoutParams(dp(44), dp(44)))
+        col.addView(head)
+
+        val actionTv = TextView(this).apply {
+            textSize = 12.5f
+            maxLines = 2
+            ellipsize = android.text.TextUtils.TruncateAt.END
+            setTextColor(p.accentTop)
+        }
+        val actionParams = LinearLayout.LayoutParams(
+            LinearLayout.LayoutParams.MATCH_PARENT, LinearLayout.LayoutParams.WRAP_CONTENT)
+        actionParams.topMargin = dp(2)
+        actionParams.leftMargin = dp(4)
+        col.addView(actionTv, actionParams)
+
+        val slot = FrameLayout(this).apply {
+            background = Ui.rounded(d, p.stepFill, p.cardStroke, 1f, 12f)
+            clipToOutline = true
+            outlineProvider = android.view.ViewOutlineProvider.BACKGROUND
+            contentDescription = "Live web page full screen"
+        }
+        val slotParams = LinearLayout.LayoutParams(
+            LinearLayout.LayoutParams.MATCH_PARENT, 0, 1f)
+        slotParams.topMargin = dp(8)
+        col.addView(slot, slotParams)
+
+        val row = LinearLayout(this).apply {
+            orientation = LinearLayout.HORIZONTAL
+        }
+        val take = Button(this).apply {
+            text = "Take over"
+            isAllCaps = false
+            textSize = 16f
+            stateListAnimator = null
+            minHeight = dp(48)
+            minWidth = 0
+            setPadding(dp(6), 0, dp(6), 0)
+        }
+        val done = Button(this).apply {
+            text = "I'm done in"
+            isAllCaps = false
+            textSize = 16f
+            stateListAnimator = null
+            minHeight = dp(48)
+            minWidth = 0
+            setPadding(dp(6), 0, dp(6), 0)
+        }
+        row.addView(take, LinearLayout.LayoutParams(0, dp(48), 1f))
+        val doneParams = LinearLayout.LayoutParams(0, dp(48), 1f)
+        doneParams.leftMargin = dp(8)
+        row.addView(done, doneParams)
+        val rowParams = LinearLayout.LayoutParams(
+            LinearLayout.LayoutParams.MATCH_PARENT, LinearLayout.LayoutParams.WRAP_CONTENT)
+        rowParams.topMargin = dp(10)
+        col.addView(row, rowParams)
+
+        root.addView(sheet, FrameLayout.LayoutParams(
+            FrameLayout.LayoutParams.MATCH_PARENT, FrameLayout.LayoutParams.MATCH_PARENT))
+
+        browserSheet = sheet
+        browserSheetColumn = col
+        browserSheetSlot = slot
+        browserSheetStatus = statusTv
+        browserSheetAction = actionTv
+        browserSheetTake = take
+        browserSheetDone = done
+        browserExpanded = true
+        applyBrowserSheetInsets()
+        updateBrowserSheet(b.state)
+        // Wait until the sheet has been measured and laid out before moving the WebView into its slot.
+        // Moving it into a 0x0 slot leaves the page surface blank.
+        root.postDelayed({
+            if (browserExpanded && browserSheetSlot != null) {
+                applyBrowserSheetInsets()
+                syncBrowserAttachment()
+                b.refresh()
+            }
+        }, 120)
+        val idx = store.items().indexOfFirst { it is UiItem.Browser }
+        if (idx >= 0) {
+            val cur = store.items()[idx] as UiItem.Browser
+            store.items()[idx] = cur.copy(expanded = true)
+        }
+    }
+
+    private fun updateBrowserSheet(st: BrowserUiState) {
+        val p = Palettes.forMode(store.mode)
+        val d = resources.displayMetrics.density
+        browserSheetStatus?.let { tv ->
+            tv.text = st.status
+            tv.setTextColor(p.textPrimary)
+        }
+        browserSheetAction?.let { tv ->
+            if (st.action.isBlank()) {
+                tv.visibility = View.GONE
+            } else {
+                tv.visibility = View.VISIBLE
+                tv.text = st.action
+                tv.setTextColor(p.accentTop)
+            }
+        }
+        val take = browserSheetTake ?: return
+        val done = browserSheetDone ?: return
+        if (st.takenOver) {
+            take.visibility = View.GONE
+            done.visibility = View.VISIBLE
+            Ui.primaryButton(done, p, d, 14f)
+            done.isEnabled = true
+            done.alpha = 1f
+            done.setOnClickListener { browser?.doneIn() }
+        } else {
+            take.visibility = View.VISIBLE
+            Ui.primaryButton(take, p, d, 14f)
+            take.isEnabled = true
+            take.alpha = 1f
+            take.setOnClickListener { browser?.takeOver() }
+            done.visibility = View.VISIBLE
+            Ui.quietButton(done, p, d, 14f)
+            done.isEnabled = false
+            done.alpha = 0.45f
+            done.setOnClickListener(null)
+        }
+    }
+
+    private fun applyBrowserSheetInsets() {
+        val col = browserSheetColumn ?: return
+        val wi = ViewCompat.getRootWindowInsets(root) ?: return
+        val bars = wi.getInsets(WindowInsetsCompat.Type.systemBars() or WindowInsetsCompat.Type.displayCutout() or WindowInsetsCompat.Type.ime())
+        col.setPadding(dp(14), dp(6) + bars.top, dp(14), dp(6) + bars.bottom)
+    }
+
+    private fun closeBrowserSheet(reattach: Boolean = true) {
+        val sheet = browserSheet ?: return
+        browserSheet = null
+        browserExpanded = false
+        if (reattach) browser?.detach()
+        root.removeView(sheet)
+        browserSheetColumn = null
+        browserSheetSlot = null
+        browserSheetStatus = null
+        browserSheetAction = null
+        browserSheetTake = null
+        browserSheetDone = null
+        if (!reattach) return
+        val idx = store.items().indexOfFirst { it is UiItem.Browser }
+        if (idx >= 0) {
+            val cur = store.items()[idx] as UiItem.Browser
+            store.items()[idx] = cur.copy(expanded = false)
+            adapter.notifyItemChanged(idx)
+        }
+        chatList.post {
+            syncBrowserAttachment()
+            browser?.refresh()
+        }
+    }
+
     @Deprecated("Back closes the side menu before it leaves the chat.")
     override fun onBackPressed() {
+        if (browserSheet != null) {
+            closeBrowserSheet()
+            return
+        }
         if (menuOverlay != null) {
             closeSideMenu()
             return
@@ -1723,6 +2018,7 @@ class MainActivity : AppCompatActivity() {
             restartAbliteratedChat()
             return
         }
+        closeInChatBrowser()
         store.history().clear()
         store.items().clear()
         val hi = if (activeBot.id == BotRules.ROOK_ID) greeting
@@ -1762,6 +2058,7 @@ class MainActivity : AppCompatActivity() {
 
     /** Loads the active bot's history and welcome line. Never called in Abliterated mode. */
     private fun loadActiveChat() {
+        closeInChatBrowser()
         store.history().clear()
         store.items().clear()
         val saved = memory.recentMessages(40)
@@ -2362,8 +2659,7 @@ class MainActivity : AppCompatActivity() {
                     setVoiceStatus("", false)
                 }
                 stoppedByUser = false
-                // A finished job returns to the chat; the next open_url opens the browser again.
-                BrowserBridge.closeBrowser()
+                // The browser card stays in the chat after a job so Corbin can still read or use the page.
                 refreshSendState()
                 notifyAndScroll()
                 refreshOpenTasks()

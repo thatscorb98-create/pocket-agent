@@ -2,6 +2,25 @@
 
 Newest first. Each entry says what changed, what passed, and what is open.
 
+## 2026-12-25 - Milestone 21: Rook v1.10.0 (live browser card + working docket flow)
+
+Status: built, local unit tests green; release v1.10.0 (versionCode 22) pending CI.
+
+Done:
+1. Backup branch `backup-before-v1100` kept at live main `e0f5e74`.
+2. In-chat live browser card: `BrowserCard.kt` (`InChatBrowser`, `BrowserRules`, `TakeoverHost`, `CardWebJs`), `UiItem.Browser`, `item_browser_card.xml`, `ChatAdapter.bindBrowser`, MainActivity card/sheet integration. Status line, highlight overlay, Take over / I'm done in, full-screen sheet with close and back.
+3. Take over pauses Rook in `TakeoverHost.awaitTurn()` awaited outside the tool timeout; I'm done in completes the turn; verified with a `read_page` job that blocked while taken over and finished after I'm done in.
+4. Browser tool fixes: correct host and 404 move-on; postback/redirect/challenge waits; `__doPostBack` direct retry once; radio/checkbox/select/label clicks; type by label and select options; detailed failure messages; prompt guidance in `Agent.kt`.
+5. Real site proof on emulator (mock model server driving real WebView): older host 404 -> `tos.aspx` -> Yes -> `rbCrName` -> Last Name Smith / First Name John -> submit -> JOHN SMITH JR -> Case List -> CR-94-314903-A -> Summary -> Docket (`CR_CaseInformation_Docket.aspx`, "Criminal Case Docket Page"). Case-number flow passed earlier with year 1994 / number 314903.
+6. Screenshots in `screenshots/v1100/`: 01 card spectating with live docket, 02 take over (WebView live, full-width I'm done in), 03 after I'm done in ("You are done in. Rook carries on."), 04 expanded sheet (Terms page).
+7. Unit tests: `FeaturesV1100Test.kt` new; `gradle testDebugUnitTest` green locally.
+
+Open / unverified:
+- Final-build expanded sheet was verified with the Terms page (live page renders after reload); a live docket screenshot inside the expanded sheet was not recaptured on the final build.
+- Scrolling inside the card WebView while taken over was patched with `requestDisallowInterceptTouchEvent`; gesture-level scroll proof is not in the final screenshot set.
+- One emulator run hit an input-dispatch ANR and one hit a slow `Check.aspx` timeout under load; retry passed. TeamTest remains flaky under emulator load.
+- Abliterated card styling was not recaptured in this milestone; card uses the shared palette fields.
+
 ## 2026-12-25 - Milestone 20: Rook v1.9.0 (side menu bots as contacts)
 
 Status: released v1.9.0 (versionCode 21), CI green.

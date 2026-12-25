@@ -9,6 +9,8 @@ import android.view.View
 import android.view.ViewGroup
 import android.widget.Button
 import android.widget.EditText
+import android.widget.FrameLayout
+import android.widget.ImageButton
 import android.widget.ImageView
 import android.widget.LinearLayout
 import android.widget.PopupWindow
@@ -25,6 +27,13 @@ class ChatAdapter : RecyclerView.Adapter<RecyclerView.ViewHolder>() {
 
     /** Called when Corbin taps Approve (true) or Deny (false) on an approval card. */
     var onApprovalDecide: ((Long, Boolean) -> Unit)? = null
+
+    /** Live browser card actions: take over, finish taking over, expand, and attach the WebView slot. */
+    var onBrowserTakeOver: (() -> Unit)? = null
+    var onBrowserDone: (() -> Unit)? = null
+    var onBrowserExpand: (() -> Unit)? = null
+    var onBrowserSlot: ((FrameLayout?) -> Unit)? = null
+    var onBrowserRecycled: ((FrameLayout?) -> Unit)? = null
 
     /** Called when Corbin taps the button on a phone setup card. */
     var onOpenPhoneSettings: (() -> Unit)? = null
@@ -86,6 +95,7 @@ class ChatAdapter : RecyclerView.Adapter<RecyclerView.ViewHolder>() {
         is UiItem.Welcome -> 6
         is UiItem.Suggestion -> 8
         is UiItem.Approval -> 9
+        is UiItem.Browser -> 10
         UiItem.Typing -> 7
     }
 
@@ -101,10 +111,16 @@ class ChatAdapter : RecyclerView.Adapter<RecyclerView.ViewHolder>() {
             6 -> R.layout.item_welcome
             8 -> R.layout.item_suggestion
             9 -> R.layout.item_approval
+            10 -> R.layout.item_browser_card
             else -> R.layout.item_typing
         }
         val view = inflater.inflate(layout, parent, false)
         return object : RecyclerView.ViewHolder(view) {}
+    }
+
+    override fun onViewRecycled(holder: RecyclerView.ViewHolder) {
+        super.onViewRecycled(holder)
+        holder.itemView.findViewById<FrameLayout?>(R.id.browserSlot)?.let { onBrowserRecycled?.invoke(it) }
     }
 
     private fun isImageName(name: String): Boolean =
@@ -195,6 +211,71 @@ class ChatAdapter : RecyclerView.Adapter<RecyclerView.ViewHolder>() {
         val y = if (below + h + dp(8) <= dm.heightPixels) below else (loc[1] - h - dp(2)).coerceAtLeast(dp(8))
         val x = (loc[0] + dp(4)).coerceIn(dp(8), (dm.widthPixels - w - dp(8)).coerceAtLeast(dp(8)))
         popup.showAtLocation(anchor, Gravity.NO_GRAVITY, x, y)
+    }
+
+    private fun bindBrowser(holder: RecyclerView.ViewHolder, item: UiItem.Browser, attachSlot: Boolean) {
+                val density = holder.itemView.resources.displayMetrics.density
+                val card = holder.itemView.findViewById<LinearLayout>(R.id.browserCard)
+                card.background = Ui.cardBackground(density, palette.cardTop, palette.cardBottom, palette.cardStroke, 20f)
+                Ui.elevate(card, density, 1f, null)
+                holder.itemView.findViewById<ImageView>(R.id.browserIcon).imageTintList = ColorStateList.valueOf(palette.accentTop)
+                val status = holder.itemView.findViewById<TextView>(R.id.browserStatus)
+                status.text = item.status
+                status.setTextColor(palette.textOnCard)
+                val action = holder.itemView.findViewById<TextView>(R.id.browserAction)
+                if (item.action.isBlank()) {
+                    action.visibility = View.GONE
+                } else {
+                    action.visibility = View.VISIBLE
+                    action.text = item.action
+                    action.setTextColor(palette.accentTop)
+                }
+                val slot = holder.itemView.findViewById<FrameLayout>(R.id.browserSlot)
+                slot.background = Ui.rounded(density, palette.stepFill, palette.cardStroke, 1f, 12f)
+                slot.clipToOutline = true
+                slot.outlineProvider = android.view.ViewOutlineProvider.BACKGROUND
+                slot.contentDescription = "Live web page"
+                val expand = holder.itemView.findViewById<ImageButton>(R.id.browserExpand)
+                Ui.iconButton(expand, palette, density)
+                expand.contentDescription = "Open browser full screen"
+                expand.setOnClickListener { onBrowserExpand?.invoke() }
+                val take = holder.itemView.findViewById<Button>(R.id.browserTakeOver)
+                val done = holder.itemView.findViewById<Button>(R.id.browserDone)
+                take.stateListAnimator = null
+                done.stateListAnimator = null
+                take.text = "Take over"
+                done.text = "I'm done in"
+                if (item.takenOver) {
+                    take.visibility = View.GONE
+                    done.visibility = View.VISIBLE
+                    Ui.primaryButton(done, palette, density, 12f)
+                    done.isEnabled = true
+                    done.alpha = 1f
+                    done.setOnClickListener { onBrowserDone?.invoke() }
+                } else {
+                    take.visibility = View.VISIBLE
+                    Ui.primaryButton(take, palette, density, 12f)
+                    take.isEnabled = true
+                    take.alpha = 1f
+                    take.setOnClickListener { onBrowserTakeOver?.invoke() }
+                    done.visibility = View.VISIBLE
+                    Ui.quietButton(done, palette, density, 12f)
+                    done.isEnabled = false
+                    done.alpha = 0.45f
+                    done.setOnClickListener(null)
+                }
+                if (attachSlot) onBrowserSlot?.invoke(slot)
+                }
+
+    override fun onBindViewHolder(holder: RecyclerView.ViewHolder, position: Int, payloads: MutableList<Any>) {
+        if (payloads.contains("browser")) {
+            val item = items[position]
+            if (item is UiItem.Browser) {
+                bindBrowser(holder, item, false)
+                return
+            }
+        }
+        super.onBindViewHolder(holder, position, payloads)
     }
 
     override fun onBindViewHolder(holder: RecyclerView.ViewHolder, position: Int) {
@@ -453,6 +534,7 @@ class ChatAdapter : RecyclerView.Adapter<RecyclerView.ViewHolder>() {
                     status.setTextColor(if (approved) palette.successText else palette.errorText)
                 }
             }
+            is UiItem.Browser -> bindBrowser(holder, item, true)
             UiItem.Typing -> {
                 val card = holder.itemView.findViewById<LinearLayout>(R.id.typingCard)
                 card.background = Ui.cardBackground(density, palette.cardTop, palette.cardBottom, palette.cardStroke, 18f)

@@ -93,6 +93,9 @@ How to reply:
 - To call a tool, reply with ONLY one JSON object and nothing else: {"tool": "type_into", "args": {"field": "Customer name", "text": "Corbin"}}
 - One tool call per reply. You will then get a message that starts with TOOL RESULT.
 - For a web job: open_url, then read_page to see the real field and button names, then type_into or click one at a time, then read_page again to check the result.
+- If open_url fails or the page shows an error or a rejected request, do not blame the site: try another URL or the next search result, and keep going until you reach the right page.
+- Many sites (ASP.NET) reload with a postback after a button, link or radio click. Click links, buttons and radio choices by their visible text or id (including __doPostBack links and radio buttons). After a click, the result waits for the page and shows the new text and form fields. Re-read with read_page before the next step when you need the full list.
+- Type into fields by their label, not by an old position. A failed click or type_into error names the exact step and what the page showed; retry once with the right target or move to another result.
 - For a job that needs two or three separate pages at the same time: call spawn_agent once per page with a clear one-page brief (for example "Open https://example.com and report its exact title"), then call read_inbox with {"wait_ms": 15000} to wait for the helpers, then write the final answer yourself. Do not fetch all those pages yourself.
 - A helper can send you a message with send_message. When a helper finishes, its result arrives in your inbox. If a helper fails, you get a plain reason; carry on and finish what you can. The chat shows one short line per helper, not the helper's steps.
 - When the task is finished, or when no tool is needed, reply in plain text with no JSON. State exactly what you did and what you found, and include the values the page showed.
