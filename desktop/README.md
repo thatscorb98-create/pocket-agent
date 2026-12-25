@@ -9,7 +9,7 @@ All desktop code is in this `desktop/` folder. One workflow, `.github/workflows/
 1. Open the desktop 0.2.0 release: <https://github.com/thatscorb98-create/pocket-agent/releases/tag/desktop-v0.2.0>
    Direct installer link: <https://github.com/thatscorb98-create/pocket-agent/releases/download/desktop-v0.2.0/Rook-Setup-0.2.0.exe>
 2. Download **`Rook-Setup-0.2.0.exe`** and run it. Choose the folder if you want, then Next and Install. Rook adds a Desktop shortcut and a Start menu shortcut.
-   - Or download **`Rook-0.2.0-win-x64.zip`**, unzip it anywhere, and run `Rook.exe` (portable: nothing is installed).
+   - Or download **`Rook-0.2.0-win.zip`**, unzip it anywhere, and run `Rook.exe` (portable: nothing is installed).
 3. Open **Rook**. The model keys and the shared-memory key are baked into the build. There is no key setup.
 4. In **Settings** tap **Sign in to GitHub** once if the laptop is not signed in. The browser opens `github.com/login/device`; enter the code shown in Settings. No token typing. If GitHub is already connected on the phone, this is the only step needed on the laptop.
 
@@ -86,7 +86,7 @@ npm ci
 npm run dist
 ```
 
-Output in `desktop\dist\`: `Rook-Setup-0.2.0.exe` (NSIS installer, x64) and `Rook-0.2.0-win-x64.zip` (portable zip).
+Output in `desktop\dist\`: `Rook-Setup-0.2.0.exe` (NSIS installer, x64) and `Rook-0.2.0-win.zip` (portable zip).
 
 ## How this maps to the phone app
 
