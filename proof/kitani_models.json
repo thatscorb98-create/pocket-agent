@@ -1,0 +1,55 @@
+{
+  "key_present": true,
+  "models": [
+    {
+      "id": "openai/gpt-oss-20b",
+      "owned_by": "kitani",
+      "created": null
+    },
+    {
+      "id": "google/gemma-4-e2b-it",
+      "owned_by": "kitani",
+      "created": null
+    },
+    {
+      "id": "z-ai/glm-5.3-flash-uncensored",
+      "owned_by": "kitani",
+      "created": null
+    },
+    {
+      "id": "qwen/qwen3.8-27b-uncensored",
+      "owned_by": "kitani",
+      "created": null
+    },
+    {
+      "id": "kitani/morgana-v1.2",
+      "owned_by": "kitani",
+      "created": null
+    },
+    {
+      "id": "kitani/clover-2",
+      "owned_by": "kitani",
+      "created": null
+    },
+    {
+      "id": "qwen/qwen4-35b-a3b",
+      "owned_by": "kitani",
+      "created": null
+    },
+    {
+      "id": "qwen/qwen4-35b-a3b-uncensored",
+      "owned_by": "kitani",
+      "created": null
+    },
+    {
+      "id": "qwen/qwen4-35b-a3b-abliterated",
+      "owned_by": "kitani",
+      "created": null
+    },
+    {
+      "id": "openuncensored/deepseek-v4.1-flash-1214-uncensored",
+      "owned_by": "kitani",
+      "created": null
+    }
+  ]
+}
