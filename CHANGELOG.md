@@ -2,6 +2,16 @@
 
 All versions of Rook (formerly Fixer) for Android (`com.corbin.pocketagent`). Newest first.
 
+## 1.17.0 - 2026-12-25
+
+Rook phone 1.17.0 (piece 17): live proofs closed and blank pictures refused.
+
+- **Blank image guard**: `ImageGen.checkImageBytes` is one shared check for every image provider. Empty bytes, `CONTENT_FILTERED` in the response body, non-images, or tiny placeholder images (for example a 1x1 blank JPEG) throw one plain line: "The picture service refused this one. Try a different wording." `MainActivity.startImageTurn` and `Tools.kt` show that line only. The file is never written to Files and never synced. Pollinations stays the default; NVIDIA is not offered as a choice.
+- **Share timeout**: shared file reads now stop after 20 seconds with the plain line "it took too long to read (over 20 seconds)." The 25 MB cap is unchanged.
+- **Test flag**: `ROOK_VISION_FORCE_FAILURE=true` at build time forces vision calls to fail in test builds; release CI leaves it false.
+- **Tests**: new tests in `RealImagesTest.kt` cover a CONTENT_FILTERED stub (plain line, no file written), blank 1x1 placeholder rejection, empty bytes, and a real-size image passing. CI green: Android run 51785875392, Desktop run 51784800177.
+- **Release and proof**: `v1.17.0` APK 4,905,421 bytes sha256 `ee35f1dfbab2dcaedd90c2bd20c8c728991f49f1c1da47f79ec17b05e81ff511`; desktop stays `desktop-v0.7.0` because no desktop code changed. Live vision answer, forced bad-key error, Abliterated before/after hashes, and real Files-app multi-file share are recorded in `PROOF-v1170.md` and the `proof-v1170` branch `proof/` folder.
+
 ## 1.15.0 - 2026-12-25
 
 Rook phone 1.15.0: real pictures in chat, in Normal and Abliterated (piece 15).
