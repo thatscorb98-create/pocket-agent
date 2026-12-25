@@ -59,7 +59,7 @@ function applyMode(modeName) {
   $('incognitoBadge').classList.toggle('hidden', !abl);
   $('normalBtn').classList.toggle('active', !abl);
   $('abliBtn').classList.toggle('active', abl);
-  $('input').placeholder = abl ? 'Incognito: ask Rook anything...' : 'Ask Rook anything...';
+  $('input').placeholder = abl ? 'incognito: message' : 'type a message';
   $('composerNote').textContent = abl ? 'Incognito: nothing from this chat is saved. Temp files are deleted when you leave this mode or close the app.' : 'Enter sends. Shift+Enter adds a new line.';
   const notice = $('notice');
   if (abl) {
@@ -1125,7 +1125,7 @@ async function init() {
   $('memoryBtn').innerHTML = ICONS.star;
   $('settingsBtn').innerHTML = ICONS.gear;
   $('attachBtn').innerHTML = ICONS.attach;
-  $('sendBtn').innerHTML = ICONS.send;
+  $('sendBtn').textContent = '↵';
   const lightbox = $('imageLightbox');
   if (lightbox) lightbox.onclick = (e) => { if (e.target === lightbox) closeImageLightbox(); };
   if ($('viewerClose')) $('viewerClose').onclick = closeImageLightbox;

@@ -75,7 +75,8 @@ class MainActivity : AppCompatActivity() {
     private lateinit var chatList: RecyclerView
     private lateinit var adapter: ChatAdapter
     private lateinit var input: EditText
-    private lateinit var sendButton: ImageButton
+    private lateinit var inputPrompt: TextView
+    private lateinit var sendButton: Button
     private lateinit var attachButton: ImageButton
     private lateinit var attachStatus: TextView
     private lateinit var settingsButton: ImageButton
@@ -257,6 +258,7 @@ class MainActivity : AppCompatActivity() {
         contentView = findViewById(R.id.contentView)
         chatList = findViewById(R.id.chatList)
         input = findViewById(R.id.input)
+        inputPrompt = findViewById(R.id.inputPrompt)
         sendButton = findViewById(R.id.sendButton)
         attachButton = findViewById(R.id.attachButton)
         attachStatus = findViewById(R.id.attachStatus)
@@ -532,7 +534,7 @@ class MainActivity : AppCompatActivity() {
             } else false
         }
         input.setOnFocusChangeListener { _, hasFocus ->
-            Ui.glow(inputBar, if (hasFocus) Palettes.forMode(store.mode).glow else null)
+            inputBar.background = terminalInputBackground(Palettes.forMode(store.mode), resources.displayMetrics.density, hasFocus)
             if (hasFocus) scrollToBottom()
         }
         incognitoBadge.setOnClickListener {
@@ -1188,13 +1190,16 @@ class MainActivity : AppCompatActivity() {
         attachStatus.setTextColor(p.textSecondary)
         styleVoiceControls(p, d)
 
-        inputBar.background = Ui.gradient(d, p.inputBarFill, p.inputFill, p.inputBarStroke, 1f, 26f)
-        Ui.elevate(inputBar, d, 8f, if (input.hasFocus()) p.glow else null)
+        inputBar.background = terminalInputBackground(p, d, input.hasFocus())
+        inputBar.elevation = 0f
+        inputPrompt.setTextColor(p.successText)
         input.setBackgroundColor(Color.TRANSPARENT)
         input.setTextColor(p.inputText)
         input.setHintTextColor(p.inputHint)
-        input.hint = if (store.isIncognito()) "Incognito: ask Rook anything..." else "Ask Rook anything..."
-        Ui.glow(inputBar, if (input.hasFocus()) p.glow else null)
+        input.hint = if (store.isIncognito()) "incognito: message" else "type a message"
+        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q) {
+            input.textCursorDrawable = Ui.blockCursor(d, p.inputText)
+        }
 
         refreshSendState()
 
@@ -1214,17 +1219,15 @@ class MainActivity : AppCompatActivity() {
         Ui.glow(stopButton, p.glow)
     }
 
+    private fun terminalInputBackground(p: Palette, d: Float, focused: Boolean) =
+        Ui.rounded(d, p.inputFill, if (focused) p.accentTop else p.inputBarStroke, 1f, 2f)
+
     private fun refreshSendState() {
         val p = Palettes.forMode(store.mode)
         val d = resources.displayMetrics.density
         sendButton.isEnabled = !busy
         sendButton.alpha = if (busy) 0.55f else 1f
-        if (busy) {
-            Ui.filledIconButton(sendButton, p, d, p.buttonDisabled, p.buttonDisabled, p.inputHint)
-        } else {
-            Ui.filledIconButton(sendButton, p, d, p.accentTop, p.accentBottom, p.buttonText)
-            Ui.elevate(sendButton, d, 3f, p.glow)
-        }
+        Ui.terminalSendButton(sendButton, p, d, !busy)
     }
 
     private fun updateAttachStatus() {

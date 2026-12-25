@@ -157,6 +157,26 @@ object Ui {
         button.scaleType = ImageView.ScaleType.CENTER_INSIDE
     }
 
+    /** Terminal-style send button: flat accent square, sharp corners, plain glyph, 44dp touch target. */
+    fun terminalSendButton(button: Button, p: Palette, density: Float, enabled: Boolean) {
+        button.stateListAnimator = null
+        button.elevation = 0f
+        val shape = rounded(
+            density,
+            if (enabled) p.accentTop else p.buttonDisabled,
+            if (enabled) p.accentBottom else null,
+            1f,
+            2f
+        )
+        button.background = pressable(shape, 0x44FFFFFF)
+        button.setTextColor(if (enabled) p.buttonText else p.inputHint)
+    }
+
+    /** Plain block caret for the terminal-style prompt box on API 29+. */
+    fun blockCursor(density: Float, color: Int): GradientDrawable = rounded(density, color, null, 0f, 0f).apply {
+        setSize((8 * density).toInt().coerceAtLeast(1), (21 * density).toInt().coerceAtLeast(1))
+    }
+
     /** Mode segmented control: selected segment gets the accent fill, the other a quiet label. */
     fun segmentButton(button: Button, active: Boolean, p: Palette, density: Float) {
         button.stateListAnimator = null

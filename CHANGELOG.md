@@ -2,6 +2,16 @@
 
 All versions of Rook (formerly Fixer) for Android (`com.corbin.pocketagent`). Newest first.
 
+## 1.23.0 / desktop 0.9.0 - 2026-12-25
+
+Piece 24: terminal-style prompt box and send button in Normal and Abliterated colours.
+
+- **Prompt box**: monospace text, a muted green `>` prompt mark in front of the input (never part of the message), flat dark fill, thin visible border, sharp 2dp corners, and a plain block caret on Android API 29+ / block caret where supported on desktop. Placeholder is short (`type a message`, `incognito: message`). Attach and Mic stay as before; nothing else changes.
+- **Send button**: flat square accent button with a plain `↵` glyph, 44dp touch target on Android and 42px on desktop. Same disabled state while busy.
+- **Colours**: Normal uses the dark black-blue box and blue send; Abliterated uses the dark red incognito box and red send. Never pink.
+- **Backup**: branch `backup-before-p24-terminal-box` points at `307fffbbffc03b7f530d05ed4c4f20bc572a7a50` (the old rounded box).
+- **Versions**: Android `1.23.0` (versionCode 42), desktop `0.9.0` (tags `v1.23.0` and `desktop-v0.9.0`).
+
 ## 1.17.0 - 2026-12-25
 
 Rook phone 1.17.0 (piece 17): live proofs closed and blank pictures refused.
