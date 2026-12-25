@@ -18,7 +18,7 @@ Final proof:
 - Abliterated: receipt.jpg 69,955 bytes made in cache/incognito_files; after switching back to Normal the temp folder was gone, DB and Documents hashes were identical, and the Abliterated chat was absent from Normal.
 - Shared store: `out/v1150/sync_file_proof.js` pushed the phone-shape file record through `store/files.json.enc` and the laptop db.files received receipt.jpg.
 - Desktop: `desktop/test/real-image.smoke.test.js` live call passed in Windows CI run 51774691435 and local VM proof saved 52,041-byte desktop-live-generate.jpg.
-- CI: Android run 51774607668 attempt 3 success; Desktop run 51774691435 success. Release v1.15.0 APK 4,899,453 bytes sha256 c9db5ca1ddaa097ec04f17c0e51f682d6ecbfe0dbffd33e2a35b42f03861330a versionCode 27; install-over from official v1.14.0 (same cert) succeeded. desktop-v0.6.0 assets Rook-Setup-0.6.0.exe (87,899,377 bytes) and Rook-0.6.0-win.zip (121,747,671 bytes).
+- CI: Android run 51774607668 attempt 3 success; Desktop run 51774691435 success. Release v1.15.0 APK 4,899,453 bytes sha256 51b0349206a7429a687bf5a6dc6b3b77e306b7682e6e2ad0e7b9e3dad2202d6e versionCode 27; install-over from official v1.14.0 (same cert) succeeded. desktop-v0.6.0 assets Rook-Setup-0.6.0.exe (87,899,377 bytes) and Rook-0.6.0-win.zip (121,747,671 bytes).
 - True image-to-image with baked keys is unavailable; edit is vision-model rewrite plus Pollinations generation and is reported honestly. Real GitHub sign-in sync on the phone was not run; shared store file-record proof used desktop sync code with phone record shape.
 
 ## 2026-12-25 - Milestone 26: Rook Save as skill (phone v1.14.0, desktop v0.5.0)
