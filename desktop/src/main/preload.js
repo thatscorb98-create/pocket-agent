@@ -1,0 +1,22 @@
+'use strict';
+// Safe bridge between the window and the main process. The window never touches Node or files directly.
+
+const { contextBridge, ipcRenderer } = require('electron');
+
+contextBridge.exposeInMainWorld('rook', {
+  init: () => ipcRenderer.invoke('rook:init'),
+  setMode: (mode) => ipcRenderer.invoke('rook:setMode', { mode }),
+  send: (text, attachments, retry) => ipcRenderer.invoke('rook:send', { text, attachments, retry: !!retry }),
+  stop: () => ipcRenderer.invoke('rook:stop'),
+  memory: () => ipcRenderer.invoke('rook:memory'),
+  settings: () => ipcRenderer.invoke('rook:settings'),
+  checkConnection: () => ipcRenderer.invoke('rook:checkConnection'),
+  openFile: (path) => ipcRenderer.invoke('rook:openFile', { path }),
+  pickAttachments: () => ipcRenderer.invoke('rook:pickAttachments'),
+  copy: (text) => ipcRenderer.invoke('rook:copy', { text }),
+  onEvent: (fn) => {
+    const handler = (_e, ev) => fn(ev);
+    ipcRenderer.on('rook:event', handler);
+    return () => ipcRenderer.removeListener('rook:event', handler);
+  },
+});

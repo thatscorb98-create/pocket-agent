@@ -1,0 +1,53 @@
+{
+  "name": "rook-desktop",
+  "productName": "Rook",
+  "version": "0.1.0",
+  "description": "Rook for Windows. Same look, models and behaviour as the Android app.",
+  "main": "src/main/main.js",
+  "private": true,
+  "author": "Corbin",
+  "license": "UNLICENSED",
+  "scripts": {
+    "start": "electron .",
+    "test": "node --test",
+    "smoke": "node --test test/smoke.test.js",
+    "dist": "electron-builder --win nsis zip --x64",
+    "pack": "electron-builder --dir"
+  },
+  "dependencies": {
+    "mammoth": "^1.8.0",
+    "pdf-parse": "^1.1.1",
+    "xlsx": "^0.18.5"
+  },
+  "devDependencies": {
+    "electron": "^32.2.0",
+    "electron-builder": "^25.1.8"
+  },
+  "build": {
+    "appId": "com.corbin.rook.desktop",
+    "productName": "Rook",
+    "copyright": "Rook",
+    "directories": {
+      "output": "dist"
+    },
+    "files": [
+      "src/**/*",
+      "package.json"
+    ],
+    "win": {
+      "target": [
+        { "target": "nsis", "arch": ["x64"] },
+        { "target": "zip", "arch": ["x64"] }
+      ]
+    },
+    "nsis": {
+      "oneClick": false,
+      "perMachine": false,
+      "allowToChangeInstallationDirectory": true,
+      "createDesktopShortcut": true,
+      "createStartMenuShortcut": true,
+      "shortcutName": "Rook",
+      "artifactName": "Rook-Setup-${version}.${ext}"
+    }
+  }
+}

@@ -1,0 +1,316 @@
+'use strict';
+// Rook desktop main process: owns the window, the model calls, memory, files and tools.
+// Plain JavaScript, no build step. Works on Windows 10 and 11 x64.
+
+const path = require('node:path');
+const fs = require('node:fs');
+const { app, BrowserWindow, ipcMain, dialog, shell, clipboard } = require('electron');
+
+const keysLib = require('../lib/keys');
+const Endpoints = require('../lib/endpoints');
+const Models = require('../lib/models');
+const Agent = require('../lib/agent');
+const Prompt = require('../lib/prompt');
+const Memory = require('../lib/memory');
+const Files = require('../lib/files');
+const Readers = require('../lib/readers');
+const Tools = require('../lib/tools');
+
+const VERSION = require('../../package.json').version;
+const NORMAL = 'NORMAL';
+const ABLITERATED = 'ABLITERATED';
+
+let win = null;
+let mode = NORMAL;
+let busy = false;
+let abort = null;
+const keys = keysLib.loadKeys();
+
+function appDataDir() {
+  // %APPDATA%/Rook on Windows (Electron appData is %APPDATA%).
+  return path.join(app.getPath('appData'), 'Rook');
+}
+function docsDir() {
+  return path.join(app.getPath('documents'), 'Rook');
+}
+
+const store = new Memory.MemoryFile(appDataDir());
+const files = new Files.FileStore({
+  docsDir: docsDir(),
+  tempDir: path.join(appDataDir(), 'incognito_files'),
+  incognito: () => mode === ABLITERATED,
+});
+const memory = new Memory.MemoryService(store, { incognito: () => mode === ABLITERATED });
+
+// Chat history kept in memory for the open window. Normal is also saved to memory.json.
+// Abliterated keeps nothing on disk and is wiped when you leave the mode or close the app.
+const sessions = { [NORMAL]: [], [ABLITERATED]: [] };
+
+function loadNormalSession() {
+  const saved = memory.recentMessages(40);
+  sessions[NORMAL] = saved.map((m) => ({ role: m.role, content: m.content, at: m.createdAt, attachments: [] }));
+}
+loadNormalSession();
+
+function sendEvent(ev) {
+  if (win && !win.isDestroyed()) win.webContents.send('rook:event', ev);
+}
+
+function displayItems() {
+  return sessions[mode].map((m) => ({ role: m.role, content: m.content, at: m.at || null }));
+}
+
+function state() {
+  const st = keysLib.statusLines(keys);
+  return {
+    mode,
+    version: VERSION,
+    busy,
+    chat: displayItems(),
+    keys: st,
+    paths: { memory: path.join(appDataDir(), 'memory.json'), rookFolder: docsDir(), incognitoFolder: path.join(appDataDir(), 'incognito_files') },
+  };
+}
+
+function systemFor(text) {
+  if (mode === ABLITERATED) return Prompt.abliteratedSystem();
+  return Prompt.normalSystem(memory.promptBlock(text));
+}
+
+function endpointsFor(hasImages) {
+  const all = keysLib.endpointsForMode(mode, keys);
+  return Endpoints.forAttachments(all, hasImages);
+}
+
+async function runTurn(text, attachments, retry) {
+  if (busy) return { ok: false, error: 'Wait for the current task to finish first.' };
+  const modelText = String(text || '').trim();
+  const shownText = modelText;
+  if (!modelText && (!attachments || attachments.length === 0)) return { ok: true };
+  const activeMode = mode;
+  const isNormal = activeMode === NORMAL;
+  if (!retry) sendEvent({ type: 'user', text: String(text || ''), attachments: (attachments || []).map((a) => a.name) });
+  const eps = endpointsFor((attachments || []).some((a) => a.base64));
+  if (eps.length === 0) {
+    const msg = (attachments || []).some((a) => a.base64)
+      ? 'I could not read that image: no model on this computer can take images. Check the Gemini key in this build.'
+      : activeMode === ABLITERATED
+        ? 'Abliterated mode needs its built-in Kitani key. This build has no Kitani key.'
+        : 'This build has no built-in model key, so Normal mode cannot answer. Rebuild with the repo secrets set.';
+    sessions[activeMode].push({ role: 'assistant', content: msg, error: true });
+    sendEvent({ type: 'error', text: msg });
+    return { ok: true };
+  }
+
+  const historySnapshot = sessions[activeMode]
+    .filter((m) => !m.error && m.role)
+    .map((m) => ({ role: m.role, content: m.content, attachments: m.attachments || [] }));
+  historySnapshot.push({ role: 'user', content: modelText, attachments: attachments || [] });
+  if (!retry) {
+    sessions[activeMode].push({ role: 'user', content: String(text || ''), at: Date.now(), attachments: attachments || [] });
+  }
+
+  busy = true;
+  abort = new AbortController();
+  const taskId = isNormal ? memory.startTask(shownText || 'Read the attached file') : null;
+  if (isNormal) memory.saveMessage('user', shownText || 'Read the attached file');
+
+  const runner = new Tools.ToolRunner({
+    memory,
+    files,
+    readers: Readers,
+    onFileMade: (file) => sendEvent({ type: 'file', name: path.basename(file), path: file }),
+    openFile: async (file) => {
+      const err = await shell.openPath(file);
+      return err ? `Could not open ${path.basename(file)}: ${err}` : `Opened ${path.basename(file)} with the default Windows app.`;
+    },
+  });
+
+  try {
+    const finalText = await Agent.run({
+      endpoints: eps,
+      system: systemFor(modelText),
+      history: historySnapshot,
+      tools: runner,
+      maxSteps: 12,
+      chatImpl: Models.chat,
+      signal: abort.signal,
+      onDelta: (t) => sendEvent({ type: 'delta', text: t }),
+      onStepStart: (label) => {
+        if (isNormal) memory.touchTask(taskId, Memory.TASK_STATUS.WORKING, label);
+        sendEvent({ type: 'step', label, state: 'running' });
+      },
+      onStepEnd: (label, ok, snippet) => {
+        if (isNormal) memory.touchTask(taskId, Memory.TASK_STATUS.WORKING, label);
+        sendEvent({ type: 'step', label, state: ok ? 'done' : 'failed', text: String(snippet || '').slice(0, 300) });
+      },
+    });
+    if (mode === activeMode) {
+      sessions[activeMode].push({ role: 'assistant', content: finalText, at: Date.now() });
+      sendEvent({ type: 'final', text: finalText });
+    }
+    if (isNormal) {
+      memory.saveMessage('assistant', finalText);
+      memory.finishTask(taskId, Memory.TASK_STATUS.DONE, 'Answered.');
+    }
+    return { ok: true };
+  } catch (e) {
+    if (e && e.name === 'AbortError') {
+      if (isNormal) memory.finishTask(taskId, Memory.TASK_STATUS.FAILED, 'Cancelled.');
+      sendEvent({ type: 'error', text: 'Stopped.' });
+      return { ok: true };
+    }
+    const err = 'Model call failed: ' + (e && e.message ? e.message : 'unknown error');
+    if (isNormal) memory.finishTask(taskId, Memory.TASK_STATUS.FAILED, err);
+    if (mode === activeMode) {
+      const list = sessions[activeMode];
+      const last = list[list.length - 1];
+      if (last && last.role === 'user' && last.content === String(text || '')) list.pop();
+      sendEvent({ type: 'error', text: err });
+    }
+    return { ok: true };
+  } finally {
+    busy = false;
+    abort = null;
+    sendEvent({ type: 'done' });
+  }
+}
+
+function registerIpc() {
+  ipcMain.handle('rook:init', () => state());
+
+  ipcMain.handle('rook:setMode', (e, { mode: wanted }) => {
+    const next = wanted === ABLITERATED ? ABLITERATED : NORMAL;
+    if (next === mode) return { ok: true, ...state() };
+    if (busy) return { ok: false, error: 'Wait for the current task to finish first.' };
+    const leaving = mode === ABLITERATED;
+    const hadTemp = leaving && files.hasTempFiles();
+    if (next === ABLITERATED) files.wipeTemp();
+    mode = next;
+    if (leaving) {
+      sessions[ABLITERATED] = [];
+      files.wipeTemp();
+    }
+    return { ok: true, wipedTemp: hadTemp && next === NORMAL, ...state() };
+  });
+
+  ipcMain.handle('rook:send', async (e, { text, attachments, retry }) => {
+    if (busy) return { ok: false, error: 'Wait for the current task to finish first.' };
+    if (retry) {
+      // Remove the last assistant answer (and the step rows the UI drops) before running again.
+      const list = sessions[mode];
+      for (let i = list.length - 1; i >= 0; i--) {
+        if (list[i].role === 'assistant') { list.splice(i, 1); break; }
+      }
+    } else {
+      if (retry) {
+        // The last user turn stays in history; only the old answer was removed above.
+      }
+    }
+    return runTurn(text, attachments || [], !!retry);
+  });
+
+  ipcMain.handle('rook:stop', () => {
+    if (abort) { try { abort.abort(); } catch (e) { /* ignore */ } }
+    return { ok: true };
+  });
+
+  ipcMain.handle('rook:memory', () => {
+    const facts = memory.facts().map((f) => ({ id: f.id, text: f.text, learnedAt: f.learnedAt, source: f.source }));
+    const tasks = memory.openTasks().map((t) => ({ id: t.id, text: t.text, status: t.status, done: t.done, updatedAt: t.updatedAt }));
+    return { facts, tasks, path: path.join(appDataDir(), 'memory.json'), incognito: mode === ABLITERATED };
+  });
+
+  ipcMain.handle('rook:settings', () => ({ ...state(), memoryPath: path.join(appDataDir(), 'memory.json') }));
+
+  ipcMain.handle('rook:checkConnection', async () => {
+    if (busy) return { ok: false, error: 'Wait for the current task to finish first.' };
+    const eps = keysLib.endpointsForMode(mode, keys);
+    if (eps.length === 0) return { ok: false, error: 'No built-in key for this mode in this build.' };
+    const ep = eps[0];
+    busy = true;
+    try {
+      const reply = await Models.chat(ep, 'You are a connection check. Reply with the single word OK.', [{ role: 'user', content: 'Connection check. Reply with the single word OK.' }], { signal: AbortSignal.timeout(45000) });
+      return { ok: true, reply: String(reply).trim(), model: `${ep.displayName} (${ep.model})`, mode };
+    } catch (e) {
+      return { ok: false, error: e && e.message ? e.message : 'The model call failed.' };
+    } finally {
+      busy = false;
+    }
+  });
+
+  ipcMain.handle('rook:openFile', async (e, { path: filePath }) => {
+    if (!filePath || !files.isInside(filePath) || !fs.existsSync(filePath)) return { ok: false, error: 'That file is not in Rook\'s folder.' };
+    const err = await shell.openPath(filePath);
+    return err ? { ok: false, error: err } : { ok: true };
+  });
+
+  ipcMain.handle('rook:pickAttachments', async () => {
+    const res = await dialog.showOpenDialog(win, {
+      title: 'Attach files for Rook',
+      properties: ['openFile', 'multiSelections'],
+      filters: [
+        { name: 'Readable files', extensions: ['txt', 'md', 'csv', 'tsv', 'json', 'log', 'xlsx', 'pdf', 'docx', 'png', 'jpg', 'jpeg', 'webp', 'gif'] },
+        { name: 'All files', extensions: ['*'] },
+      ],
+    });
+    if (res.canceled || !res.filePaths.length) return { ok: true, attachments: [], errors: [] };
+    const attachments = [];
+    const errors = [];
+    for (const p of res.filePaths.slice(0, 6)) {
+      const r = await Readers.attachmentForChat(p);
+      if (r.error) errors.push(r.error);
+      else if (r.attachment) attachments.push(r.attachment);
+    }
+    return { ok: true, attachments, errors };
+  });
+
+  ipcMain.handle('rook:copy', (e, { text }) => {
+    clipboard.writeText(String(text || ''));
+    return { ok: true };
+  });
+}
+
+function createWindow() {
+  win = new BrowserWindow({
+    width: 1040,
+    height: 860,
+    minWidth: 430,
+    minHeight: 620,
+    title: 'Rook',
+    backgroundColor: '#05070C',
+    autoHideMenuBar: true,
+    webPreferences: {
+      preload: path.join(__dirname, 'preload.js'),
+      contextIsolation: true,
+      nodeIntegration: false,
+      sandbox: false,
+    },
+  });
+  win.setMenuBarVisibility(false);
+  win.loadFile(path.join(__dirname, '..', 'renderer', 'index.html'));
+  win.on('closed', () => { win = null; });
+}
+
+app.setName('Rook');
+if (process.platform === 'win32') app.setAppUserModelId('com.corbin.rook.desktop');
+
+// Abliterated mode deletes its temp files and history when the app exits. Nothing is saved to memory.
+app.on('before-quit', () => {
+  if (mode === ABLITERATED) {
+    try { files.wipeTemp(); } catch (e) { /* ignore */ }
+    sessions[ABLITERATED] = [];
+  } else {
+    try { memory.logSession(); } catch (e) { /* ignore */ }
+  }
+});
+
+app.whenReady().then(() => {
+  registerIpc();
+  createWindow();
+  app.on('activate', () => { if (BrowserWindow.getAllWindows().length === 0) createWindow(); });
+});
+
+app.on('window-all-closed', () => {
+  if (process.platform !== 'darwin') app.quit();
+});

@@ -1,0 +1,460 @@
+'use strict';
+/* Rook desktop window. Talks to the main process only through window.rook (preload.js). */
+
+const $ = (id) => document.getElementById(id);
+
+const ICONS = {
+  rook: '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.75" stroke-linecap="round" stroke-linejoin="round"><path d="M6 4h3v3h2V4h2v3h2V4h3v4l-2 2v3h2l1 5H4l1-5h2V9L6 8z"/><path d="M5 18h14v2H5z"/></svg>',
+  star: '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.75" stroke-linecap="round" stroke-linejoin="round"><path d="M12 3.5l2.6 5.3 5.9.8-4.3 4.1 1 5.8-5.2-2.8-5.2 2.8 1-5.8-4.3-4.1 5.9-.8z"/></svg>',
+  gear: '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.75" stroke-linecap="round" stroke-linejoin="round"><circle cx="12" cy="12" r="3.2"/><path d="M12 2.8v2.6M12 18.6v2.6M2.8 12h2.6M18.6 12h2.6M5.5 5.5l1.9 1.9M16.6 16.6l1.9 1.9M18.5 5.5l-1.9 1.9M7.4 16.6l-1.9 1.9"/></svg>',
+  attach: '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.75" stroke-linecap="round" stroke-linejoin="round"><path d="M20 11.5l-8 8a5 5 0 0 1-7-7l8.5-8.5a3.4 3.4 0 0 1 4.8 4.8l-8.2 8.2a1.8 1.8 0 0 1-2.6-2.6l7.4-7.4"/></svg>',
+  send: '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round"><path d="M12 19V5M6 11l6-6 6 6"/></svg>',
+  copy: '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.75" stroke-linecap="round" stroke-linejoin="round"><rect x="8" y="8" width="11" height="12" rx="2"/><path d="M5 16V6a2 2 0 0 1 2-2h9"/></svg>',
+  retry: '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.75" stroke-linecap="round" stroke-linejoin="round"><path d="M4 12a8 8 0 1 0 2.6-5.9"/><path d="M4 4v4.5h4.5"/></svg>',
+  check: '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M5 12.5l4.5 4.5L19 7.5"/></svg>',
+  close: '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M6 6l12 12M18 6L6 18"/></svg>',
+  chevron: '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.75" stroke-linecap="round" stroke-linejoin="round"><path d="M9 5l7 7-7 7"/></svg>',
+  file: '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.75" stroke-linecap="round" stroke-linejoin="round"><path d="M6 3h8l4 4v14H6z"/><path d="M14 3v4h4M9 12h6M9 16h6"/></svg>',
+  image: '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.75" stroke-linecap="round" stroke-linejoin="round"><rect x="3" y="5" width="18" height="14" rx="2"/><circle cx="8.5" cy="10" r="1.5"/><path d="M4 17l5-5 4 4 3-3 4 4"/></svg>',
+};
+
+let mode = 'NORMAL';
+let busy = false;
+let live = null; // { row, textEl }
+let pendingAttachments = [];
+let currentView = 'chat';
+
+function el(tag, cls, text) {
+  const n = document.createElement(tag);
+  if (cls) n.className = cls;
+  if (text != null) n.textContent = text;
+  return n;
+}
+
+function toast(msg) {
+  const t = $('toast');
+  t.textContent = msg;
+  t.classList.remove('hidden');
+  clearTimeout(toast._t);
+  toast._t = setTimeout(() => t.classList.add('hidden'), 2600);
+}
+
+function applyMode(modeName) {
+  mode = modeName === 'ABLITERATED' ? 'ABLITERATED' : 'NORMAL';
+  const abl = mode === 'ABLITERATED';
+  document.body.classList.toggle('mode-abliterated', abl);
+  document.body.classList.toggle('mode-normal', !abl);
+  $('modePill').textContent = abl ? 'Abliterated' : 'Online';
+  $('incognitoBadge').classList.toggle('hidden', !abl);
+  $('normalBtn').classList.toggle('active', !abl);
+  $('abliBtn').classList.toggle('active', abl);
+  $('input').placeholder = abl ? 'Incognito: ask Rook anything...' : 'Ask Rook anything...';
+  $('composerNote').textContent = abl ? 'Incognito: nothing from this chat is saved. Temp files are deleted when you leave this mode or close the app.' : 'Enter sends. Shift+Enter adds a new line.';
+  const notice = $('notice');
+  if (abl) {
+    notice.textContent = 'Incognito session. Nothing from this chat is saved to memory. Its temp files are wiped when you leave this mode or close the app.';
+    notice.classList.remove('hidden');
+  } else {
+    notice.classList.add('hidden');
+  }
+  $('attachStatus').classList.toggle('hidden', pendingAttachments.length === 0);
+  renderAttachStatus();
+}
+
+function renderAttachStatus() {
+  const box = $('attachStatus');
+  box.innerHTML = '';
+  if (!pendingAttachments.length) { box.classList.add('hidden'); return; }
+  box.classList.remove('hidden');
+  box.appendChild(el('span', 'muted', 'Attached: '));
+  pendingAttachments.forEach((a, i) => {
+    const chip = el('span', 'attach-chip', a.name + ' ×');
+    chip.title = 'Click to remove';
+    chip.onclick = () => { pendingAttachments.splice(i, 1); renderAttachStatus(); };
+    box.appendChild(chip);
+  });
+}
+
+function scrollToBottom() {
+  const s = $('chatScroll');
+  s.scrollTop = s.scrollHeight;
+}
+
+function renderWelcome() {
+  const w = el('div', 'welcome');
+  w.appendChild(el('h2', null, mode === 'ABLITERATED' ? "Hi Corbin. I'm Rook. Incognito." : "Hi Corbin. I'm Rook."));
+  w.appendChild(el('p', null, mode === 'ABLITERATED'
+    ? 'Ask anything. This session is not saved to memory and its temp files are deleted when you leave Abliterated mode or close the app.'
+    : 'Ask a question, make a file, draw a picture, or hand me a web page to read.'));
+  const sug = el('div', 'suggestions');
+  const prompts = mode === 'ABLITERATED'
+    ? ['Write a short story about a lighthouse', 'Draw a picture of a rook on a dark red board']
+    : ['Remember that my favourite colour is teal', 'Write a notes.md file with three project ideas', 'Draw a picture of a rook on a dark blue board', 'Open example.com and tell me its title'];
+  for (const p of prompts) {
+    const b = el('button', 'suggestion', p);
+    b.onclick = () => { $('input').value = p; $('input').focus(); autoGrow(); };
+    sug.appendChild(b);
+  }
+  w.appendChild(sug);
+  $('messages').appendChild(w);
+}
+
+function addUserBubble(text, attachments) {
+  const row = el('div', 'bubble-row user');
+  const b = el('div', 'bubble user-bubble');
+  const t = el('p', 'bubble-text', text || (attachments && attachments.length ? 'Read this file.' : ''));
+  b.appendChild(t);
+  if (attachments && attachments.length) b.appendChild(el('div', 'file-sub', '[Attached: ' + attachments.join(', ') + ']'));
+  row.appendChild(b);
+  $('messages').appendChild(row);
+  scrollToBottom();
+}
+
+function addActions(bubble, text, isLastAgent) {
+  const row = el('div', 'bubble-actions');
+  const copy = el('button', 'mini-btn', 'Copy');
+  copy.onclick = () => { window.rook.copy(text); toast('Copied.'); };
+  row.appendChild(copy);
+  if (isLastAgent) {
+    const retry = el('button', 'mini-btn', 'Retry');
+    retry.onclick = () => retryLast(text);
+    row.appendChild(retry);
+  }
+  bubble.appendChild(row);
+}
+
+function addAgentBubble(text, isError, isLastAgent) {
+  const row = el('div', 'bubble-row agent');
+  const b = el('div', 'bubble agent-bubble' + (isError ? ' error' : ''));
+  const t = el('p', 'bubble-text', text);
+  b.appendChild(t);
+  if (!isError) addActions(b, text, isLastAgent);
+  row.appendChild(b);
+  $('messages').appendChild(row);
+  scrollToBottom();
+  return { row, b, t };
+}
+
+function addStep(label, state, snippet) {
+  const row = el('div', 'step-row ' + state);
+  const icon = el('span', 'step-icon');
+  icon.innerHTML = state === 'done' ? ICONS.check : state === 'failed' ? ICONS.close : ICONS.chevron;
+  const txt = el('span', 'step-label', label + (state === 'running' ? '' : state === 'done' ? '' : ' (failed)'));
+  row.appendChild(icon);
+  row.appendChild(txt);
+  if (state !== 'running' && snippet && state === 'failed') row.appendChild(el('span', 'muted', ' — ' + snippet));
+  $('messages').appendChild(row);
+  scrollToBottom();
+  return { row, txt, label };
+}
+
+function addFileCard(name, path) {
+  const card = el('div', 'file-card');
+  const ext = (name.split('.').pop() || '').toLowerCase();
+  const isImg = ['png', 'jpg', 'jpeg', 'webp', 'gif'].includes(ext);
+  const icon = el('span', 'file-icon');
+  icon.innerHTML = isImg ? ICONS.image : ICONS.file;
+  const meta = el('div', 'file-meta');
+  meta.appendChild(el('div', 'file-name', name));
+  meta.appendChild(el('div', 'file-sub', (isImg ? 'Image' : ext ? ext.toUpperCase() : 'File') + " · Rook's folder under Documents"));
+  card.appendChild(icon);
+  card.appendChild(meta);
+  card.appendChild(el('span', 'file-open', 'Open'));
+  card.onclick = async () => {
+    const r = await window.rook.openFile(path);
+    if (!r.ok) toast(r.error || 'Could not open the file.');
+  };
+  $('messages').appendChild(card);
+  scrollToBottom();
+}
+
+function markLastAgentRetry() {
+  const rows = $('messages').querySelectorAll('.bubble-row.agent .bubble-actions');
+  rows.forEach((r) => { const b = r.querySelector('.mini-btn:last-child'); if (b && b.textContent === 'Retry') b.remove(); });
+  if (!rows.length) return;
+  const last = rows[rows.length - 1];
+  const text = last.parentElement.querySelector('.bubble-text').textContent;
+  const retry = el('button', 'mini-btn', 'Retry');
+  retry.onclick = () => retryLast(text);
+  last.appendChild(retry);
+}
+
+function renderChat(items) {
+  $('messages').innerHTML = '';
+  live = null;
+  if (!items || items.length === 0) { renderWelcome(); return; }
+  items.forEach((m, i) => {
+    if (m.role === 'user') addUserBubble(m.content, null);
+    else addAgentBubble(m.content, false, i === items.length - 1);
+  });
+  scrollToBottom();
+}
+
+function setBusy(v) {
+  busy = v;
+  $('sendBtn').disabled = v;
+  $('input').disabled = false;
+}
+
+function autoGrow() {
+  const t = $('input');
+  t.style.height = 'auto';
+  t.style.height = Math.min(150, Math.max(22, t.scrollHeight)) + 'px';
+}
+
+async function send(text, attachments, retry) {
+  if (busy) { toast('Wait for the current task to finish first.'); return; }
+  const t = String(text || '').trim();
+  const atts = attachments || [];
+  if (!t && atts.length === 0) return;
+  setBusy(true);
+  live = null;
+  const r = await window.rook.send(t, atts, !!retry);
+  if (!r.ok) { setBusy(false); toast(r.error || 'Could not send.'); }
+}
+
+async function retryLast(agentText) {
+  if (busy) { toast('Wait for the current task to finish first.'); return; }
+  const rows = [...$('messages').querySelectorAll('.bubble-row.agent')];
+  // Find the last user bubble text before this agent answer.
+  const userRows = [...$('messages').querySelectorAll('.bubble-row.user .bubble-text')];
+  const lastUser = userRows.length ? userRows[userRows.length - 1].textContent : '';
+  if (!lastUser) { toast('Nothing to retry.'); return; }
+  if (rows.length) rows[rows.length - 1].remove();
+  // Remove trailing step/file cards that belonged to the removed answer.
+  const kids = [...$('messages').children];
+  for (let i = kids.length - 1; i >= 0; i--) {
+    const k = kids[i];
+    if (k.classList.contains('step-row') || k.classList.contains('file-card')) k.remove();
+    else break;
+  }
+  markLastAgentRetry();
+  await send(lastUser, [], true);
+}
+
+function handleEvent(ev) {
+  if (ev.type === 'user') {
+    addUserBubble(ev.text, ev.attachments);
+  } else if (ev.type === 'delta') {
+    if (!live) {
+      live = addAgentBubble('', false, false);
+    }
+    live.t.textContent += ev.text;
+    scrollToBottom();
+  } else if (ev.type === 'step') {
+    if (ev.state === 'running') {
+      if (live && !live.t.textContent.trim()) { live.row.remove(); live = null; }
+      live = null;
+      const s = addStep(ev.label, 'running');
+      live = { row: s.row, t: { textContent: '' }, step: s };
+    } else if (ev.state === 'done' || ev.state === 'failed') {
+      // Update the matching running step row.
+      const all = [...$('messages').querySelectorAll('.step-row.running')];
+      for (const r of all) {
+        const labelEl = r.querySelector('.step-label');
+        if (labelEl && labelEl.textContent === ev.label) {
+          r.classList.remove('running');
+          r.classList.add(ev.state);
+          r.querySelector('.step-icon').innerHTML = ev.state === 'done' ? ICONS.check : ICONS.close;
+          if (ev.state === 'failed' && ev.text) r.appendChild(el('span', 'muted', ' — ' + ev.text.replace(/\s+/g, ' ').slice(0, 180)));
+          break;
+        }
+      }
+      if (live && live.step) live = null;
+    }
+  } else if (ev.type === 'file') {
+    if (live && !live.t.textContent.trim() && !live.step) { live.row.remove(); live = null; }
+    addFileCard(ev.name, ev.path);
+  } else if (ev.type === 'final') {
+    if (live && live.step) live = null;
+    if (!live) live = addAgentBubble('', false, false);
+    live.t.textContent = ev.text;
+    live.row.querySelector('.bubble').classList.remove('error');
+    addActions(live.row.querySelector('.bubble'), ev.text, true);
+    markLastAgentRetry();
+    live = null;
+    scrollToBottom();
+  } else if (ev.type === 'error') {
+    if (live && !live.step) { live.row.remove(); live = null; }
+    live = null;
+    addAgentBubble(ev.text, true, false);
+  } else if (ev.type === 'done') {
+    if (live && live.step) live = null;
+    if (live && !live.t.textContent.trim()) { live.row.remove(); live = null; }
+    setBusy(false);
+    autoGrow();
+    markLastAgentRetry();
+  }
+}
+
+async function switchMode(target) {
+  if (busy) { toast('Wait for the current task to finish first.'); return; }
+  const r = await window.rook.setMode(target);
+  if (!r.ok) { toast(r.error || 'Could not switch mode.'); return; }
+  applyMode(r.mode);
+  renderChat(r.chat);
+  pendingAttachments = [];
+  renderAttachStatus();
+  if (r.mode === 'NORMAL' && r.wipedTemp) toast('Left Abliterated mode. Temporary files made there were deleted.');
+}
+
+function showView(view) {
+  currentView = view;
+  for (const v of ['chat', 'memory', 'settings']) {
+    $(v + 'View').classList.toggle('hidden', v !== view);
+  }
+  document.querySelectorAll('.tab-btn').forEach((b) => b.classList.toggle('active', b.dataset.view === view));
+  $('memoryBtn').classList.toggle('active', view === 'memory');
+  $('settingsBtn').classList.toggle('active', view === 'settings');
+  if (view === 'memory') renderMemory();
+  if (view === 'settings') renderSettings();
+}
+
+function fmtDate(at) {
+  try {
+    const d = new Date(at);
+    const p = (n) => String(n).padStart(2, '0');
+    return `${d.getFullYear()}-${p(d.getMonth() + 1)}-${p(d.getDate())} ${p(d.getHours())}:${p(d.getMinutes())}`;
+  } catch (e) { return ''; }
+}
+
+async function renderMemory() {
+  const body = $('memoryBody');
+  body.innerHTML = '';
+  body.appendChild(el('div', 'page-lead', 'Rook remembers facts and open tasks from Normal-mode chats on this laptop. Stored in %APPDATA%\\Rook\\memory.json in the same record shape as the phone.'));
+  const m = await window.rook.memory();
+  if (m.incognito) {
+    body.appendChild(el('div', 'card', 'Abliterated mode is on. Memory is off: nothing is read or written. Switch to Normal to see stored memory.'));
+    return;
+  }
+  body.appendChild(el('div', 'page-section-title', `Facts (${m.facts.length})`));
+  if (m.facts.length === 0) body.appendChild(el('div', 'empty', 'No facts yet. Ask Rook to remember something in Normal mode.'));
+  for (const f of m.facts) {
+    const c = el('div', 'card');
+    c.appendChild(el('p', null, f.text));
+    c.appendChild(el('div', 'muted', `Learned ${fmtDate(f.learnedAt)} · from ${f.source}`));
+    body.appendChild(c);
+  }
+  body.appendChild(el('div', 'page-section-title', `Open tasks (${m.tasks.length})`));
+  if (m.tasks.length === 0) body.appendChild(el('div', 'empty', 'No open tasks.'));
+  for (const t of m.tasks) {
+    const c = el('div', 'card');
+    c.appendChild(el('h3', null, `[${t.status}] ${t.text}`));
+    if (t.done && t.done.trim()) c.appendChild(el('div', 'muted', 'Last step: ' + t.done));
+    c.appendChild(el('div', 'muted', `Updated ${fmtDate(t.updatedAt)}`));
+    body.appendChild(c);
+  }
+  body.appendChild(el('div', 'page-section-title', 'Store file'));
+  const p = el('pre', 'path', m.path);
+  body.appendChild(p);
+}
+
+async function renderSettings() {
+  const body = $('settingsBody');
+  body.innerHTML = '';
+  body.appendChild(el('div', 'page-lead', 'No setup fields. The free model keys are baked into this build from the repo secrets. They are never shown, never logged and never written to the repo.'));
+  const s = await window.rook.settings();
+  const c = el('div', 'card');
+  c.appendChild(el('h3', null, 'Model routing'));
+  c.appendChild(el('p', null, s.keys.normal));
+  c.appendChild(el('p', null, s.keys.abliterated));
+  c.appendChild(el('p', null, 'Photos: Pollinations free image API (no key).'));
+  body.appendChild(c);
+
+  const k = el('div', 'card');
+  k.appendChild(el('h3', null, 'Built-in keys in this build'));
+  const row = (label, present) => {
+    const p = el('p', null, label + ': ');
+    p.appendChild(el('b', present ? 'status-ok' : 'status-bad', present ? 'present' : 'missing'));
+    k.appendChild(p);
+  };
+  row('GOOGLE_GEMINI_API_KEY', s.keys.present.gemini);
+  row('NVIDIA_API_KEY', s.keys.present.nvidia);
+  row('KITANI_API_KEY', s.keys.present.kitani);
+  body.appendChild(k);
+
+  const paths = el('div', 'card');
+  paths.appendChild(el('h3', null, 'Where Rook keeps things'));
+  paths.appendChild(el('div', 'muted', 'Memory and chat history (same record shape as the phone):'));
+  paths.appendChild(el('pre', 'path', s.memoryPath));
+  paths.appendChild(el('div', 'muted', "Files Rook makes (Rook's folder under Documents):"));
+  paths.appendChild(el('pre', 'path', s.paths.rookFolder));
+  paths.appendChild(el('div', 'muted', 'Temporary Abliterated folder (wiped when you leave Abliterated mode or quit):'));
+  paths.appendChild(el('pre', 'path', s.paths.incognitoFolder));
+  body.appendChild(paths);
+
+  const cc = el('div', 'card');
+  cc.appendChild(el('h3', null, 'Check connection'));
+  cc.appendChild(el('p', null, 'Makes one real short model call for the current mode (' + (mode === 'ABLITERATED' ? 'Abliterated: Kitani' : 'Normal: Gemini first') + ') and shows the reply.'));
+  const btn = el('button', 'primary-btn', 'Check connection');
+  const out = el('div');
+  btn.onclick = async () => {
+    btn.disabled = true;
+    out.innerHTML = '';
+    out.appendChild(el('p', 'muted', 'Calling the model...'));
+    const r = await window.rook.checkConnection();
+    out.innerHTML = '';
+    if (r.ok) {
+      out.appendChild(el('p', 'status-ok', `Connected. ${r.model} replied: "${r.reply}"`));
+    } else {
+      out.appendChild(el('p', 'status-bad', 'Failed: ' + r.error));
+    }
+    btn.disabled = false;
+  };
+  cc.appendChild(btn);
+  cc.appendChild(out);
+  body.appendChild(cc);
+
+  const about = el('div', 'card');
+  about.appendChild(el('h3', null, `Rook desktop ${s.version}`));
+  about.appendChild(el('p', null, 'Same look, prompts, models and tools as the Rook Android app. One Rook identity for now; named bots come later.'));
+  body.appendChild(about);
+}
+
+async function init() {
+  $('brandIcon').innerHTML = ICONS.rook;
+  $('memoryBtn').innerHTML = ICONS.star;
+  $('settingsBtn').innerHTML = ICONS.gear;
+  $('attachBtn').innerHTML = ICONS.attach;
+  $('sendBtn').innerHTML = ICONS.send;
+
+  const s = await window.rook.init();
+  applyMode(s.mode);
+  renderChat(s.chat);
+
+  window.rook.onEvent(handleEvent);
+
+  $('normalBtn').onclick = () => switchMode('NORMAL');
+  $('abliBtn').onclick = () => switchMode('ABLITERATED');
+  $('memoryBtn').onclick = () => showView(currentView === 'memory' ? 'chat' : 'memory');
+  $('settingsBtn').onclick = () => showView(currentView === 'settings' ? 'chat' : 'settings');
+  document.querySelectorAll('.tab-btn').forEach((b) => { b.onclick = () => showView(b.dataset.view); });
+
+  $('sendBtn').onclick = () => {
+    const text = $('input').value;
+    const atts = pendingAttachments;
+    pendingAttachments = [];
+    renderAttachStatus();
+    $('input').value = '';
+    autoGrow();
+    send(text, atts, false);
+  };
+  $('input').addEventListener('keydown', (e) => {
+    if (e.key === 'Enter' && !e.shiftKey) {
+      e.preventDefault();
+      $('sendBtn').click();
+    }
+  });
+  $('input').addEventListener('input', autoGrow);
+  $('attachBtn').onclick = async () => {
+    if (busy) { toast('Wait for the current task to finish first.'); return; }
+    const r = await window.rook.pickAttachments();
+    if (!r.ok) { toast('Could not open the file picker.'); return; }
+    for (const e of r.errors || []) toast(e);
+    for (const a of r.attachments || []) pendingAttachments.push(a);
+    renderAttachStatus();
+  };
+  $('input').focus();
+}
+
+document.addEventListener('DOMContentLoaded', init);

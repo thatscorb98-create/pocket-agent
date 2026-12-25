@@ -1,0 +1,79 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8" />
+  <meta http-equiv="Content-Security-Policy" content="default-src 'self'; style-src 'self' 'unsafe-inline'; script-src 'self'; img-src 'self' data: file:;" />
+  <title>Rook</title>
+  <link rel="stylesheet" href="styles.css" />
+</head>
+<body class="mode-normal">
+  <div id="app">
+    <header class="topbar">
+      <div class="topbar-inner">
+        <div class="brand">
+          <span class="brand-icon" id="brandIcon"></span>
+          <span class="brand-text">
+            <span class="brand-title">Rook</span>
+            <span class="brand-sub" id="brandSub">Windows</span>
+          </span>
+          <span class="mode-pill" id="modePill">Online</span>
+          <span class="incognito-badge hidden" id="incognitoBadge">Incognito</span>
+        </div>
+        <div class="top-actions">
+          <button class="icon-btn" id="memoryBtn" title="Memory" aria-label="Memory"></button>
+          <button class="icon-btn" id="settingsBtn" title="Settings" aria-label="Settings"></button>
+        </div>
+      </div>
+    </header>
+
+    <div class="subbar">
+      <div class="subbar-inner">
+        <div class="mode-switch" id="modeSwitch">
+          <button class="seg-btn" id="normalBtn">Normal</button>
+          <button class="seg-btn" id="abliBtn">Abliterated</button>
+        </div>
+        <div class="view-tabs" id="viewTabs">
+          <button class="tab-btn active" data-view="chat">Chat</button>
+          <button class="tab-btn" data-view="memory">Memory</button>
+          <button class="tab-btn" data-view="settings">Settings</button>
+        </div>
+      </div>
+    </div>
+
+    <div class="notice hidden" id="notice"></div>
+    <div class="toast hidden" id="toast"></div>
+
+    <main class="main">
+      <section class="view" id="chatView">
+        <div class="chat-scroll" id="chatScroll">
+          <div class="chat-column" id="messages"></div>
+        </div>
+        <div class="composer-wrap">
+          <div class="composer-inner">
+            <div class="attach-status hidden" id="attachStatus"></div>
+            <div class="composer" id="composer">
+              <button class="icon-btn attach-btn" id="attachBtn" title="Attach files" aria-label="Attach files"></button>
+              <textarea id="input" rows="1" placeholder="Ask Rook anything..." spellcheck="false"></textarea>
+              <button class="send-btn" id="sendBtn" title="Send" aria-label="Send"></button>
+            </div>
+            <div class="composer-note" id="composerNote">Enter sends. Shift+Enter adds a new line.</div>
+          </div>
+        </div>
+      </section>
+
+      <section class="view hidden" id="memoryView">
+        <div class="chat-scroll">
+          <div class="page-column" id="memoryBody"></div>
+        </div>
+      </section>
+
+      <section class="view hidden" id="settingsView">
+        <div class="chat-scroll">
+          <div class="page-column" id="settingsBody"></div>
+        </div>
+      </section>
+    </main>
+  </div>
+  <script src="app.js"></script>
+</body>
+</html>

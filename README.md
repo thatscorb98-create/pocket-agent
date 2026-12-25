@@ -37,6 +37,10 @@ Switch with the **Normal / Abliterated** buttons at the top of the chat screen. 
 - Has a button to clear the custom endpoint.
 - Shows screen control ON/OFF and an **Open Accessibility settings** button. Screen control stays OFF until you turn on **Fixer Screen Control** in Android Settings > Accessibility. Fixer never turns it on itself.
 
+## Rook for Windows (desktop 0.1.0)
+
+Rook also runs on Windows 10 and 11 x64. Download `Rook-Setup-0.1.0.exe` or the portable zip from <https://github.com/thatscorb98-create/pocket-agent/releases/tag/desktop-v0.1.0>. It has the same look, system prompt, free models and Abliterated rules as the phone app, plus computer tools and memory in `%APPDATA%\Rook`. All desktop code is in `desktop/`; see `desktop/README.md` for install, run, test and build steps, and for what the phone sync piece must touch.
+
 ## What is in version 1.3.0
 
 - **Named bots.** Tap the bot name at the top of the chat to open **Bots** (or use Tools > Bots). Create, rename, change job and colour, archive and switch. Rook is the primary bot and cannot be deleted. Each bot has its own chat history, memory shelf and skills; switching swaps them with no leakage. Abliterated mode belongs to the phone: bots are off there and nothing is saved to any bot.

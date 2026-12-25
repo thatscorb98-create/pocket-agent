@@ -2,6 +2,19 @@
 
 Newest first. Each entry says what changed, what passed, and what is open.
 
+## 2026-12-24 - Milestone 13: Rook desktop v0.1.0 for Windows
+
+Status: BUILT (desktop workflow on windows-latest; release desktop-v0.1.0)
+
+Done:
+1. Backup branch `backup-before-desktop-v010` created from live main `5e7dfd8abab6737c0cc80044496b7e51964af8a6` before any edit.
+2. All new code under `desktop/` plus `.github/workflows/desktop.yml`; no Android file touched.
+3. Electron plain-JS app: `src/main/main.js` + `preload.js`, window `src/renderer/` (Normal/Abliterated palettes copied from Palette.kt, streaming, Copy, Retry, file cards, Memory and Settings views), `src/lib/` modules copied in behaviour from Android: `prompt.js` (system prompt + Abliterated rules + desktop note), `endpoints.js`, `models.js` (Gemini/OpenAI SSE streaming), `keys.js` (env + build-time `keys.generated.js`, never committed), `memory.js` (`%APPDATA%/Rook/memory.json`, phone v4 record shape), `files.js`/`readers.js` (Documents/Rook, temp incognito folder, xlsx/pdf/docx/image reading), `tools.js` (all tools in one module), `agent.js` (same loop and parseReply, step cap 12, tool-result wording).
+4. Abliterated: MemoryService writes nothing, temp files in `%APPDATA%/Rook/incognito_files` wiped on leaving mode and on quit.
+5. Tests: `node --test` (33 tests: keys/endpoints, memory shape/recall/promptBlock, tools routing/files/limits/unknown tools, Abliterated no-save + temp wipe, agent loop + fallback + cap, SSE request shape via local server, real-model smoke test gated on keys).
+6. Windows workflow: writes keys from repo secrets at build time, runs tests (smoke with real model), builds NSIS installer `Rook-Setup-0.1.0.exe` and portable `Rook-0.1.0-win-x64.zip` with electron-builder, attaches both to release `desktop-v0.1.0`.
+Open / unverified: no Windows laptop or Windows runner was available locally; the Electron window was not launched or screenshotted here (no display or GTK in the sandbox); the real model smoke test runs only in CI with secrets; installer and portable zip are verified by CI and the release page.
+
 ## 2026-12-24 - Milestone 12: Rook v1.3.0 (named bots, group chat, skills, offline search, Library)
 
 Status: RELEASED v1.3.0 (CI run 51686562737 green, release v1.3.0, APK verified and live-checked on emulator)
