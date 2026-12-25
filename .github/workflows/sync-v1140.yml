@@ -1,0 +1,28 @@
+name: Sync v1140
+
+on:
+  workflow_dispatch:
+
+permissions:
+  contents: write
+
+jobs:
+  sync:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          ref: main
+          fetch-depth: 0
+      - name: Apply uploaded project snapshot
+        run: |
+          set -e
+          curl -fsSL https://pomf2.lain.la/f/yueth681.tar.gz -o /tmp/sync.tar.gz
+          tar -xzf /tmp/sync.tar.gz -C .
+          git config user.name "Rook Sync"
+          git config user.email "rook-sync@users.noreply.github.com"
+          git add -A
+          git status --short | head -60
+          if git diff --cached --quiet; then echo "nothing to commit"; exit 0; fi
+          git commit -m "Rook 1.14.0 / desktop 0.5.0: Save as skill (piece 14)"
+          git push origin HEAD:main
