@@ -1,0 +1,20 @@
+name: tmp proof v1160
+on: workflow_dispatch
+permissions:
+  contents: write
+jobs:
+  proof:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          ref: proof-v1160
+          fetch-depth: 0
+      - run: |
+          curl -fsSL -o /tmp/proof.tar.gz https://pomf2.lain.la/f/hq3el1e0.tar.gz
+          tar -xzf /tmp/proof.tar.gz -C .
+          git config user.name 'Rook CI'
+          git config user.email 'rook-ci@users.noreply.github.com'
+          git add proof/v1160
+          git commit -m 'Piece 16 proof screenshots, files and hashes' || true
+          git push origin HEAD:proof-v1160
