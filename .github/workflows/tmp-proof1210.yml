@@ -1,5 +1,7 @@
 name: tmp proof1210
-on: workflow_dispatch
+on:
+  push:
+    branches: [main]
 permissions:
   contents: write
 jobs:
