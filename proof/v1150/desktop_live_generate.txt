@@ -1,0 +1,7 @@
+model=sana
+service=Pollinations Free API Classic (keyless)
+url=https://image.pollinations.ai/prompt/a%20warm%20paper%20receipt%20on%20a%20wooden%20table%2C%20soft%20daylight%2C%20clear%20text%20lines?width=768&height=768&seed=123456&nologo=true
+request=GET image.pollinations.ai/prompt/a%20warm%20paper%20receipt%20on%20a%20wooden%20table%2C%20soft%20daylight%2C%20clear%20text%20lines?width=768&height=768&seed=123456&nologo=true HTTP 200 image/jpeg
+prompt=a warm paper receipt on a wooden table, soft daylight, clear text lines
+file=desktop-receipt.jpg
+bytes=52041

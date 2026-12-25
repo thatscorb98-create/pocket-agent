@@ -1,0 +1,8 @@
+shared store file-record proof
+source=phone-side record shape {name: receipt.jpg, botId: 1, createdAt: 1899999999000}
+remote path=store/files.json.enc
+remote encrypted prefix=R1: plaintext_leak=false
+push ok=true pull ok=true
+remote record={"id":"dphone0001-files-receipt.jpg","updatedAt":1899999999000,"deleted":false,"data":{"botId":1,"createdAt":1899999999000,"name":"receipt.jpg"}}
+laptop db.files=[{"name":"receipt.jpg","botId":1,"createdAt":1899999999000}]
+laptop saw receipt.jpg=true

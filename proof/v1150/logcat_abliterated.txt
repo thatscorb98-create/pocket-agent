@@ -1,0 +1,4 @@
+12-25 11:16:58.664 21606 21623 I RookImage: provider=pollinations model=sana http=200 ms=4850 bytes=47349 type=image/jpeg
+12-25 11:17:54.484 21606 21623 I RookImage: provider=pollinations model=sana http=503 ms=2489 bytes=0
+12-25 11:19:27.786 21606 21623 I RookImage: provider=pollinations model=sana http=200 ms=4403 bytes=78337 type=image/jpeg
+12-25 11:21:23.386 21606 21623 I RookImage: provider=pollinations model=sana http=200 ms=4319 bytes=69955 type=image/jpeg

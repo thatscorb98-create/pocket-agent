@@ -1,0 +1,109 @@
+{
+  "model": "sana",
+  "provider": "Pollinations Free API Classic (https://image.pollinations.ai/prompt/)",
+  "key": "none: keyless public endpoint; no baked key used for image calls",
+  "baked_key_probes": {
+    "gemini_image_models": "gemini-2.5-flash-image, gemini-3-pro-image-preview, gemini-3-pro-image, gemini-3.1-flash-image-preview, gemini-3.1-flash-image, gemini-3.1-flash-lite-image all returned HTTP 429 free_tier quota 0",
+    "nvidia_image_models": "flux-3-image-klein / flux.2-klein-4b returned HTTP 200 finishReason CONTENT_FILTERED and a blank 6,428-byte white 1024x1024 JPEG; edits require example_id (Expected: example_id, got: base64)",
+    "kitani_models": "text-only model list; no image model",
+    "conclusion": "no baked key covers image generation or arbitrary image editing; Pollinations sana is the only live working real-image path"
+  },
+  "generate": {
+    "mode": "Normal (same tool and calls in Abliterated)",
+    "prompt": "Draw a warm paper receipt on a wooden table",
+    "request": {
+      "method": "GET",
+      "url": "https://image.pollinations.ai/prompt/Draw%20a%20warm%20paper%20receipt%20on%20a%20wooden%20table?width=768&height=768&seed=<epoch%201000000>&nologo=true",
+      "headers": {
+        "User-Agent": "Rook/1.15.0"
+      }
+    },
+    "response": {
+      "http": 200,
+      "content_type": "image/jpeg",
+      "bytes": 47349,
+      "file": "receipt.jpg",
+      "ms": 4850,
+      "log": "RookImage: provider=pollinations model=sana http=200 ms=4850 bytes=47349 type=image/jpeg"
+    },
+    "picture": "phone_normal_generate_receipt.jpg"
+  },
+  "edit": {
+    "instruction": "make the receipt look old",
+    "method": "baked Normal vision model rewrites instruction + source picture into one prompt, then Pollinations sana generates; true img2img with baked keys is unavailable",
+    "request": {
+      "method": "GET",
+      "url": "https://image.pollinations.ai/prompt/<rewritten%20prompt>?width=768&height=768&seed=<epoch%201000000>&nologo=true"
+    },
+    "response": {
+      "http": 200,
+      "content_type": "image/jpeg",
+      "bytes": 78337,
+      "file": "edited-receipt.jpg",
+      "ms": 4403,
+      "log": "RookImage: provider=pollinations model=sana http=200 ms=4403 bytes=78337 type=image/jpeg"
+    },
+    "picture": "phone_normal_edit_old_receipt.jpg"
+  },
+  "abliterated": {
+    "prompt": "Draw a sepia old receipt on a wooden table",
+    "response": {
+      "http": 200,
+      "content_type": "image/jpeg",
+      "bytes": 69955,
+      "file": "receipt.jpg (cache/incognito_files, wiped on exit)",
+      "ms": 4319,
+      "log": "RookImage: provider=pollinations model=sana http=200 ms=4319 bytes=69955 type=image/jpeg"
+    },
+    "picture": "phone_abliterated_generate_receipt.jpg",
+    "store_hashes_before": "abliterated_before.txt",
+    "store_hashes_after": "abliterated_after.txt (identical; temp folder gone; no Normal chat/store row)"
+  },
+  "forced_failure": {
+    "request": "make the receipt look old (edit generation call)",
+    "response": {
+      "http": 503,
+      "bytes": 0,
+      "ms": 2489
+    },
+    "reply": "Could not edit the picture. Failing step: image generation. The free image service returned HTTP 503. Try again in a moment.",
+    "picture": "phone_06_edit_failure.png",
+    "no_text_stand_in": "no image card and no file created on failure"
+  },
+  "files_and_sync": {
+    "phone_files_list": "edited-receipt.jpg (76.5 KB), receipt.jpg (46.2 KB)",
+    "phone_file_meta_rows": [
+      [
+        "receipt.jpg",
+        1,
+        1798197419082
+      ],
+      [
+        "edited-receipt.jpg",
+        1,
+        1798197567998
+      ]
+    ],
+    "shared_store_proof": "sync_file_record_proof.txt (phone record shape -> encrypted store/files.json.enc -> laptop db.files receipt.jpg)"
+  },
+  "release": {
+    "phone": {
+      "tag": "v1.15.0",
+      "artifact": "pocket-agent.apk",
+      "bytes": 4899453,
+      "sha256": "c9db5ca1ddaa097ec04f17c0e51f682d6ecbfe0dbffd33e2a35b42f03861330a",
+      "versionCode": 27,
+      "versionName": "1.15.0",
+      "install_over": "official v1.14.0 (versionCode 26) -> v1.15.0 (versionCode 27): Success, same cert CN=Pocket CI SHA-256 dfc2e79da5669ca59dfb7993b27d0d624703703841359d7e1995145856012eb9"
+    },
+    "desktop": {
+      "tag": "desktop-v0.6.0",
+      "target": "970fb6d8abe8f4d9953be9651d70fc043c9f1389",
+      "CI": "completed success; live desktop make_image call passed and uploaded artifact"
+    },
+    "ci": {
+      "android_run": "51774607668 (attempt 3 success)",
+      "desktop_run": "51774691435 success"
+    }
+  }
+}
