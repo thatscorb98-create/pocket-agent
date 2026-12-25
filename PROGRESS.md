@@ -4,7 +4,7 @@ Newest first. Each entry says what changed, what passed, and what is open.
 
 ## 2026-12-25 - Milestone 27: Rook real images (phone v1.15.0, desktop v0.6.0)
 
-Status: implementation, unit tests and live probes done; emulator/desktop live proof and CI release pending.
+Status: done. Live emulator proof, desktop live CI generate, CI green, releases v1.15.0 and desktop-v0.6.0 published, install-over from v1.14.0 verified.
 
 Done:
 1. Backup branch `backup-before-real-images-v1150` created from live main `2d5fb583` (after v1.14.0).
@@ -13,9 +13,13 @@ Done:
 4. Desktop: `endpoints.js` model/size URL; `tools.js` unified generate/edit/source/size/errors and vision rewrite fallback; `agent.js`/`prompt.js` labels and rules; `main.js`/`preload.js` `fileDataUrl` and Memory files/shared records; renderer real thumbnail, lightbox, Memory files section, Photos note. `tools.test.js` edit/size/error tests. Desktop suite locally 73 pass, 2 smoke skipped, 0 fail.
 5. Versions bumped: phone 1.15.0 versionCode 27; desktop 0.6.0; desktop workflow artifact/tag names and docs updated.
 
-Open / unverified:
-- Live emulator generate/edit/failure/Abliterated proof, files list + shared sync to laptop, desktop live generate, CI green, install-over from v1.14.0 and final release assets pending.
-- True image-to-image with baked keys is unavailable; edit is vision-model rewrite plus Pollinations generation and is reported honestly.
+Final proof:
+- Phone live Normal generate: receipt.jpg 47,349 bytes, HTTP 200 image/jpeg, model sana (RookImage log); Normal edit "make the receipt look old": edited-receipt.jpg 78,337 bytes, HTTP 200; forced failure HTTP 503 reply named `Failing step: image generation` with no picture or text stand-in; Files list showed both images and `file_meta` recorded both rows. Proof branch `proof-v1150-discovery` folder `proof/v1150/`.
+- Abliterated: receipt.jpg 69,955 bytes made in cache/incognito_files; after switching back to Normal the temp folder was gone, DB and Documents hashes were identical, and the Abliterated chat was absent from Normal.
+- Shared store: `out/v1150/sync_file_proof.js` pushed the phone-shape file record through `store/files.json.enc` and the laptop db.files received receipt.jpg.
+- Desktop: `desktop/test/real-image.smoke.test.js` live call passed in Windows CI run 51774691435 and local VM proof saved 52,041-byte desktop-live-generate.jpg.
+- CI: Android run 51774607668 attempt 3 success; Desktop run 51774691435 success. Release v1.15.0 APK 4,899,453 bytes sha256 c9db5ca1ddaa097ec04f17c0e51f682d6ecbfe0dbffd33e2a35b42f03861330a versionCode 27; install-over from official v1.14.0 (same cert) succeeded. desktop-v0.6.0 assets Rook-Setup-0.6.0.exe (87,899,377 bytes) and Rook-0.6.0-win.zip (121,747,671 bytes).
+- True image-to-image with baked keys is unavailable; edit is vision-model rewrite plus Pollinations generation and is reported honestly. Real GitHub sign-in sync on the phone was not run; shared store file-record proof used desktop sync code with phone record shape.
 
 ## 2026-12-25 - Milestone 26: Rook Save as skill (phone v1.14.0, desktop v0.5.0)
 

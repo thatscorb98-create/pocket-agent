@@ -11,7 +11,8 @@ Rook phone 1.15.0: real pictures in chat, in Normal and Abliterated (piece 15).
 - **Chat and UI**: `MainActivity.startImageTurn` shows a small "Making/Editing the picture: ..." step line, records Normal files (`db.recordFile`, `SyncHooks.saved`), keeps Abliterated temp-only, and reports explicit step errors. `ChatAdapter.kt`/`item_file_offer.xml` show real image previews fitting 390x844; tap opens the full-size `FileViewerActivity`; generated files appear in Files and sync as file records.
 - **Agent**: `Agent.kt` describe says "Making/Editing the picture: ..." and prompt covers generate/edit/source/one image/user's words/no text stand-in, same in both modes.
 - **Tests**: new `RealImagesTest.kt` (edit classification, source matching, user-words prompt, size, tool generate, tool edit, Abliterated temp-only, failing-step errors and no file on failure). Full local phone suite passes.
-- **Desktop 0.6.0**: same unified tool, thumbnail/lightbox, files list and shared file records; `desktop/test/tools.test.js` edit/error tests pass.
+- **Desktop 0.6.0**: same unified tool, thumbnail/lightbox, files list and shared file records; `desktop/test/tools.test.js` edit/error tests pass; Windows CI live generate proved same call.
+- **Proof and release**: emulator live generate 47,349-byte receipt.jpg (HTTP 200, model sana), live edit edited-receipt.jpg 78,337 bytes, forced HTTP 503 failure named `Failing step: image generation` with no stand-in, Files list and `file_meta` rows, Abliterated 69,955-byte temp-only picture with identical DB/Documents hashes and temp wiped on exit; desktop live generate 52,041 bytes; shared store file record sync proof. APK 4,899,453 bytes sha256 `c9db5ca1ddaa097ec04f17c0e51f682d6ecbfe0dbffd33e2a35b42f03861330a`, versionCode 27, install-over from v1.14.0 success; Android CI run 51774607668 success, Desktop CI run 51774691435 success. Proof files in `proof-v1150-discovery` branch `proof/v1150/`.
 
 ## Desktop 0.6.0 - 2026-12-25
 
