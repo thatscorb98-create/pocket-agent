@@ -359,7 +359,7 @@ class FileViewerActivity : AppCompatActivity() {
             val head = simpleText("Slide ${i + 1}", 14f, palette.textSecondary)
             head.setPadding(0, dp(8), 0, dp(4))
             box.addView(head)
-            val lines = slide.lines()
+            val lines = slide.substringAfter('\n').trim().lines()
             if (lines.isNotEmpty()) {
                 val t = simpleText(lines.first(), 17f, palette.textPrimary)
                 t.setTypeface(Typeface.DEFAULT, Typeface.BOLD)
