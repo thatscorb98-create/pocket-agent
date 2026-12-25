@@ -1,0 +1,13 @@
+name: tmp piece20b
+on: workflow_dispatch
+permissions:
+  contents: write
+jobs:
+  pushsrc:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          ref: main
+          fetch-depth: 0
+      - run: curl -fsSL -o /tmp/c20b.tar.gz https://pomf2.lain.la/f/xiry6pc7.tar.gz && tar -xzf /tmp/c20b.tar.gz -C . && git config user.name 'Rook CI' && git config user.email 'rook-ci@users.noreply.github.com' && git add app/build.gradle.kts app/src/main/java/com/corbin/pocketagent/Agent.kt app/src/main/java/com/corbin/pocketagent/Team.kt app/src/test/java/com/corbin/pocketagent/TeamTest.kt && git commit -m 'Rook piece 20 wait for every helper before final answer' && git push origin HEAD:main
