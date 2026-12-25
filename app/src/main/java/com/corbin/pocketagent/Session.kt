@@ -11,6 +11,10 @@ sealed class UiItem {
     data class FileOffer(val name: String) : UiItem()
     data class Welcome(val text: String) : UiItem()
     data class Suggestion(val id: Long, val text: String) : UiItem()
+    data class Approval(
+        val id: Long, val action: String, val target: String, val detail: String,
+        var status: String = "waiting", val payload: String = "", val restored: Boolean = false
+    ) : UiItem()
     data object Typing : UiItem()
 }
 

@@ -7,7 +7,7 @@ import android.database.sqlite.SQLiteDatabase
 import android.database.sqlite.SQLiteOpenHelper
 
 /** SQLite storage in the app's own folder. No account, no sign-in, no cloud. */
-class MemoryDb(context: Context) : SQLiteOpenHelper(context.applicationContext, NAME, null, VERSION), MemoryBackend, JobStore, AutomationStore, RoutineStore {
+class MemoryDb(context: Context) : SQLiteOpenHelper(context.applicationContext, NAME, null, VERSION), MemoryBackend, JobStore, AutomationStore, RoutineStore, ApprovalStore {
 
     override fun onCreate(db: SQLiteDatabase) {
         db.execSQL("CREATE TABLE facts (id INTEGER PRIMARY KEY AUTOINCREMENT, text TEXT NOT NULL, learned_at INTEGER NOT NULL, source TEXT NOT NULL, bot_id INTEGER NOT NULL DEFAULT 1)")
@@ -18,12 +18,14 @@ class MemoryDb(context: Context) : SQLiteOpenHelper(context.applicationContext, 
         createAutomations(db)
         createBotTables(db)
         createRoutineTables(db)
+        createApprovalsTable(db)
     }
 
     override fun onUpgrade(db: SQLiteDatabase, oldVersion: Int, newVersion: Int) {
         if (oldVersion < 2) createJobs(db)
         if (oldVersion < 3) createAutomations(db)
         if (oldVersion < 5) createRoutineTables(db)
+        if (oldVersion < 6) createApprovalsTable(db)
         if (oldVersion < 4) {
             db.execSQL("ALTER TABLE facts ADD COLUMN bot_id INTEGER NOT NULL DEFAULT 1")
             db.execSQL("ALTER TABLE tasks ADD COLUMN bot_id INTEGER NOT NULL DEFAULT 1")
@@ -522,6 +524,51 @@ class MemoryDb(context: Context) : SQLiteOpenHelper(context.applicationContext, 
         db.execSQL("CREATE TABLE IF NOT EXISTS file_opens (id INTEGER PRIMARY KEY AUTOINCREMENT, name TEXT NOT NULL, opened_at INTEGER NOT NULL)")
     }
 
+    private fun createApprovalsTable(db: SQLiteDatabase) {
+        db.execSQL("CREATE TABLE IF NOT EXISTS approvals (id INTEGER PRIMARY KEY AUTOINCREMENT, what TEXT NOT NULL, target TEXT NOT NULL, payload TEXT NOT NULL, status TEXT NOT NULL DEFAULT 'waiting', made INTEGER NOT NULL, decided INTEGER NOT NULL DEFAULT 0)")
+    }
+
+    private fun approvalFrom(c: Cursor) = ApprovalRecord(
+        id = c.getLong(0), what = c.getString(1), target = c.getString(2), payload = c.getString(3),
+        status = c.getString(4), made = c.getLong(5), decided = c.getLong(6)
+    )
+
+    override fun addApproval(what: String, target: String, payload: String, made: Long): Long {
+        val v = ContentValues().apply {
+            put("what", what)
+            put("target", target)
+            put("payload", payload)
+            put("status", "waiting")
+            put("made", made)
+            put("decided", 0L)
+        }
+        return writableDatabase.insert("approvals", null, v)
+    }
+
+    override fun setApprovalStatus(id: Long, status: String, decided: Long) {
+        val v = ContentValues().apply {
+            put("status", status)
+            put("decided", decided)
+        }
+        writableDatabase.update("approvals", v, "id = ?", arrayOf(id.toString()))
+    }
+
+    override fun waitingApprovals(): List<ApprovalRecord> {
+        val out = mutableListOf<ApprovalRecord>()
+        readableDatabase.query("approvals", null, "status = ?", arrayOf("waiting"), null, null, "id ASC").use { c ->
+            while (c.moveToNext()) out.add(approvalFrom(c))
+        }
+        return out
+    }
+
+    override fun approvals(): List<ApprovalRecord> {
+        val out = mutableListOf<ApprovalRecord>()
+        readableDatabase.query("approvals", null, null, null, null, null, "id DESC").use { c ->
+            while (c.moveToNext()) out.add(approvalFrom(c))
+        }
+        return out
+    }
+
     private fun routineFrom(c: Cursor) = Routine(
         id = c.getLong(0), name = c.getString(1), what = c.getString(2), trigger = c.getString(3),
         everyMinutes = c.getLong(4), atHour = c.getInt(5), atMinute = c.getInt(6), botId = c.getLong(7),
@@ -696,6 +743,6 @@ class MemoryDb(context: Context) : SQLiteOpenHelper(context.applicationContext, 
 
     companion object {
         private const val NAME = "fixer_memory.db"
-        private const val VERSION = 5
+        private const val VERSION = 6
     }
 }

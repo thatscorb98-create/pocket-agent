@@ -11,8 +11,10 @@ android {
         applicationId = "com.corbin.pocketagent"
         minSdk = 26
         targetSdk = 35
-        versionCode = 17
-        versionName = "1.5.0"
+        versionCode = 18
+        versionName = "1.6.0"
+        // Real GitHub API by default; a local stub can be set for emulator proof builds only.
+        manifestPlaceholders["githubApiBase"] = System.getenv("ROOK_GITHUB_API_BASE") ?: "https://api.github.com"
 
         // Built-in model keys come from the build environment only (GitHub Actions secrets).
         // They are never in the repo and never printed in logs.

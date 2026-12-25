@@ -23,6 +23,9 @@ class ChatAdapter : RecyclerView.Adapter<RecyclerView.ViewHolder>() {
     /** Called when Corbin taps Answer on an ask card. */
     var onAskAnswer: ((Long, String) -> Unit)? = null
 
+    /** Called when Corbin taps Approve (true) or Deny (false) on an approval card. */
+    var onApprovalDecide: ((Long, Boolean) -> Unit)? = null
+
     /** Called when Corbin taps the button on a phone setup card. */
     var onOpenPhoneSettings: (() -> Unit)? = null
 
@@ -82,6 +85,7 @@ class ChatAdapter : RecyclerView.Adapter<RecyclerView.ViewHolder>() {
         is UiItem.FileOffer -> 5
         is UiItem.Welcome -> 6
         is UiItem.Suggestion -> 8
+        is UiItem.Approval -> 9
         UiItem.Typing -> 7
     }
 
@@ -96,6 +100,7 @@ class ChatAdapter : RecyclerView.Adapter<RecyclerView.ViewHolder>() {
             5 -> R.layout.item_file_offer
             6 -> R.layout.item_welcome
             8 -> R.layout.item_suggestion
+            9 -> R.layout.item_approval
             else -> R.layout.item_typing
         }
         val view = inflater.inflate(layout, parent, false)
@@ -404,6 +409,49 @@ class ChatAdapter : RecyclerView.Adapter<RecyclerView.ViewHolder>() {
                 dis.stateListAnimator = null
                 Ui.quietButton(dis, palette, density, 12f)
                 dis.setOnClickListener { onSuggestionDismiss?.invoke(item.id) }
+            }
+            is UiItem.Approval -> {
+                val card = holder.itemView.findViewById<LinearLayout>(R.id.approvalCard)
+                card.background = Ui.cardBackground(density, palette.cardTop, palette.cardBottom, palette.cardStroke, 20f)
+                Ui.elevate(card, density, 1f, null)
+                val heading = holder.itemView.findViewById<TextView>(R.id.approvalHeading)
+                heading.text = "Approval needed"
+                heading.setTextColor(palette.accentTop)
+                val what = holder.itemView.findViewById<TextView>(R.id.approvalWhat)
+                what.text = item.action
+                what.setTextColor(palette.textOnCard)
+                val target = holder.itemView.findViewById<TextView>(R.id.approvalTarget)
+                target.text = if (item.target.isBlank()) "" else "Where: " + item.target
+                target.setTextColor(palette.textSecondary)
+                target.visibility = if (item.target.isBlank()) View.GONE else View.VISIBLE
+                val detail = holder.itemView.findViewById<TextView>(R.id.approvalDetail)
+                detail.text = item.detail
+                detail.setTextColor(palette.textOnCard)
+                detail.visibility = if (item.detail.isBlank()) View.GONE else View.VISIBLE
+                val row = holder.itemView.findViewById<LinearLayout>(R.id.approvalButtons)
+                val approve = holder.itemView.findViewById<Button>(R.id.approvalApprove)
+                val deny = holder.itemView.findViewById<Button>(R.id.approvalDeny)
+                val status = holder.itemView.findViewById<TextView>(R.id.approvalStatus)
+                approve.text = "Approve"
+                approve.stateListAnimator = null
+                Ui.primaryButton(approve, palette, density, 13f)
+                deny.text = "Deny"
+                deny.stateListAnimator = null
+                Ui.quietButton(deny, palette, density, 13f)
+                if (item.status == "waiting") {
+                    row.visibility = View.VISIBLE
+                    status.visibility = View.GONE
+                    approve.isEnabled = true
+                    deny.isEnabled = true
+                    approve.setOnClickListener { onApprovalDecide?.invoke(item.id, true) }
+                    deny.setOnClickListener { onApprovalDecide?.invoke(item.id, false) }
+                } else {
+                    row.visibility = View.GONE
+                    status.visibility = View.VISIBLE
+                    val approved = item.status == "approved"
+                    status.text = if (approved) "Approved" else "Denied. Cancelled."
+                    status.setTextColor(if (approved) palette.successText else palette.errorText)
+                }
             }
             UiItem.Typing -> {
                 val card = holder.itemView.findViewById<LinearLayout>(R.id.typingCard)

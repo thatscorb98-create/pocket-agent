@@ -41,6 +41,9 @@
         android:supportsRtl="true"
         android:theme="@style/Theme.Pocket"
         android:usesCleartextTraffic="false">
+        <meta-data
+            android:name="rook.github.api"
+            android:value="${githubApiBase}" />
 
         <activity
             android:name=".MainActivity"
@@ -185,6 +188,12 @@
             android:name=".MediaActivity"
             android:exported="false"
             android:label="Media" />
+
+        <activity
+            android:name=".ConnectorsActivity"
+            android:exported="false"
+            android:label="Connectors"
+            android:windowSoftInputMode="adjustResize" />
 
         <activity
             android:name=".RoutineActivity"

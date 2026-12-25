@@ -109,6 +109,8 @@ class MainActivity : AppCompatActivity() {
     private var speaking = false
     private var voiceStatusError = false
     private var activeJob: Job? = null
+    private lateinit var approvalRegistry: ApprovalRegistry
+    private var approvalGate: ApprovalGate? = null
     private var stoppedByUser = false
     private var phoneSetupAdded = false
     private val mainHandler = Handler(Looper.getMainLooper())
@@ -250,6 +252,17 @@ class MainActivity : AppCompatActivity() {
         JobApp.context = applicationContext
         activeBot = BotRules.resolveActive(db.bots(), BotPrefs.active(this))
         memory = MemoryService(db, incognito = { store.isIncognito() }, botId = activeBot.id)
+        GitHubSession.store = PrefsGitHubStore(this)
+        try {
+            val meta = packageManager.getApplicationInfo(packageName, android.content.pm.PackageManager.GET_META_DATA).metaData
+            val ghBase = meta?.getString("rook.github.api") ?: ""
+            if (ghBase.startsWith("http")) GitHubSession.apiBase = ghBase
+        } catch (e: Exception) { }
+        McpStore.prefs = McpPrefs(this)
+        approvalRegistry = ApprovalRegistry()
+        val gate = ApprovalGate(db, { store.isIncognito() }) { req, rec -> showApproval(req, rec) }
+        approvalGate = gate
+        ApprovalBridge.gate = gate
 
         adapter = ChatAdapter()
         adapter.onSaveSkill = { text -> saveSkillFromCard(text) }
@@ -288,6 +301,7 @@ class MainActivity : AppCompatActivity() {
                 }
             }
         }
+        adapter.onApprovalDecide = { id, approve -> decideApproval(id, approve) }
         adapter.onAskAnswer = { id, answer ->
             AskBridge.registry.answer(id, answer)
             val idx = store.items().indexOfFirst { it is UiItem.Ask && it.id == id }
@@ -534,6 +548,10 @@ class MainActivity : AppCompatActivity() {
         adapter.onDeleteItem = null
         adapter.imageLoader = null
         AskBridge.show = null
+        adapter.onApprovalDecide = null
+        ApprovalBridge.gate = null
+        approvalGate = null
+        approvalRegistry.cancelAll()
         AttachBridge.pick = null
         PhoneBridge.enabledCheck = { false }
         PhoneBridge.onWorkingChanged = null
@@ -559,6 +577,78 @@ class MainActivity : AppCompatActivity() {
         }
         store.onAppLeft()
         super.onDestroy()
+    }
+
+    /** Shows an approval card in chat and waits for Approve or Deny. Called by the approval gate. */
+    private suspend fun showApproval(req: ApprovalRequest, rec: ApprovalRecord): Boolean {
+        val uiId = if (rec.id > 0) rec.id else approvalRegistry.newTransientId()
+        val d = approvalRegistry.register(uiId)
+        runOnUiThread {
+            store.items().add(UiItem.Approval(uiId, req.action, req.target, req.detail, "waiting", rec.payload, restored = false))
+            notifyAndScroll()
+        }
+        return try {
+            d.await()
+        } finally {
+            approvalRegistry.decide(uiId, false)
+        }
+    }
+
+    /** Approve or Deny tapped on an approval card. */
+    private fun decideApproval(id: Long, approve: Boolean) {
+        val items = store.items()
+        val idx = items.indexOfFirst { it is UiItem.Approval && it.id == id }
+        if (idx < 0) return
+        val item = items[idx] as UiItem.Approval
+        if (item.status != "waiting") return
+        item.status = if (approve) "approved" else "denied"
+        adapter.notifyItemChanged(idx)
+        if (id > 0) {
+            try { db.setApprovalStatus(id, item.status, System.currentTimeMillis()) } catch (e: Exception) { }
+        }
+        val live = approvalRegistry.decide(id, approve)
+        if (!live) {
+            // Card restored after a restart: nothing is waiting in memory, so run or cancel it here.
+            lifecycleScope.launch {
+                val line = if (approve) {
+                    val tool = ApprovalPayload.tool(item.payload)
+                    if (tool.isBlank()) "Denied: cancelled — ${item.action}."
+                    else {
+                        try {
+                            val tools = ToolRunner(
+                                memory = memory,
+                                files = fileStore,
+                                agentName = "main",
+                                depth = 0,
+                                onFileMade = { file -> offerMadeFile(file) },
+                                onSkillUsed = { }
+                            )
+                            val call = ToolCall(tool, ApprovalPayload.args(item.payload))
+                            val res = withContext(Dispatchers.IO) {
+                                ApprovalBridge.replayApproved { tools.run(call) }
+                            }
+                            res.text
+                        } catch (e: Exception) {
+                            "Error: " + (e.message ?: "the approved action failed.")
+                        }
+                    }
+                } else "Denied: cancelled — ${item.action}."
+                appendAssistantLine(line)
+            }
+        }
+        scrollToBottom()
+    }
+
+    /** Adds a plain Rook line to the chat and saves it in Normal mode. */
+    private fun appendAssistantLine(text: String) {
+        runOnUiThread {
+            store.items().add(UiItem.Agent(text))
+            if (!store.isIncognito()) {
+                store.history().add(ChatMessage("assistant", text))
+                try { memory.saveMessage("assistant", text) } catch (e: Exception) { }
+            }
+            notifyAndScroll()
+        }
     }
 
     private fun openSettings() {
@@ -652,6 +742,7 @@ class MainActivity : AppCompatActivity() {
         val leavingAbliterated = store.isIncognito()
         val hadTempFiles = fileStore.hasTempFiles()
         if (newMode == Mode.ABLITERATED) {
+            approvalRegistry.cancelAll()
             fileStore.wipeTemp()
         } else if (leavingAbliterated) {
             // Leaving the mode wipes the incognito session now, not only when the app closes.
@@ -1205,6 +1296,24 @@ class MainActivity : AppCompatActivity() {
                 if (m.role == "user") store.items().add(UiItem.User(m.content))
                 else store.items().add(UiItem.Agent(m.content))
             }
+        }
+        if (!store.isIncognito()) {
+            try {
+                for (rec in approvalGate?.restoreWaiting().orEmpty()) {
+                    val payload = rec.payload
+                    store.items().add(
+                        UiItem.Approval(
+                            id = rec.id,
+                            action = ApprovalPayload.action(payload),
+                            target = ApprovalPayload.target(payload),
+                            detail = ApprovalPayload.detail(payload),
+                            status = "waiting",
+                            payload = payload,
+                            restored = true
+                        )
+                    )
+                }
+            } catch (e: Exception) { }
         }
         loggedMessageCount = store.history().size
         try { db.markRoutineRunsShownForBot(activeBot.id) } catch (e: Exception) { }

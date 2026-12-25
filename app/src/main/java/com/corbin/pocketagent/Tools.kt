@@ -578,9 +578,13 @@ class ToolRunner(
                     if (bad != null) ToolResult("Error: $bad", false)
                     else {
                         val preview = GmailRules.draftPreview(to, subject, body)
-                        val answer = asker("Send this email? Reply YES to send, or NO to cancel.\n\n$preview")
-                        if (!isConfirmed(answer)) {
-                            ToolResult("Not sent: Corbin did not confirm the email draft." + (if (!answer.isNullOrBlank()) " He answered: $answer" else ""), false)
+                        val req = ApprovalTexts.email(to, subject, body, a.toString())
+                        val gate = ApprovalBridge.request(req)
+                        val allowed = if (gate != null) gate else isConfirmed(asker("Send this email? Reply YES to send, or NO to cancel.\n\n$preview"))
+                        if (!allowed) {
+                            val msg = if (gate != null) "Denied: email not sent. Corbin cancelled the approval card."
+                            else "Not sent: Corbin did not confirm the email draft."
+                            ToolResult(msg, false)
                         } else {
                             val r = gmailOps.send(to, subject, body)
                             ToolResult(r, !r.startsWith("Error"))
@@ -611,8 +615,12 @@ class ToolRunner(
                     val err = CalendarRules.validate(title, startMs, endMs, startRaw, endRaw)
                     if (err != null) ToolResult("Error: $err", false)
                     else {
-                        val r = calendarOps.phoneCreate(title, startMs!!, endMs!!, a.optString("location", ""), a.optString("description", ""))
-                        ToolResult(r, !r.startsWith("Error"))
+                        val gate = ApprovalBridge.request(ApprovalTexts.calendarEvent("calendar_create", "Create calendar event: $title", title, "$startRaw to $endRaw", a.toString()))
+                        if (gate == false) ToolResult("Denied: calendar event not created.", false)
+                        else {
+                            val r = calendarOps.phoneCreate(title, startMs!!, endMs!!, a.optString("location", ""), a.optString("description", ""))
+                            ToolResult(r, !r.startsWith("Error"))
+                        }
                     }
                 }
                 "calendar_update" -> {
@@ -626,16 +634,24 @@ class ToolRunner(
                     if (id <= 0) ToolResult("Error: calendar_update needs the phone event id (a number) from calendar_list.", false)
                     else if (err != null) ToolResult("Error: $err", false)
                     else {
-                        val r = calendarOps.phoneUpdate(id, title, startMs!!, endMs!!, a.optString("location", ""), a.optString("description", ""))
-                        ToolResult(r, !r.startsWith("Error"))
+                        val gate = ApprovalBridge.request(ApprovalTexts.calendarEvent("calendar_update", "Update calendar event #$id: $title", title, "$startRaw to $endRaw", a.toString()))
+                        if (gate == false) ToolResult("Denied: calendar event not updated.", false)
+                        else {
+                            val r = calendarOps.phoneUpdate(id, title, startMs!!, endMs!!, a.optString("location", ""), a.optString("description", ""))
+                            ToolResult(r, !r.startsWith("Error"))
+                        }
                     }
                 }
                 "calendar_delete" -> {
                     val id = a.optLong("id", -1L)
                     if (id <= 0) ToolResult("Error: calendar_delete needs the phone event id (a number) from calendar_list.", false)
                     else {
-                        val r = calendarOps.phoneDelete(id)
-                        ToolResult(r, !r.startsWith("Error"))
+                        val gate = ApprovalBridge.request(ApprovalTexts.calendarEvent("calendar_delete", "Delete calendar event #$id", "Event #$id", "The event will be removed from the phone calendar.", a.toString()))
+                        if (gate == false) ToolResult("Denied: calendar event not deleted.", false)
+                        else {
+                            val r = calendarOps.phoneDelete(id)
+                            ToolResult(r, !r.startsWith("Error"))
+                        }
                     }
                 }
                 "gcal_list" -> {
@@ -651,8 +667,12 @@ class ToolRunner(
                     val err = CalendarRules.validate(title, startMs, endMs, startRaw, endRaw)
                     if (err != null) ToolResult("Error: $err", false)
                     else {
-                        val r = calendarOps.googleCreate(title, startMs!!, endMs!!, a.optString("location", ""), a.optString("description", ""))
-                        ToolResult(r, !r.startsWith("Error"))
+                        val gate = ApprovalBridge.request(ApprovalTexts.calendarEvent("gcal_create", "Create Google Calendar event: $title", title, "$startRaw to $endRaw", a.toString()))
+                        if (gate == false) ToolResult("Denied: Google Calendar event not created.", false)
+                        else {
+                            val r = calendarOps.googleCreate(title, startMs!!, endMs!!, a.optString("location", ""), a.optString("description", ""))
+                            ToolResult(r, !r.startsWith("Error"))
+                        }
                     }
                 }
                 "gcal_update" -> {
@@ -666,16 +686,24 @@ class ToolRunner(
                     if (id.isEmpty()) ToolResult("Error: gcal_update needs the Google event id from gcal_list.", false)
                     else if (err != null) ToolResult("Error: $err", false)
                     else {
-                        val r = calendarOps.googleUpdate(id, title, startMs!!, endMs!!, a.optString("location", ""), a.optString("description", ""))
-                        ToolResult(r, !r.startsWith("Error"))
+                        val gate = ApprovalBridge.request(ApprovalTexts.calendarEvent("gcal_update", "Update Google Calendar event: $title", title, "$startRaw to $endRaw", a.toString()))
+                        if (gate == false) ToolResult("Denied: Google Calendar event not updated.", false)
+                        else {
+                            val r = calendarOps.googleUpdate(id, title, startMs!!, endMs!!, a.optString("location", ""), a.optString("description", ""))
+                            ToolResult(r, !r.startsWith("Error"))
+                        }
                     }
                 }
                 "gcal_delete" -> {
                     val id = a.optString("id", "").trim()
                     if (id.isEmpty()) ToolResult("Error: gcal_delete needs the Google event id from gcal_list.", false)
                     else {
-                        val r = calendarOps.googleDelete(id)
-                        ToolResult(r, !r.startsWith("Error"))
+                        val gate = ApprovalBridge.request(ApprovalTexts.calendarEvent("gcal_delete", "Delete Google Calendar event", "Event $id", "The event will be removed from Google Calendar.", a.toString()))
+                        if (gate == false) ToolResult("Denied: Google Calendar event not deleted.", false)
+                        else {
+                            val r = calendarOps.googleDelete(id)
+                            ToolResult(r, !r.startsWith("Error"))
+                        }
                     }
                 }
                 "search_contacts" -> {
@@ -688,9 +716,12 @@ class ToolRunner(
                     val bad = ContactsRules.validateMessage(to, message)
                     if (bad != null) ToolResult("Error: $bad", false)
                     else {
-                        val answer = asker("Send this SMS? Reply YES to send, or NO to cancel.\n\n" + ContactsRules.confirmationText("", to, message))
-                        if (!isConfirmed(answer)) {
-                            ToolResult("Not sent: Corbin did not confirm the SMS." + (if (!answer.isNullOrBlank()) " He answered: $answer" else ""), false)
+                        val gate = ApprovalBridge.request(ApprovalTexts.sms(to, message, a.toString()))
+                        val allowed = if (gate != null) gate else isConfirmed(asker("Send this SMS? Reply YES to send, or NO to cancel.\n\n" + ContactsRules.confirmationText("", to, message)))
+                        if (!allowed) {
+                            val msg = if (gate != null) "Denied: SMS not sent. Corbin cancelled the approval card."
+                            else "Not sent: Corbin did not confirm the SMS."
+                            ToolResult(msg, false)
                         } else {
                             val r = contactOps.sendSms(to, message)
                             ToolResult(r, !r.startsWith("Error"))
@@ -702,12 +733,20 @@ class ToolRunner(
                     val message = a.optString("message", a.optString("text", "")).trim()
                     val bad = ContactsRules.validateMessage(to, message)
                     if (bad != null) ToolResult("Error: $bad", false)
-                    else ToolResult(contactOps.openSmsDraft(to, message), true)
+                    else {
+                        val gate = ApprovalBridge.request(ApprovalTexts.smsDraft(to, message, a.toString()))
+                        if (gate == false) ToolResult("Denied: SMS draft not opened.", false)
+                        else ToolResult(contactOps.openSmsDraft(to, message), true)
+                    }
                 }
                 "share_message" -> {
                     val text = a.optString("text", "").trim()
                     if (text.isEmpty()) ToolResult("Error: share_message needs text.", false)
-                    else ToolResult(contactOps.shareText(text), true)
+                    else {
+                        val gate = ApprovalBridge.request(ApprovalTexts.share(text, a.toString()))
+                        if (gate == false) ToolResult("Denied: text not shared.", false)
+                        else ToolResult(contactOps.shareText(text), true)
+                    }
                 }
                 "create_task" -> {
                     val title = a.optString("title", "").trim()
@@ -736,6 +775,10 @@ class ToolRunner(
                     val id = a.optLong("id", (a.optString("id", "").toLongOrNull() ?: -1L))
                     if (id <= 0) ToolResult("Error: ${call.name} needs a task id (a number) from list_tasks.", false)
                     else {
+                        if (call.name == "delete_task") {
+                            val gate = ApprovalBridge.request(ApprovalTexts.deleteTask("task #$id", a.toString()))
+                            if (gate == false) return ToolResult("Denied: task #$id was not deleted.", false)
+                        }
                         val r = when (call.name) {
                             "pause_task" -> automationOps.pause(id)
                             "resume_task" -> automationOps.resume(id)
@@ -746,8 +789,108 @@ class ToolRunner(
                         ToolResult(r, !r.startsWith("Error"))
                     }
                 }
+                "github_list_repos" -> withGitHub { c -> c.listRepos(intArg(a, "limit") ?: 20) }
+                "github_read_file" -> withGitHub { c ->
+                    c.readFile(a.optString("owner", "").trim(), a.optString("repo", "").trim(), a.optString("path", "").trim(), a.optString("ref", "").trim())
+                }
+                "github_list_issues" -> withGitHub { c ->
+                    c.listIssues(a.optString("owner", "").trim(), a.optString("repo", "").trim(), a.optString("state", "open").trim(), intArg(a, "limit") ?: 10)
+                }
+                "github_read_issue" -> withGitHub { c ->
+                    c.readIssue(a.optString("owner", "").trim(), a.optString("repo", "").trim(), intArg(a, "number") ?: 0)
+                }
+                "github_read_pull" -> withGitHub { c ->
+                    c.readPull(a.optString("owner", "").trim(), a.optString("repo", "").trim(), intArg(a, "number") ?: 0)
+                }
+                "github_create_issue" -> {
+                    val owner = a.optString("owner", "").trim()
+                    val repo = a.optString("repo", "").trim()
+                    val title = a.optString("title", "").trim()
+                    val body = a.optString("body", a.optString("text", "")).trim()
+                    if (owner.isEmpty() || repo.isEmpty() || title.isEmpty()) ToolResult("Error: github_create_issue needs owner, repo and title.", false)
+                    else {
+                        val req = ApprovalTexts.github("github_create_issue", "Create issue in $owner/$repo: $title", "$owner/$repo", "Title: $title\n$body", a.toString())
+                        val gate = ApprovalBridge.request(req)
+                        if (gate == null) ToolResult("Error: the approval card is not ready. Go back to the chat and try again.", false)
+                        else if (!gate) ToolResult("Denied: issue not created.", false)
+                        else withGitHub { c -> c.createIssue(owner, repo, title, body) }
+                    }
+                }
+                "github_comment" -> {
+                    val owner = a.optString("owner", "").trim()
+                    val repo = a.optString("repo", "").trim()
+                    val number = intArg(a, "number") ?: 0
+                    val body = a.optString("body", a.optString("text", "")).trim()
+                    if (owner.isEmpty() || repo.isEmpty() || number <= 0 || body.isEmpty()) ToolResult("Error: github_comment needs owner, repo, number and body.", false)
+                    else {
+                        val req = ApprovalTexts.github("github_comment", "Comment on #$number in $owner/$repo", "$owner/$repo", body, a.toString())
+                        val gate = ApprovalBridge.request(req)
+                        if (gate == null) ToolResult("Error: the approval card is not ready. Go back to the chat and try again.", false)
+                        else if (!gate) ToolResult("Denied: comment not posted.", false)
+                        else withGitHub { c -> c.comment(owner, repo, number, body) }
+                    }
+                }
+                "github_close_issue" -> {
+                    val owner = a.optString("owner", "").trim()
+                    val repo = a.optString("repo", "").trim()
+                    val number = intArg(a, "number") ?: 0
+                    if (owner.isEmpty() || repo.isEmpty() || number <= 0) ToolResult("Error: github_close_issue needs owner, repo and number.", false)
+                    else {
+                        val req = ApprovalTexts.github("github_close_issue", "Close issue #$number in $owner/$repo", "$owner/$repo", "The issue state changes to closed.", a.toString())
+                        val gate = ApprovalBridge.request(req)
+                        if (gate == null) ToolResult("Error: the approval card is not ready. Go back to the chat and try again.", false)
+                        else if (!gate) ToolResult("Denied: issue not closed.", false)
+                        else withGitHub { c -> c.closeIssue(owner, repo, number) }
+                    }
+                }
+                "mcp_list_tools" -> {
+                    val cfg = McpStore.config()
+                    if (cfg.url.isBlank()) ToolResult("No MCP server is set. Open Tools > Connectors and add one.", false)
+                    else {
+                        val r = withContext(kotlinx.coroutines.Dispatchers.IO) { McpClient(cfg.url, McpRules.parseHeaders(cfg.headers)).listTools() }
+                        ToolResult(r.text, r.ok)
+                    }
+                }
+                "mcp_call" -> {
+                    val toolName = a.optString("name", a.optString("tool", "")).trim()
+                    val cfg = McpStore.config()
+                    if (toolName.isEmpty()) ToolResult("Error: mcp_call needs name and arguments.", false)
+                    else if (cfg.url.isBlank()) ToolResult("No MCP server is set. Open Tools > Connectors and add one.", false)
+                    else {
+                        val arguments = a.optJSONObject("arguments") ?: try { org.json.JSONObject(a.optString("arguments", "{}")) } catch (e: Exception) { org.json.JSONObject() }
+                        val callOk = if (McpRules.isWrite(toolName)) {
+                            val req = ApprovalTexts.mcp(toolName, "Arguments: " + arguments.toString().take(400), a.toString())
+                            val gate = ApprovalBridge.request(req)
+                            gate == true
+                        } else true
+                        if (!callOk) ToolResult("Denied: MCP tool $toolName was not called.", false)
+                        else {
+                            val r = withContext(kotlinx.coroutines.Dispatchers.IO) { McpClient(cfg.url, McpRules.parseHeaders(cfg.headers)).callTool(toolName, arguments) }
+                            ToolResult(r.text, r.ok)
+                        }
+                    }
+                }
+                "request_payment" -> {
+                    val what = a.optString("what", a.optString("item", "")).trim()
+                    val amount = a.optString("amount", "").trim()
+                    val url = a.optString("url", "").trim()
+                    if (what.isEmpty() || amount.isEmpty() || !(url.startsWith("http://") || url.startsWith("https://"))) {
+                        ToolResult("Error: request_payment needs what, amount and an http(s) url.", false)
+                    } else {
+                        val req = ApprovalTexts.payment(what, amount, url, a.toString())
+                        val gate = ApprovalBridge.request(req)
+                        if (gate == null) ToolResult("Error: the approval card is not ready. Go back to the chat and try again.", false)
+                        else if (!gate) ToolResult("Denied: payment cancelled. Nothing was opened and no money moved.", false)
+                        else {
+                            var launched = false
+                            try { BrowserBridge.launch?.invoke(url); launched = true } catch (e: Exception) { launched = false }
+                            if (!launched) ToolResult("Rook cannot pay itself, and no browser was available to open $url. Open the payment page yourself.", false)
+                            else ToolResult("Rook cannot pay itself. Opened the payment page in the browser so Corbin can pay. Rook did not pay and stores no card number.", true)
+                        }
+                    }
+                }
                 else -> ToolResult(
-                    "Error: unknown tool '${call.name}'. Available tools: open_url, read_page, click, type_into, upload_file, scroll, wait_for, go_back, describe_screen, spawn_agent, send_message, read_inbox, remember, recall, make_file, make_image, write_file, list_files, share_file, attach_files, notify, ask, schedule_job, read_screen, tap_text, tap_xy, swipe, back, home, recents, open_app, read_sheet, summarize_sheet, read_image, extract_text, gmail_search, gmail_read, gmail_send, gmail_draft, calendar_list, calendar_create, calendar_update, calendar_delete, gcal_list, gcal_create, gcal_update, gcal_delete, search_contacts, send_sms, open_sms_draft, share_message, create_task, list_tasks, pause_task, resume_task, run_task_now, delete_task, task_history, use_skill, save_skill, list_skills.",
+                    "Error: unknown tool '${call.name}'. Available tools: open_url, read_page, click, type_into, upload_file, scroll, wait_for, go_back, describe_screen, spawn_agent, send_message, read_inbox, remember, recall, make_file, make_image, write_file, list_files, share_file, attach_files, notify, ask, schedule_job, read_screen, tap_text, tap_xy, swipe, back, home, recents, open_app, read_sheet, summarize_sheet, read_image, extract_text, gmail_search, gmail_read, gmail_send, gmail_draft, calendar_list, calendar_create, calendar_update, calendar_delete, gcal_list, gcal_create, gcal_update, gcal_delete, search_contacts, send_sms, open_sms_draft, share_message, create_task, list_tasks, pause_task, resume_task, run_task_now, delete_task, task_history, use_skill, save_skill, list_skills, github_list_repos, github_read_file, github_list_issues, github_read_issue, github_read_pull, github_create_issue, github_comment, github_close_issue, mcp_list_tools, mcp_call, request_payment.",
                     false
                 )
             }
@@ -756,6 +899,15 @@ class ToolRunner(
         } catch (e: Exception) {
             ToolResult("Error: ${e.message ?: "tool failed"}", false)
         }
+    }
+
+    /** Runs a read-only GitHub call when a token is saved; otherwise returns one plain line. */
+    private suspend fun withGitHub(block: suspend (GitHubClient) -> String): ToolResult {
+        val token = GitHubSession.token()
+        if (token.isNullOrBlank()) return ToolResult("GitHub is not connected. Open Tools > Connectors and tap Connect GitHub.", false)
+        val r = withContext(kotlinx.coroutines.Dispatchers.IO) { block(GitHubClient(token, base = GitHubSession.apiBase)) }
+        val bad = r.startsWith("Error") || r.startsWith("GitHub is unreachable") || r.startsWith("GitHub error") || r.startsWith("GitHub is not connected")
+        return ToolResult(r, !bad)
     }
 
     /** True when Corbin's answer to a confirmation card is a clear yes. */
@@ -823,7 +975,8 @@ class ToolRunner(
             "gmail_send", "gmail_draft", "send_sms", "open_sms_draft", "share_message",
             "calendar_create", "calendar_update", "calendar_delete",
             "gcal_create", "gcal_update", "gcal_delete",
-            "create_task", "pause_task", "resume_task", "run_task_now", "delete_task", "save_skill"
+            "create_task", "pause_task", "resume_task", "run_task_now", "delete_task", "save_skill",
+            "github_create_issue", "github_comment", "github_close_issue", "mcp_call", "request_payment"
         )
     }
 }

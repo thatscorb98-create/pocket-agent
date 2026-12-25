@@ -2,6 +2,28 @@
 
 Newest first. Each entry says what changed, what passed, and what is open.
 
+## 2026-12-25 - Milestone 17: Rook v1.6.0 (connectors and approvals)
+
+Status: released v1.6.0 (versionCode 18), CI green.
+
+Done:
+1. Backup branch `backup-before-v160` from live main `76de975` before edits. `samples/v150/` files added to main from the real v1.5.0 emulator files.
+2. New `Approvals.kt`: ApprovalRequest/Record/Store, ApprovalGate (nothing runs without Approve, Deny cancels, restart restore, Abliterated stores nothing), ApprovalRegistry, ApprovalBridge, ApprovalRules/Texts with plain lines. MemoryDb v6 adds additive `approvals` table.
+3. Approval cards in chat (`UiItem.Approval`, `item_approval.xml`, ChatAdapter): what, where, exact text/amount, Approve/Deny, status. MainActivity shows and persists cards, restores waiting cards on chat load, runs a restored approved action once, and rejects writes without approval.
+4. Tools gated: gmail_send, send_sms, open_sms_draft, share_message, calendar_create/update/delete, gcal_create/update/delete, delete_task, github writes, mcp_call, request_payment. Legacy confirmation fallback kept only when no approval UI is attached (unit tests).
+5. GitHub: `GitHubConnector.kt` with device flow (public client ID, no secret), connector state machine, private prefs token store, REST client for repos/file/issues/PRs and write tools. `ConnectorsActivity` in Tools hub: connect, code, open browser, poll, connected/disconnect; Google line, Notion/Slack not built, MCP server URL+headers and List tools, payment limitation.
+6. Custom MCP client `Mcp.kt` (JSON-RPC over streamable HTTP, JSON/SSE), tools mcp_list_tools/mcp_call with approval for write-named tools, unit tested with a local fake; not tested with a real third-party MCP server.
+7. Payment: request_payment approval card, Approve opens URL in browser, plain "Rook cannot pay itself" line; no card fields anywhere. README states the limit.
+8. Tests: `FeaturesV160Test.kt` 13 tests. Total 199 pass locally.
+9. Emulator proof 390x844: screenshots/v160/00-13. Real device flow start/poll against github.com (code C7B0-6CF0, Chrome opened; token step impossible without Corbin's login). Simulated token + local GitHub stub serving real fetched data (README 39,514 bytes, 9 repos); app did real reads through its client; denied GitHub issue card (no POST); approved calendar card (real phone event created); waiting card survived force-stop and approved once after restart.
+
+Open / unverified:
+- Real GitHub token completion and real authenticated GitHub reads/writes are NOT tested live. Connected state and tools used a simulated token and local stub with real GitHub data. A real issue was not created.
+- Real third-party MCP server not tested; only the local fake server in unit tests.
+- Abliterated hiding Normal approvals and storing nothing is unit-tested, not re-proven with a new emulator screenshot.
+- Notion and Slack are not built (by design). Google stays through existing path and 2SV requirement.
+- `samples/v150/` files added for Corbin to open in Google Sheets/Slides; those office-app checks remain open.
+
 ## 2026-12-25 - Milestone 16: Rook v1.5.0 (files and media)
 
 Status: released v1.5.0 (versionCode 17), CI green.

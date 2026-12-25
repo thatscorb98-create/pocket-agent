@@ -2,6 +2,33 @@
 
 All versions of Rook (formerly Fixer) for Android (`com.corbin.pocketagent`). Newest first.
 
+## 1.6.0 - 2026-12-25
+
+Rook 1.6.0: connectors and approvals (piece 5).
+
+### Approvals
+- New approval card in chat before Rook sends email/SMS/share text, opens an SMS draft, creates/updates/deletes calendar events or tasks, posts/comments/closes on GitHub, calls a writing MCP tool or spends money. Card shows what, where and the exact text or amount. Approve runs it; Deny cancels and Rook says so in one line.
+- SQLite v6 adds the `approvals` table (what, target, payload, status, made, decided) with a plain one-line record per approval. A waiting approval survives app restart and shows again on opening that chat; approving a restored card runs the saved action once. Abliterated mode stores nothing and hides waiting Normal approvals.
+
+### GitHub connector
+- Device flow with public client ID `Ov23li3oZlZx3H6k8bEl` (no secret): Tools > Connectors > Tap to connect GitHub shows the code, opens github.com/login/device in the browser, polls the token endpoint and stores the token in private SharedPreferences. Connected state shows the login and a Disconnect button.
+- Read tools: github_list_repos, github_read_file, github_list_issues, github_read_issue, github_read_pull. Write tools with approval cards: github_create_issue, github_comment, github_close_issue. Without a token the tools give one plain line and stay off.
+
+### Other connectors
+- Google (Gmail, Calendar, Drive, Docs, Sheets): existing connect path kept as is; Connectors says in one plain line that it stays blocked until Google 2-step verification is turned on. No second login path, no API keys.
+- Notion and Slack: not built in this release (each needs own app sign-up or a token from the user; breaks the no-setup rule). Listed in README and Connectors.
+- Custom MCP server: one URL plus headers, list tools, call tools over JSON-RPC/streamable HTTP; tool calls that write go through the approval card. Unit-tested against a local fake server, not tested against a real third-party MCP server.
+- Payments: no card field, no stored card number. `request_payment` stops with an approval card that hands off to the phone browser and says Rook cannot pay itself.
+
+### Samples
+- `samples/v150/chess-dues.xlsx` and `samples/v150/chess-club.pptx` committed byte-for-byte as written by the real writers in the v1.5.0 emulator run, for office-app checks.
+
+### Checks
+- 199 unit tests pass locally (186 existing + 13 new in FeaturesV160Test.kt).
+- Emulator 390x844 (debug + local mock model server), screenshots/v160/: real GitHub device flow start/poll (real code, Chrome opened; token step not completed because no GitHub login on emulator), Connected state and reads proved with a simulated token plus local GitHub stub serving real GitHub data (README 39,514 bytes, 9 repos); denied approval card (no POST); approved calendar card (real phone calendar event created after Approve); waiting approval restored after force-stop and approved once.
+- Not verified live: real GitHub device login/token on a real account, real authenticated GitHub reads/writes, real MCP server, physical phone.
+- CI green, release v1.6.0 (versionCode 18), install-over from v1.5.0 keeps data.
+
 ## 1.5.0 - 2026-12-25
 
 Rook 1.5.0: files and media (piece 4 of the gap plan).
