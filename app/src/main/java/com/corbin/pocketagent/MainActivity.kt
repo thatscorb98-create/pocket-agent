@@ -129,6 +129,13 @@ class MainActivity : AppCompatActivity() {
     private var phoneSetupAdded = false
     private var menuOverlay: View? = null
     private val mainHandler = Handler(Looper.getMainLooper())
+    private val syncPoll = object : Runnable {
+        override fun run() {
+            SyncManager.pull()
+            mainHandler.postDelayed(this, SyncRules.INTERVAL_MS)
+        }
+    }
+
     private val resultPoll = object : Runnable {
         override fun run() {
             deliverPendingResults()
@@ -288,6 +295,18 @@ class MainActivity : AppCompatActivity() {
             if (ghBase.startsWith("http")) GitHubSession.apiBase = ghBase
         } catch (e: Exception) { }
         McpStore.prefs = McpPrefs(this)
+        SyncManager.setup(this, db) { store.isIncognito() }
+        SyncHooks.onLocalChange = { SyncManager.requestSync() }
+        SyncManager.onPulled = {
+            if (!store.isIncognito() && store.mode == Mode.NORMAL && !busy) {
+                syncActiveBot()
+                refreshOpenTasks()
+                if (browser == null) {
+                    loadActiveChat()
+                    adapter.bind(store.items())
+                }
+            }
+        }
         approvalRegistry = ApprovalRegistry()
         val gate = ApprovalGate(db, { store.isIncognito() }) { req, rec -> showApproval(req, rec) }
         approvalGate = gate
@@ -554,10 +573,16 @@ class MainActivity : AppCompatActivity() {
         if (target > 0) openResultId = -1L
         mainHandler.removeCallbacks(resultPoll)
         mainHandler.postDelayed(resultPoll, 1500)
+        if (!store.isIncognito()) {
+            SyncManager.pull()
+            mainHandler.removeCallbacks(syncPoll)
+            mainHandler.postDelayed(syncPoll, SyncRules.INTERVAL_MS)
+        }
     }
 
     override fun onPause() {
         mainHandler.removeCallbacks(resultPoll)
+        mainHandler.removeCallbacks(syncPoll)
         browser?.flushCookies()
         super.onPause()
     }
@@ -607,6 +632,8 @@ class MainActivity : AppCompatActivity() {
         AskBridge.show = null
         adapter.onApprovalDecide = null
         CloudBridge.progress = null
+        SyncHooks.onLocalChange = null
+        SyncManager.onPulled = null
         CloudBridge.notice = null
         ApprovalBridge.gate = null
         approvalGate = null
@@ -2185,6 +2212,7 @@ class MainActivity : AppCompatActivity() {
             if (err != null) "Error: $err"
             else {
                 db.addSkill(activeBot.id, name.trim(), whenToUse.trim(), steps.trim(), System.currentTimeMillis())
+                SyncHooks.saved()
                 Toast.makeText(this, "Saved skill \"${name.trim()}\" for ${activeBot.name}.", Toast.LENGTH_SHORT).show()
                 "Saved"
             }
@@ -2207,6 +2235,7 @@ class MainActivity : AppCompatActivity() {
         if (!store.isIncognito()) {
             try {
                 db.recordFile(file.name, activeBot.id, System.currentTimeMillis())
+                SyncHooks.saved()
             } catch (e: Exception) {
             }
         }
@@ -2659,6 +2688,7 @@ class MainActivity : AppCompatActivity() {
                     setVoiceStatus("", false)
                 }
                 stoppedByUser = false
+                if (isNormal) SyncHooks.saved()
                 // The browser card stays in the chat after a job so Corbin can still read or use the page.
                 refreshSendState()
                 notifyAndScroll()
@@ -2774,6 +2804,7 @@ class MainActivity : AppCompatActivity() {
                 activeJob = null
                 if (stoppedByUser || voiceStatus.text?.toString().orEmpty().startsWith("Stopping")) setVoiceStatus("", false)
                 stoppedByUser = false
+                if (isNormal) SyncHooks.saved()
                 refreshSendState()
                 notifyAndScroll()
                 refreshOpenTasks()

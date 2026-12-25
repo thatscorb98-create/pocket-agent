@@ -2,6 +2,24 @@
 
 Newest first. Each entry says what changed, what passed, and what is open.
 
+## 2026-12-25 - Milestone 22: Rook v1.11.0 (shared memory sync layer, phone only)
+
+Status: built, local unit tests green; release v1.11.0 (versionCode 23) pending CI.
+
+Done:
+1. Backup branch `backup-before-v1110` created from live main `99e4fda` before edits.
+2. New `Sync.kt`: `SyncRules`, `SyncRecord`, `SyncJson`, `SyncMerge`, `SyncCrypto`, `SyncStore` + `SyncIds`, `SyncRemote`/`GitHubSyncRemote`, `SyncEngine` (pull all -> export -> merge -> apply -> write local -> push, 3 conflict retries), `SyncDbMirror`, `SyncPrefs`, `SyncHooks`, `SyncManager` (IO scope, mutex, 400 ms debounce, 60 s pull interval, 15 s quiet retry, status line).
+3. `MemoryDb` raw row helpers for facts, tasks, bot messages, bots, skills and file index; `MainActivity` sync setup, pull on resume, foreground poll, push after Normal turns and save hooks in `Memory.kt`, `Bots.kt`, `BotScreens.kt`, `MainActivity` skill/file offers.
+4. Settings Sync row (`activity_settings.xml`, `SettingsActivity.kt`): last sync time, **Sync now**, **Not signed in to GitHub** when no token, Abliterated off line and no-op button.
+5. `BuildConfig.SYNC_KEY` from `ROOK_SYNC_KEY` (fallback `rook-sync-key-v1-4f8a2c91d7b35e60`); versionCode 23 / versionName 1.11.0; CI workflow passes `ROOK_SYNC_KEY` secret.
+6. Unit tests `FeaturesV1110Test.kt` (11 new): LWW, tombstones, no-loss merge, equal-stamp tie, crypto, plain local/encrypted remote, two clients against shared remote (chat, memory, delete, both write), failed push retry, 409 conflict retry, status/abliterated gate, private repo creation. Full local suite 248 tests green.
+7. Emulator proof on debug build with local mock GitHub API: auto-created private `pocket-agent-sync` (`auto_init: true`), uploaded 7 encrypted files; Normal chat/memory pushed with no plaintext in remote `.enc`; Settings status + Sync now worked (request count 55 -> 63); Abliterated kept local hashes, remote hashes and request count unchanged before/after and after 15 s; simulated 503 failure left local SQLite/remote files whole and the quiet retry pushed after recovery (requests 100 -> 112, remote `messages` hash changed). Artifacts in `out/v1110/` and screenshots in `screenshots/v1110/`.
+
+Open / unverified:
+- Emulator proof used a local mock GitHub API, not the real GitHub service; real repo creation/upload will run when Corbin first syncs with his GitHub account connected.
+- Two-client proof ran as two `SyncEngine` instances against one shared fake remote (JVM unit tests), not as two physical devices.
+- The real Windows app does not read the store yet (next piece).
+
 ## 2026-12-25 - Milestone 21: Rook v1.10.0 (live browser card + working docket flow)
 
 Status: built, local unit tests green; release v1.10.0 (versionCode 22) pending CI.

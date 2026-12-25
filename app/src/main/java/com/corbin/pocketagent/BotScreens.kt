@@ -162,10 +162,12 @@ class BotsActivity : RookScreen("Bots") {
                     message = err
                 } else if (editId > 0) {
                     db.updateBot(editId, name, job, color)
+                    SyncHooks.saved()
                     message = "Saved $name."
                     formOpen = false; editId = -1L; nameIn = null; jobIn = null
                 } else {
                     val id = db.addBot(name, job, color, System.currentTimeMillis())
+                    SyncHooks.saved()
                     message = "Created $name. Tap Switch to chat with it."
                     formOpen = false; nameIn = null; jobIn = null
                     if (id > 0) BotPrefs.setActive(this, BotPrefs.active(this)) // active bot stays until Corbin taps Switch
@@ -231,6 +233,7 @@ class BotsActivity : RookScreen("Bots") {
                 val arch = button(if (b.archived) "Unarchive" else "Archive", false)
                 arch.setOnClickListener {
                     db.setBotArchived(b.id, !b.archived)
+                    SyncHooks.saved()
                     if (!b.archived && BotPrefs.active(this) == b.id) BotPrefs.setActive(this, BotRules.ROOK_ID)
                     message = if (b.archived) "Unarchived ${b.name}." else "Archived ${b.name}. Its chat, memory and skills are kept."
                     renderNow()
@@ -406,6 +409,7 @@ class SkillsActivity : RookScreen("Skills") {
                 } else {
                     if (editId > 0) db.updateSkill(editId, name, w, s, System.currentTimeMillis())
                     else db.addSkill(botId, name, w, s, System.currentTimeMillis())
+                    SyncHooks.saved()
                     message = "Saved skill \"$name\" for ${bot.name}."
                     editId = -1L; nameIn = null; whenIn = null; stepsIn = null
                 }
@@ -437,7 +441,7 @@ class SkillsActivity : RookScreen("Skills") {
             val copy = button("Copy", false)
             copy.setOnClickListener { copyDialog(s, bots.filter { it.id != botId }) }
             val del = dangerButton("Delete")
-            del.setOnClickListener { db.deleteSkill(s.id); message = "Deleted skill \"${s.name}\"."; renderNow() }
+            del.setOnClickListener { db.deleteSkill(s.id); SyncHooks.saved(); message = "Deleted skill \"${s.name}\"."; renderNow() }
             c.addView(buttonRow(edit, copy, del))
             addCard(c)
         }

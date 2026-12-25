@@ -2,6 +2,28 @@
 
 All versions of Rook (formerly Fixer) for Android (`com.corbin.pocketagent`). Newest first.
 
+## 1.11.0 - 2026-12-25
+
+Rook 1.11.0 (piece 10): one shared memory across the phone and the laptop; sync layer first, phone only.
+
+### Shared storage
+- One private GitHub repo `pocket-agent-sync` under the signed-in account, created on first sync from inside the app (same Contents API pattern as the cloud computer repo), with no setup screen.
+- Seven record kinds, one plain JSON file per kind on disk in `files/sync/`: `chats`, `messages`, `memory`, `bots`, `skills`, `tasks`, `files`. Each kind is encrypted before upload with a build-time key (`BuildConfig.SYNC_KEY`, env `ROOK_SYNC_KEY`, stable fallback) and stored as `store/{kind}.json.enc`.
+- Last write wins by `updatedAt`; deletes are tombstones kept in the file; merge is a union so a record changed on the other device is never dropped; equal stamps prefer tombstone then canonical text.
+- Phone SQLite rows are mirrored to/from the shared store (`SyncDbMirror`), including chats, bot messages, facts, bots, skills, tasks and file index.
+
+### Sync behaviour
+- Push after each finished turn (Normal only) and after saved memory, bot or skill; pull on app open and every 60 s while in front.
+- Runs on an IO coroutine behind a mutex with a 400 ms debounce; never blocks chat; failures retry quietly after 15 s and the foreground poll keeps trying; no toast.
+- Abliterated mode reads and writes nothing: `SyncManager` checks the incognito predicate and token before every pull, push and retry.
+- Settings: plain Sync row with last sync time and **Sync now**; shows **Not signed in to GitHub** when no token; Abliterated shows it is off.
+
+### Proof
+- Unit tests in `FeaturesV1110Test.kt` (11 new; full local suite 248 tests green): last-write-wins, tombstone survives and deletes on the other client, union no-loss merge, equal-stamp determinism, AES-GCM round-trip and wrong key failure, plain JSON local + encrypted remote, two `SyncEngine` clients against one shared fake remote (chat + memory appear on the other, delete removes, both-write keeps both), failed push leaves data whole then retry succeeds, 409 conflict retry keeps the other device record, status/abliterated gate, private repo creation via GitHub Contents API.
+- Emulator proof (debug build, local mock GitHub API): on first launch the app created private repo `pocket-agent-sync` with `auto_init: true`, then uploaded all 7 encrypted kind files; a Normal chat turn pushed updated `chats`/`messages`/`tasks`; saving a memory pushed `memory`; no plaintext appeared in any remote `.enc` file. Settings showed `Last sync: Dec 25, 07:43` and **Sync now** triggered a sync. In Abliterated mode a message was answered but local store hashes, remote file hashes and GitHub request count stayed unchanged before and after (also after the 15 s retry window). With the mock API returning 503, a Normal chat stayed in local SQLite and local/remote store files stayed unchanged; when the API returned, the quiet retry pushed the new messages and chats (request count 100 -> 112, remote `messages` hash changed, message present locally).
+- Artifacts under `out/v1110/` (request log, repo snapshots, before/after hashes) and screenshots in `screenshots/v1110/`.
+- CI and release v1.11.0 (versionCode 23) follow this build.
+
 ## 1.10.0 - 2026-12-25
 
 Rook 1.10.0: the browser lives in the chat as a live card, with take over, and its clicks and typing work.

@@ -41,6 +41,18 @@ Switch with the **Normal / Abliterated** buttons at the top of the chat screen. 
 
 Rook also runs on Windows 10 and 11 x64. Download `Rook-Setup-0.1.0.exe` or the portable zip from <https://github.com/thatscorb98-create/pocket-agent/releases/tag/desktop-v0.1.0>. It has the same look, system prompt, free models and Abliterated rules as the phone app, plus computer tools and memory in `%APPDATA%\Rook`. All desktop code is in `desktop/`; see `desktop/README.md` for install, run, test and build steps, and for what the phone sync piece must touch.
 
+## What is in version 1.11.0
+
+Rook 1.11.0: one shared memory across the phone and the laptop (sync layer in the phone app only).
+
+- **Shared repo**: the app creates one private GitHub repo `pocket-agent-sync` under the signed-in account on first sync. No setup screen.
+- **Records**: one plain JSON file per kind on disk (`chats`, `messages`, `memory`, `bots`, `skills`, `tasks`, `files`) in `files/sync/`; each is encrypted with a build-time key before upload to `store/{kind}.json.enc`.
+- **Merge**: last write wins by `updatedAt`; deletes are tombstones, never lost; a record changed on the other device is never dropped.
+- **When**: push after each Normal turn and saved memory/bot/skill; pull on app open and every 60 s in front; quiet retry on failure; off main thread; no toast.
+- **Abliterated**: reads and writes nothing to the shared store.
+- **Settings**: plain Sync row with last sync time and **Sync now**, or **Not signed in to GitHub** when no token.
+- **Proof**: `FeaturesV1110Test.kt` (11 new tests, full local suite 248 green); emulator mock-GitHub proof for auto repo creation, encrypted upload, chat/memory push, failed-push retry, and Abliterated no-write hashes; screenshots in `screenshots/v1110/`; artifacts in `out/v1110/`. The Windows app that reads the same store comes next.
+
 ## What is in version 1.10.0
 
 Rook 1.10.0: the browser lives in the chat as a live card, with take over, and its clicks and typing work.

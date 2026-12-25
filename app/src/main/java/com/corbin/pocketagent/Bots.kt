@@ -171,6 +171,7 @@ object RealSkillOps : SkillOps {
         if (err != null) return "Error: $err"
         val now = System.currentTimeMillis()
         db.addSkill(botId, name.trim(), whenToUse.trim(), steps.trim(), now)
+        SyncHooks.saved()
         return "Saved skill \"${name.trim()}\" for this bot."
     }
 }

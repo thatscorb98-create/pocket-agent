@@ -759,6 +759,133 @@ class MemoryDb(context: Context) : SQLiteOpenHelper(context.applicationContext, 
 
     override fun recentMessagesForBot(botId: Long, limit: Int): List<ChatMessage> = recentMessagesFor(botId, limit)
 
+    // ---------- Sync mirror helpers (v1.11.0): raw rows for the shared store ----------
+
+    fun syncFactRows(): List<SyncFactRow> {
+        val out = mutableListOf<SyncFactRow>()
+        readableDatabase.rawQuery("SELECT id, bot_id, text, source, learned_at FROM facts ORDER BY id ASC", null).use { c ->
+            while (c.moveToNext()) out.add(SyncFactRow(c.getLong(0), c.getLong(1), c.getString(2), c.getString(3), c.getLong(4)))
+        }
+        return out
+    }
+
+    fun syncFactUpdate(id: Long, botId: Long, text: String, source: String, at: Long): Boolean {
+        val v = ContentValues().apply { put("bot_id", botId); put("text", text); put("source", source); put("learned_at", at) }
+        return writableDatabase.update("facts", v, "id = ?", arrayOf(id.toString())) > 0
+    }
+
+    fun syncFactDelete(id: Long) { deleteFact(id) }
+
+    fun syncTaskRows(): List<SyncTaskRow> {
+        val out = mutableListOf<SyncTaskRow>()
+        readableDatabase.rawQuery("SELECT id, bot_id, text, status, done, updated_at FROM tasks ORDER BY id ASC", null).use { c ->
+            while (c.moveToNext()) out.add(SyncTaskRow(c.getLong(0), c.getLong(1), c.getString(2), c.getString(3), c.getString(4), c.getLong(5)))
+        }
+        return out
+    }
+
+    fun syncTaskAdd(botId: Long, text: String, status: String, done: String, at: Long): Long {
+        val v = ContentValues().apply {
+            put("bot_id", botId); put("text", text); put("status", status); put("done", done); put("updated_at", at)
+        }
+        return writableDatabase.insert("tasks", null, v)
+    }
+
+    fun syncTaskUpdate(id: Long, botId: Long, text: String, status: String, done: String, at: Long): Boolean {
+        val v = ContentValues().apply { put("bot_id", botId); put("text", text); put("status", status); put("done", done); put("updated_at", at) }
+        return writableDatabase.update("tasks", v, "id = ?", arrayOf(id.toString())) > 0
+    }
+
+    fun syncTaskDelete(id: Long) { writableDatabase.delete("tasks", "id = ?", arrayOf(id.toString())) }
+
+    fun syncMessageRows(): List<SyncMessageRow> {
+        val out = mutableListOf<SyncMessageRow>()
+        readableDatabase.rawQuery("SELECT id, bot_id, role, content, created_at FROM bot_messages ORDER BY id ASC", null).use { c ->
+            while (c.moveToNext()) out.add(SyncMessageRow(c.getLong(0), c.getLong(1), c.getString(2), c.getString(3), c.getLong(4)))
+        }
+        return out
+    }
+
+    fun syncMessageAdd(botId: Long, role: String, content: String, at: Long): Long {
+        val v = ContentValues().apply {
+            put("bot_id", botId); put("role", role); put("content", content); put("created_at", at)
+        }
+        return writableDatabase.insert("bot_messages", null, v)
+    }
+
+    fun syncMessageExists(id: Long): Boolean {
+        readableDatabase.rawQuery("SELECT 1 FROM bot_messages WHERE id = ? LIMIT 1", arrayOf(id.toString())).use { c ->
+            return c.moveToFirst()
+        }
+    }
+
+    fun syncMessageDelete(id: Long) { writableDatabase.delete("bot_messages", "id = ?", arrayOf(id.toString())) }
+
+    fun syncBotRows(): List<SyncBotRow> {
+        val out = mutableListOf<SyncBotRow>()
+        readableDatabase.rawQuery("SELECT id, name, job, color, archived, created_at FROM bots ORDER BY id ASC", null).use { c ->
+            while (c.moveToNext()) out.add(SyncBotRow(c.getLong(0), c.getString(1), c.getString(2), c.getString(3), c.getInt(4) != 0, c.getLong(5)))
+        }
+        if (out.isEmpty()) {
+            createBotTables(writableDatabase)
+            return syncBotRows()
+        }
+        return out
+    }
+
+    fun syncBotAdd(name: String, job: String, color: String, archived: Boolean, at: Long): Long {
+        val v = ContentValues().apply {
+            put("name", name); put("job", job); put("color", color); put("archived", if (archived) 1 else 0); put("created_at", at)
+        }
+        return writableDatabase.insert("bots", null, v)
+    }
+
+    fun syncBotUpdate(id: Long, name: String, job: String, color: String, archived: Boolean): Boolean {
+        val v = ContentValues().apply {
+            put("name", name); put("job", job); put("color", color); put("archived", if (archived) 1 else 0)
+        }
+        return writableDatabase.update("bots", v, "id = ?", arrayOf(id.toString())) > 0
+    }
+
+    fun syncBotDelete(id: Long) {
+        if (id == BotRules.ROOK_ID) return
+        writableDatabase.delete("bots", "id = ?", arrayOf(id.toString()))
+    }
+
+    fun syncSkillRows(): List<SyncSkillRow> {
+        val out = mutableListOf<SyncSkillRow>()
+        readableDatabase.rawQuery("SELECT id, bot_id, name, when_to_use, steps, created_at, updated_at FROM skills ORDER BY id ASC", null).use { c ->
+            while (c.moveToNext()) out.add(SyncSkillRow(c.getLong(0), c.getLong(1), c.getString(2), c.getString(3), c.getString(4), c.getLong(5), c.getLong(6)))
+        }
+        return out
+    }
+
+    fun syncSkillAdd(botId: Long, name: String, whenToUse: String, steps: String, created: Long, updated: Long): Long {
+        val v = ContentValues().apply {
+            put("bot_id", botId); put("name", name); put("when_to_use", whenToUse); put("steps", steps)
+            put("created_at", created); put("updated_at", updated)
+        }
+        return writableDatabase.insert("skills", null, v)
+    }
+
+    fun syncSkillUpdate(id: Long, botId: Long, name: String, whenToUse: String, steps: String, created: Long, updated: Long): Boolean {
+        val v = ContentValues().apply {
+            put("bot_id", botId); put("name", name); put("when_to_use", whenToUse); put("steps", steps)
+            put("created_at", created); put("updated_at", updated)
+        }
+        return writableDatabase.update("skills", v, "id = ?", arrayOf(id.toString())) > 0
+    }
+
+    fun syncFileRows(): List<SyncFileRow> {
+        val out = mutableListOf<SyncFileRow>()
+        readableDatabase.rawQuery("SELECT name, bot_id, created_at FROM file_meta ORDER BY name ASC", null).use { c ->
+            while (c.moveToNext()) out.add(SyncFileRow(c.getString(0), c.getLong(1), c.getLong(2)))
+        }
+        return out
+    }
+
+    fun syncFileDelete(name: String) { writableDatabase.delete("file_meta", "name = ?", arrayOf(name)) }
+
     companion object {
         private const val NAME = "fixer_memory.db"
         private const val VERSION = 6

@@ -11,8 +11,8 @@ android {
         applicationId = "com.corbin.pocketagent"
         minSdk = 26
         targetSdk = 35
-        versionCode = 22
-        versionName = "1.10.0"
+        versionCode = 23
+        versionName = "1.11.0"
         // Real GitHub API by default; a local stub can be set for emulator proof builds only.
         manifestPlaceholders["githubApiBase"] = System.getenv("ROOK_GITHUB_API_BASE") ?: "https://api.github.com"
 
@@ -22,9 +22,14 @@ android {
         val geminiKey = esc(System.getenv("GOOGLE_GEMINI_API_KEY") ?: "")
         val nvidiaKey = esc(System.getenv("NVIDIA_API_KEY") ?: "")
         val kitaniKey = esc(System.getenv("KITANI_API_KEY") ?: "")
+        // Shared memory encryption key. Baked at build time like the model keys; a stable fallback
+        // keeps phone and laptop on the same key when the repo secret is not set.
+        val syncKeyEnv = (System.getenv("ROOK_SYNC_KEY") ?: "").trim()
+        val syncKey = esc(if (syncKeyEnv.isNotEmpty()) syncKeyEnv else "rook-sync-key-v1-4f8a2c91d7b35e60")
         buildConfigField("String", "GOOGLE_GEMINI_API_KEY", "\"$geminiKey\"")
         buildConfigField("String", "NVIDIA_API_KEY", "\"$nvidiaKey\"")
         buildConfigField("String", "KITANI_API_KEY", "\"$kitaniKey\"")
+        buildConfigField("String", "SYNC_KEY", "\"$syncKey\"")
         // Local emulator test hook only. CI never sets FIXER_MOCK_BASE_URL, so release builds have "".
         val mockBase = esc(System.getenv("FIXER_MOCK_BASE_URL") ?: "")
         buildConfigField("String", "MOCK_BASE_URL", "\"$mockBase\"")

@@ -119,6 +119,7 @@ class MemoryService(
         val existing = backend.factsFor(botId).firstOrNull { it.text.equals(clean, ignoreCase = true) }
         if (existing != null) return "Already remembered: $clean"
         backend.addFactFor(botId, clean, source, clock())
+        SyncHooks.saved()
         return "Remembered: $clean"
     }
 
@@ -142,6 +143,7 @@ class MemoryService(
     fun deleteFact(id: Long): Boolean {
         if (incognito()) return false
         backend.deleteFact(id)
+        SyncHooks.saved()
         return true
     }
 
