@@ -41,6 +41,21 @@ Switch with the **Normal / Abliterated** buttons at the top of the chat screen. 
 
 Rook also runs on Windows 10 and 11 x64. Download `Rook-Setup-0.1.0.exe` or the portable zip from <https://github.com/thatscorb98-create/pocket-agent/releases/tag/desktop-v0.1.0>. It has the same look, system prompt, free models and Abliterated rules as the phone app, plus computer tools and memory in `%APPDATA%\Rook`. All desktop code is in `desktop/`; see `desktop/README.md` for install, run, test and build steps, and for what the phone sync piece must touch.
 
+## What is in version 1.9.0
+
+Rook 1.9.0: the side menu shows bots as contacts, past chats, and a bottom bar.
+
+- Tap the bot name / Rook at the top left to open the side menu. Tap a bot contact or a past chat to open that bot's chat; tap the avatar, New chat or Chat in the bottom bar.
+- **Menu rows**: Automations (routines), Library, Projects (opens the Bots / group chats screen), plus a round Search button at the top.
+- **Bots as contacts**: each active bot has a colored round avatar with its initial and its name. Rows are 52dp tall and the list scrolls. Each bot keeps the same colour everywhere; the bot editor lets you pick it.
+- **No bots yet**: one plain line and a "New bot" row. (Rook is always seeded as the primary bot, so this branch is unit tested.)
+- **Past chats**: plain-text titles from recent messages, newest first. Tap one to open that bot's chat.
+- **Bottom bar**: active bot avatar (opens Bots), round New chat button (fresh chat for the active bot; saved past chats stay), and a Chat pill back to the chat.
+- **Abliterated mode**: dark red menu with Automations, Library, Projects and one plain line. No bots and no past chats are shown or read, because nothing is saved.
+- **Bot editor**: colour chips are two rows of three (no wrapped labels) and Edit prefills the name and job, so changing only the colour works.
+- Checks: 229 unit tests pass locally (222 existing + 7 new in `FeaturesV190Test.kt`). Emulator 390x844 screenshots in `screenshots/v190/` (00 initial menu, 01 menu with bots and past chats, 02 Worthy chat from contact tap, 03 Dale chat from past-chat tap, 04 New chat, 05 Abliterated menu). CI green, release v1.9.0 (versionCode 21), install-over from v1.8.0 keeps data.
+- Not verified on device: the empty "no bots yet" menu branch (Rook always exists); its rules are unit tested.
+
 ## What is in version 1.8.0
 
 Two changes Corbin asked for. Download: <https://github.com/thatscorb98-create/pocket-agent/releases/tag/v1.8.0> (`pocket-agent.apk`, versionCode 20).

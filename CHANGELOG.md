@@ -2,6 +2,29 @@
 
 All versions of Rook (formerly Fixer) for Android (`com.corbin.pocketagent`). Newest first.
 
+## 1.9.0 - 2026-12-25
+
+Rook 1.9.0: side menu shows the bots as contacts, past chats, and a bottom bar.
+
+### Side menu
+- New full-screen side menu opened by tapping the top-left bot name / Rook (44dp tap target, contentDescription "Menu"). Back closes it.
+- Top row: round Search button and round Close button. Line-icon rows: Automations (Routines), Library, Projects (Bots / group chats screen; in Abliterated it opens the explain sheet).
+- Bots as contacts: active bots have a round avatar in the bot's own colour with its initial, then the name. 52dp rows, scrollable. Tap opens that bot's chat.
+- No bots yet: one plain line "No bots yet. Make one to start a chat." and a "New bot" row that opens the bot form directly.
+- Past chats: up to 8 plain-text titles from recent user messages across bots, newest first, duplicates per bot removed (`MenuRules.chats`, `MemoryDb.recentChatTitleRows`). Tap opens that bot's chat.
+- Bottom bar: active bot avatar (opens Bots), round New chat button (fresh in-memory chat for the active bot in Normal, restart in Abliterated; saved past chats stay), and a Chat pill back to the chat.
+- Abliterated: no bots and no past chat rows; one plain line "Abliterated mode saves no bots and no past chats." Dark red palette, no pink.
+
+### Bot editor
+- Colour chips now sit in two rows of three, so labels no longer wrap at 390dp.
+- Edit now prefills the bot's name and job, so picking a new colour and saving works without retyping the name.
+- Colours stay on `BotColors`; menu avatars use the same `BotColors.of(bot.color)` map as the rest of the app.
+
+### Checks
+- 7 new unit tests in `FeaturesV190Test.kt`: avatar initial, contacts order/colour/active/archived, Abliterated hides bots and chats, empty-bots line, chat title cleanup and cut, newest-first unique limited past chats, stable bot colour map. Total 229 tests pass locally.
+- Emulator 390x844, screenshots/v190/00-05: initial menu, menu with bots (Rook blue, Ai Page red, Dale green, Traffy amber, Worthy teal) and past chats, Worthy chat from contact tap, Dale chat from past-chat tap, New chat fresh welcome, Abliterated menu without bots/history.
+- CI green, release v1.9.0 (versionCode 21), install-over from v1.8.0 keeps data.
+
 ## 1.8.0 - 2026-12-25
 
 Rook 1.8.0: Abliterated refresh and delete on close, and app lock with the phone password.

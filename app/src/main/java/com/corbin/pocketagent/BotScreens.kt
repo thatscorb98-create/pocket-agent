@@ -96,6 +96,12 @@ class BotsActivity : RookScreen("Bots") {
 
     override fun onCreateScreen() {
         db = MemoryDb(this)
+        if (mode == Mode.NORMAL && intent.getBooleanExtra("new_bot", false)) {
+            val bots = db.bots()
+            formOpen = true
+            editId = -1L
+            color = BotColors.keys[(bots.size) % BotColors.keys.size]
+        }
         renderNow()
     }
 
@@ -128,17 +134,22 @@ class BotsActivity : RookScreen("Bots") {
 
         if (formOpen && !incognito) {
             val c = card()
+            val editBot = if (editId > 0) db.bot(editId) else null
             c.addView(label(if (editId > 0) "Edit bot" else "Create a bot", 16f, palette.textPrimary, true))
-            nameIn = field("Name", nameIn?.text?.toString().orEmpty())
-            jobIn = field("One-line job (what is this bot for?)", jobIn?.text?.toString().orEmpty())
+            nameIn = field("Name", nameIn?.text?.toString() ?: editBot?.name.orEmpty())
+            jobIn = field("One-line job (what is this bot for?)", jobIn?.text?.toString() ?: editBot?.job.orEmpty())
             c.addView(nameIn, gapTop(8))
             c.addView(jobIn, gapTop(8))
             c.addView(label("Colour", 13f, palette.textSecondary).apply { layoutParams = gapTop(10) })
-            val colorRow = LinearLayout(this).apply { orientation = LinearLayout.HORIZONTAL }
-            for (k in BotColors.keys) {
-                val chip = BotUi.chip(this@BotsActivity, palette, BotColors.label(k), color == k)
-                chip.setOnClickListener { color = k; renderNow() }
-                colorRow.addView(chip, LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f).apply { marginEnd = dp(4) })
+            val colorRow = LinearLayout(this).apply { orientation = LinearLayout.VERTICAL }
+            for (chunk in BotColors.keys.chunked(3)) {
+                val line = LinearLayout(this).apply { orientation = LinearLayout.HORIZONTAL }
+                for (k in chunk) {
+                    val chip = BotUi.chip(this@BotsActivity, palette, BotColors.label(k), color == k)
+                    chip.setOnClickListener { color = k; renderNow() }
+                    line.addView(chip, LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f).apply { marginEnd = dp(4) })
+                }
+                colorRow.addView(line, gapTop(4))
             }
             c.addView(colorRow, gapTop(6))
             val save = button(if (editId > 0) "Save changes" else "Create bot")

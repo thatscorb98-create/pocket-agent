@@ -2,6 +2,25 @@
 
 Newest first. Each entry says what changed, what passed, and what is open.
 
+## 2026-12-25 - Milestone 20: Rook v1.9.0 (side menu bots as contacts)
+
+Status: released v1.9.0 (versionCode 21), CI green.
+
+Done:
+1. Backup branch `backup-before-v190` created from live main `17f2a9c` before edits.
+2. New side menu overlay in `MainActivity` opened by the top-left bot name / Rook (44dp title target). Top row round Search + Close; rows Automations (Routines), Library, Projects (Bots screen; Abliterated explain sheet); back closes menu.
+3. Bots as contacts: active bots from `MenuRules.contacts`, round avatar in `BotColors.of(bot.color)` with first letter, name, Active tag; 52dp rows in a ScrollView. Tap switches bot and opens its chat. Empty branch shows `MenuRules.EMPTY_BOTS_LINE` + New bot row (opens BotsActivity form with `new_bot`).
+4. Past chats: `MemoryDb.recentChatTitleRows` + `MenuRules.chats` show up to 8 plain-text titles, newest first, unique per bot; tap opens that bot's chat.
+5. Bottom bar: active bot avatar (opens Bots), round New chat (fresh in-memory chat for active bot in Normal, restart in Abliterated, saved past chats kept), Chat pill.
+6. Abliterated menu: rows kept, no bots and no past chats (nothing read from DB), plain line, dark red palette with no pink.
+7. Bot editor: colour chips 2 rows of 3; Edit prefills name and job. Colours unchanged in `BotColors`.
+8. Tests: `FeaturesV190Test.kt` 7 new tests. Total 229 pass locally.
+9. Emulator proof 390x844, screenshots/v190/00-05: initial menu, menu with bots and past chats, bot contact opens chat, past chat opens chat, new chat, Abliterated menu. Bot colours created through editor (Worthy teal, Ai Page red) and DB (Dale green, Traffy amber).
+
+Open / unverified:
+- Empty "no bots yet" menu branch is not reachable on device because Rook is always seeded; covered by unit tests.
+- Bot editor colour-chip layout fix was compile-checked; its emulator screenshot was not recaptured after the emulator became unstable.
+
 ## 2026-12-25 - Milestone 19: Rook v1.8.0 (Abliterated refresh/delete + app lock)
 
 Status: released v1.8.0 (versionCode 20), CI green.

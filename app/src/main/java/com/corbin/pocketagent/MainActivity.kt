@@ -1,6 +1,7 @@
 package com.corbin.pocketagent
 
 import android.Manifest
+import android.app.Activity
 import android.content.ClipData
 import android.content.ClipboardManager
 import android.content.ComponentName
@@ -14,6 +15,8 @@ import android.graphics.Color
 import android.graphics.Matrix
 import android.graphics.Typeface
 import android.graphics.drawable.ColorDrawable
+import android.graphics.drawable.RippleDrawable
+import android.content.res.ColorStateList
 import android.graphics.pdf.PdfRenderer
 import android.net.Uri
 import android.os.Build
@@ -39,10 +42,14 @@ import android.widget.FrameLayout
 import android.widget.ImageButton
 import android.widget.ImageView
 import android.widget.LinearLayout
+import android.widget.ScrollView
+import android.widget.Space
 import android.widget.TextView
 import android.widget.Toast
 import android.app.Dialog
 import androidx.activity.result.contract.ActivityResultContracts
+import androidx.core.view.ViewCompat
+import androidx.core.view.WindowInsetsCompat
 import androidx.appcompat.app.AppCompatActivity
 import androidx.core.content.ContextCompat
 import androidx.core.content.FileProvider
@@ -120,6 +127,7 @@ class MainActivity : AppCompatActivity() {
     private var cloudStepIndex: Int = -1
     private var stoppedByUser = false
     private var phoneSetupAdded = false
+    private var menuOverlay: View? = null
     private val mainHandler = Handler(Looper.getMainLooper())
     private val resultPoll = object : Runnable {
         override fun run() {
@@ -378,8 +386,8 @@ class MainActivity : AppCompatActivity() {
         AttachBridge.pick = { pickAttachments()?.attachments?.firstOrNull() }
 
         settingsButton.setOnClickListener { openSettings() }
-        titleText.setOnClickListener { openBots() }
-        titleText.contentDescription = "Bot. Tap to switch or edit bots."
+        titleText.setOnClickListener { openSideMenu() }
+        titleText.contentDescription = "Menu. Tap for bots, past chats, Automations and Library."
         scheduledButton.setOnClickListener { openTools() }
         filesButton.setOnClickListener { openFiles() }
         PhoneBridge.enabledCheck = { PhoneAccessibilityService.isEnabled(this) }
@@ -535,6 +543,7 @@ class MainActivity : AppCompatActivity() {
 
     override fun onStop() {
         super.onStop()
+        closeSideMenu()
         // Leaving the app (not just opening our own browser or settings) ends the incognito session.
         if (!internalNavigation) {
             if (store.isIncognito()) {
@@ -1412,6 +1421,319 @@ class MainActivity : AppCompatActivity() {
         } else {
             scrollToBottom()
         }
+    }
+
+    private fun dp(v: Int): Int = (v * resources.displayMetrics.density).toInt()
+
+    /** Opens the side menu: Automations, Library, Projects, bot contacts, past chats and the bottom bar. */
+    private fun openSideMenu() {
+        closeSideMenu()
+        if (AppLockPrefs.enabled(this) && AppLock.machine.isCovered) return
+        try {
+            currentFocus?.clearFocus()
+            val imm = getSystemService(Context.INPUT_METHOD_SERVICE) as? android.view.inputmethod.InputMethodManager
+            imm?.hideSoftInputFromWindow(root.windowToken, 0)
+        } catch (e: Exception) { }
+        val p = Palettes.forMode(store.mode)
+        val d = resources.displayMetrics.density
+        val overlay = FrameLayout(this).apply {
+            background = Ui.screenBackground(p)
+            isClickable = true
+            contentDescription = "Side menu"
+        }
+        val column = LinearLayout(this).apply { orientation = LinearLayout.VERTICAL }
+        overlay.addView(column, FrameLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.MATCH_PARENT))
+
+        // Top row: round search button on the left, close on the right.
+        val top = LinearLayout(this).apply {
+            orientation = LinearLayout.HORIZONTAL
+            gravity = Gravity.CENTER_VERTICAL
+            setPadding(dp(16), dp(8), dp(16), dp(8))
+        }
+        val search = ImageButton(this).apply {
+            setImageResource(R.drawable.ic_search)
+            contentDescription = "Search"
+            setOnClickListener { openMenuActivity(SearchActivity::class.java) }
+        }
+        Ui.filledIconButton(search, p, d, p.cardTop, p.cardBottom, p.accentTop, 22f)
+        top.addView(search, LinearLayout.LayoutParams(dp(44), dp(44)))
+        top.addView(Space(this), LinearLayout.LayoutParams(0, 1, 1f))
+        val close = ImageButton(this).apply {
+            setImageResource(R.drawable.ic_close)
+            contentDescription = "Close menu"
+            setOnClickListener { closeSideMenu() }
+        }
+        Ui.iconButton(close, p, d)
+        top.addView(close, LinearLayout.LayoutParams(dp(44), dp(44)))
+        column.addView(top)
+
+        val scroll = ScrollView(this).apply {
+            isFillViewport = true
+            clipToPadding = false
+        }
+        val list = LinearLayout(this).apply {
+            orientation = LinearLayout.VERTICAL
+            setPadding(dp(16), 0, dp(16), dp(12))
+        }
+        scroll.addView(list)
+        column.addView(scroll, LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, 0).apply { weight = 1f })
+
+        fun rowBackground(): RippleDrawable = RippleDrawable(
+            ColorStateList.valueOf(Ui.withAlpha(p.textPrimary, 0.10f)), null, null
+        )
+
+        fun menuRow(iconRes: Int, label: String, onClick: () -> Unit) {
+            val row = LinearLayout(this).apply {
+                orientation = LinearLayout.HORIZONTAL
+                gravity = Gravity.CENTER_VERTICAL
+                minimumHeight = dp(48)
+                setPadding(dp(8), 0, dp(8), 0)
+                background = rowBackground()
+                isClickable = true
+                contentDescription = label
+                setOnClickListener { onClick() }
+            }
+            val icon = ImageView(this).apply {
+                setImageResource(iconRes)
+                imageTintList = ColorStateList.valueOf(p.accentTop)
+            }
+            row.addView(icon, LinearLayout.LayoutParams(dp(24), dp(24)))
+            row.addView(TextView(this).apply {
+                text = label
+                textSize = 15.5f
+                setTextColor(p.textPrimary)
+                setPadding(dp(14), 0, 0, 0)
+            }, LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f))
+            val chev = ImageView(this).apply {
+                setImageResource(R.drawable.ic_chevron_right)
+                imageTintList = ColorStateList.valueOf(Ui.withAlpha(p.textSecondary, 0.7f))
+            }
+            row.addView(chev, LinearLayout.LayoutParams(dp(20), dp(20)))
+            list.addView(row, LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT))
+        }
+
+        fun sectionTitle(text: String) = TextView(this).apply {
+            this.text = text
+            textSize = 12.5f
+            setTextColor(p.textSecondary)
+            letterSpacing = 0.06f
+            setPadding(dp(8), dp(14), dp(8), dp(4))
+        }
+
+        menuRow(R.drawable.ic_clock, "Automations") { openMenuActivity(RoutineActivity::class.java) }
+        menuRow(R.drawable.ic_library, "Library") { openMenuActivity(LibraryActivity::class.java) }
+        menuRow(R.drawable.ic_folder, "Projects") {
+            if (store.isIncognito()) {
+                closeSideMenu()
+                openBots()
+            } else {
+                openMenuActivity(BotsActivity::class.java)
+            }
+        }
+
+        if (store.isIncognito()) {
+            list.addView(TextView(this).apply {
+                text = MenuRules.ABL_EMPTY_LINE
+                textSize = 14f
+                setTextColor(p.textSecondary)
+                setLineSpacing(4f * d, 1f)
+                setPadding(dp(8), dp(18), dp(8), dp(8))
+            })
+        } else {
+            val contacts = MenuRules.contacts(db.bots(), activeBot.id, abliterated = false)
+            list.addView(sectionTitle("Bots"))
+            if (contacts.isEmpty()) {
+                list.addView(TextView(this).apply {
+                    text = MenuRules.EMPTY_BOTS_LINE
+                    textSize = 14f
+                    setTextColor(p.textSecondary)
+                    setPadding(dp(8), dp(6), dp(8), dp(8))
+                })
+                menuRow(R.drawable.ic_people, "New bot") { openMenuActivity(BotsActivity::class.java, newBot = true) }
+            } else {
+                for (c in contacts) {
+                    val row = LinearLayout(this).apply {
+                        orientation = LinearLayout.HORIZONTAL
+                        gravity = Gravity.CENTER_VERTICAL
+                        minimumHeight = dp(52)
+                        setPadding(dp(8), 0, dp(8), 0)
+                        background = rowBackground()
+                        isClickable = true
+                        contentDescription = "Chat with ${c.name}"
+                        setOnClickListener { switchBotFromMenu(c.id) }
+                    }
+                    val avatar = TextView(this).apply {
+                        text = c.initial
+                        textSize = 16f
+                        setTypeface(typeface, Typeface.BOLD)
+                        setTextColor(0xFFFFFFFF.toInt())
+                        gravity = Gravity.CENTER
+                        background = Ui.rounded(d, c.color, null, 0f, 20f)
+                    }
+                    row.addView(avatar, LinearLayout.LayoutParams(dp(40), dp(40)))
+                    row.addView(TextView(this).apply {
+                        text = c.name
+                        textSize = 15.5f
+                        setTextColor(p.textPrimary)
+                        setPadding(dp(12), 0, 0, 0)
+                    }, LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f))
+                    if (c.active) {
+                        row.addView(TextView(this).apply {
+                            text = "Active"
+                            textSize = 12f
+                            setTextColor(p.textSecondary)
+                        })
+                    }
+                    list.addView(row, LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT))
+                }
+            }
+
+            val chats = MenuRules.chats(db.recentChatTitleRows(40), abliterated = false)
+            if (chats.isNotEmpty()) {
+                list.addView(sectionTitle("Past chats"))
+                for (ch in chats) {
+                    val row = TextView(this).apply {
+                        text = ch.title
+                        textSize = 14.5f
+                        setTextColor(p.textPrimary)
+                        maxLines = 1
+                        ellipsize = android.text.TextUtils.TruncateAt.END
+                        minimumHeight = dp(44)
+                        gravity = Gravity.CENTER_VERTICAL
+                        setPadding(dp(8), 0, dp(8), 0)
+                        background = rowBackground()
+                        isClickable = true
+                        contentDescription = "Open past chat: ${ch.title}"
+                        setOnClickListener { switchBotFromMenu(ch.botId) }
+                    }
+                    list.addView(row, LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT))
+                }
+            }
+        }
+
+        column.addView(View(this).apply { setBackgroundColor(p.cardStroke) }, LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, dp(1)))
+
+        // Bottom bar: avatar, new chat icon and a Chat pill in Rook's style.
+        val bottom = LinearLayout(this).apply {
+            orientation = LinearLayout.HORIZONTAL
+            gravity = Gravity.CENTER_VERTICAL
+            setPadding(dp(16), dp(10), dp(16), dp(10))
+        }
+        val avatarColor = if (store.isIncognito()) p.accentTop else BotColors.of(activeBot.color)
+        val avatarLabel = if (store.isIncognito()) "R" else MenuRules.initial(activeBot.name)
+        val avatar = TextView(this).apply {
+            text = avatarLabel
+            textSize = 16f
+            setTypeface(typeface, Typeface.BOLD)
+            setTextColor(0xFFFFFFFF.toInt())
+            gravity = Gravity.CENTER
+            background = Ui.rounded(d, avatarColor, null, 0f, 22f)
+            contentDescription = "Bots"
+            isClickable = true
+            setOnClickListener {
+                closeSideMenu()
+                openBots()
+            }
+        }
+        bottom.addView(avatar, LinearLayout.LayoutParams(dp(44), dp(44)))
+        bottom.addView(Space(this), LinearLayout.LayoutParams(0, 1, 1f))
+        val newChat = ImageButton(this).apply {
+            setImageResource(R.drawable.ic_new_chat)
+            contentDescription = "New chat"
+            setOnClickListener {
+                closeSideMenu()
+                startNewChat()
+            }
+        }
+        Ui.filledIconButton(newChat, p, d, p.inputBarFill, p.inputFill, p.textPrimary, 22f)
+        bottom.addView(newChat, LinearLayout.LayoutParams(dp(44), dp(44)).apply { marginEnd = dp(10) })
+        val chatPill = Button(this).apply {
+            text = "Chat"
+            isAllCaps = false
+            textSize = 15f
+            minHeight = dp(44)
+            minWidth = dp(92)
+            setPadding(dp(22), 0, dp(22), 0)
+            contentDescription = "Back to chat"
+            setOnClickListener { closeSideMenu() }
+        }
+        Ui.primaryButton(chatPill, p, d, 22f)
+        bottom.addView(chatPill, LinearLayout.LayoutParams(ViewGroup.LayoutParams.WRAP_CONTENT, dp(44)))
+        column.addView(bottom)
+
+        root.addView(overlay, FrameLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.MATCH_PARENT))
+        // The root content view handles window insets, so read them once here for this overlay.
+        val wi = ViewCompat.getRootWindowInsets(root)
+        if (wi != null) {
+            val bars = wi.getInsets(WindowInsetsCompat.Type.systemBars() or WindowInsetsCompat.Type.displayCutout())
+            column.setPadding(bars.left, bars.top, bars.right, bars.bottom)
+        }
+        menuOverlay = overlay
+    }
+
+    @Deprecated("Back closes the side menu before it leaves the chat.")
+    override fun onBackPressed() {
+        if (menuOverlay != null) {
+            closeSideMenu()
+            return
+        }
+        @Suppress("DEPRECATION")
+        super.onBackPressed()
+    }
+
+    private fun closeSideMenu() {
+        menuOverlay?.let { root.removeView(it) }
+        menuOverlay = null
+    }
+
+    /** Opens a screen from the side menu and closes the menu first. */
+    private fun openMenuActivity(target: Class<out Activity>, newBot: Boolean = false) {
+        closeSideMenu()
+        internalNavigation = true
+        val intent = Intent(this, target).putExtra("mode", store.mode.name)
+        if (newBot) intent.putExtra("new_bot", true)
+        startActivity(intent)
+    }
+
+    /** Tapping a bot contact or a past chat opens that bot's chat in Normal mode. */
+    private fun switchBotFromMenu(botId: Long) {
+        closeSideMenu()
+        if (store.isIncognito()) return
+        if (busy) {
+            Toast.makeText(this, "Wait for the current task to finish first.", Toast.LENGTH_SHORT).show()
+            return
+        }
+        if (botId == activeBot.id) {
+            scrollToBottom()
+            return
+        }
+        BotPrefs.setActive(this, botId)
+        syncActiveBot()
+        applyMode(animate = false)
+        refreshOpenTasks()
+    }
+
+    /** Bottom bar New chat: fresh chat for the active bot. Saved past chats are kept. */
+    private fun startNewChat() {
+        if (busy) {
+            Toast.makeText(this, "Wait for the current task to finish first.", Toast.LENGTH_SHORT).show()
+            return
+        }
+        if (store.isIncognito()) {
+            restartAbliteratedChat()
+            return
+        }
+        store.history().clear()
+        store.items().clear()
+        val hi = if (activeBot.id == BotRules.ROOK_ID) greeting
+        else "Hi Corbin. I'm ${activeBot.name}." + if (activeBot.job.isNotBlank()) " ${activeBot.job}" else ""
+        store.items().add(UiItem.Welcome(hi))
+        loggedMessageCount = 0
+        currentStepIndex = -1
+        cloudStepIndex = -1
+        adapter.notifyDataSetChanged()
+        refreshOpenTasks()
+        scrollToBottom()
     }
 
     private fun openTools() {

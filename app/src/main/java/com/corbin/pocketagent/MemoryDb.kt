@@ -304,6 +304,24 @@ class MemoryDb(context: Context) : SQLiteOpenHelper(context.applicationContext, 
 
     override fun recentMessages(limit: Int): List<ChatMessage> = recentMessagesFor(BotRules.ROOK_ID, limit)
 
+    /** Newest-first user messages across all bots, for the side menu's past chat titles. */
+    fun recentChatTitleRows(limit: Int = 40): List<ChatTitleRow> {
+        val out = mutableListOf<ChatTitleRow>()
+        readOnlySafe {
+            readableDatabase.rawQuery(
+                "SELECT m.bot_id, COALESCE(b.name, 'Rook'), m.content, m.created_at FROM bot_messages m LEFT JOIN bots b ON b.id = m.bot_id WHERE m.role = 'user' ORDER BY m.created_at DESC, m.id DESC LIMIT ?",
+                arrayOf(limit.toString())
+            ).use { c ->
+                while (c.moveToNext()) out.add(ChatTitleRow(c.getLong(0), c.getString(1), c.getString(2), c.getLong(3)))
+            }
+        }
+        return out
+    }
+
+    private fun readOnlySafe(block: () -> Unit) {
+        try { block() } catch (e: Exception) { }
+    }
+
     override fun recentMessagesFor(botId: Long, limit: Int): List<ChatMessage> {
         val out = mutableListOf<ChatMessage>()
         readableDatabase.query(
