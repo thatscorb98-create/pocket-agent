@@ -21,6 +21,7 @@ function makeRunner(t, extra = {}) {
     readers: Readers,
     fetchImpl: extra.fetchImpl,
     imageBytes: extra.imageBytes,
+    imageEditBytes: extra.imageEditBytes,
     onFileMade: (f) => made.push(f),
     openFile: async (f) => { opened.push(f); return 'Opened ' + path.basename(f) + ' with the default Windows app.'; },
   });
@@ -134,6 +135,52 @@ test('make_image routes to Pollinations bytes and saves a real file card', async
   } finally { t.cleanup(); }
 });
 
+test('make_image edits an existing picture through the same tool and reports the failing step', async () => {
+  const t = tmpDirs();
+  try {
+    fs.writeFileSync(path.join(t.docs, 'receipt.png'), tinyPng());
+    const seen = {};
+    const { runner, made } = makeRunner(t, {
+      imageEditBytes: async (instruction, bytes, mime, width, height) => {
+        seen.instruction = instruction;
+        seen.bytes = bytes.length;
+        seen.mime = mime;
+        seen.width = width;
+        seen.height = height;
+        return tinyPng();
+      },
+    });
+    const r = await runner.run({ name: 'make_image', args: { prompt: 'make the receipt look old, portrait', source: 'receipt.png' } });
+    assert.equal(r.ok, true);
+    assert.equal(seen.instruction, 'make the receipt look old, portrait');
+    assert.equal(seen.mime, 'image/png');
+    assert.equal(seen.bytes, tinyPng().length);
+    assert.equal(seen.width, 432);
+    assert.equal(seen.height, 768);
+    assert.equal(path.basename(r.file), 'edited-receipt.png');
+    assert.equal(made.length, 1);
+
+    const missing = await runner.run({ name: 'make_image', args: { prompt: 'make it old', source: 'nope.png' } });
+    assert.equal(missing.ok, false);
+    assert.match(missing.text, /Failing step: source picture/);
+    assert.match(missing.text, /No file named nope\.png/);
+  } finally { t.cleanup(); }
+});
+
+test('make_image failure shows the real error, names image generation and creates no picture', async () => {
+  const t = tmpDirs();
+  try {
+    const { runner, made } = makeRunner(t, { imageBytes: async () => { throw new Error('The free image service returned HTTP 500. Try again in a moment.'); } });
+    const r = await runner.run({ name: 'make_image', args: { prompt: 'a receipt' } });
+    assert.equal(r.ok, false);
+    assert.match(r.text, /could not make the picture/);
+    assert.match(r.text, /Failing step: image generation/);
+    assert.match(r.text, /HTTP 500/);
+    assert.equal(made.length, 0);
+    assert.deepEqual(fs.readdirSync(t.docs), []);
+  } finally { t.cleanup(); }
+});
+
 test('open_url fetches a page, strips HTML and returns URL, title and text', async () => {
   const t = tmpDirs();
   try {
@@ -156,6 +203,9 @@ test('unknown tools and phone-only tools are refused with the desktop tool list'
   const t = tmpDirs();
   try {
     const { runner } = makeRunner(t);
+    assert.equal(Tools.imageSizeFor('a wide poster').width, 768);
+    assert.equal(Tools.imageSizeFor('a wide poster').height, 432);
+    assert.equal(Tools.IMAGE_EDIT_SYSTEM.includes('text-to-image prompt'), true);
     for (const name of ['tap_text', 'gmail_send', 'spawn_agent', 'schedule_job', 'use_skill']) {
       const r = await runner.run({ name, args: {} });
       assert.equal(r.ok, false, name + ' should be refused on desktop');

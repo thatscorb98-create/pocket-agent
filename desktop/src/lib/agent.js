@@ -94,6 +94,12 @@ function parseReply(raw) {
 }
 
 function describe(call) {
+  if (call && call.name === 'make_image') {
+    const a = call.args || {};
+    const source = String(a.source || a.image || '').trim();
+    const prompt = String(a.prompt || a.text || '').trim().replace(/\s+/g, ' ').slice(0, 80);
+    return source ? `Editing the picture: ${prompt}` : `Making the picture: ${prompt}`;
+  }
   const args = JSON.stringify(call.args || {}).slice(0, 160);
   return !call.args || Object.keys(call.args).length === 0 ? call.name : `${call.name} ${args}`;
 }

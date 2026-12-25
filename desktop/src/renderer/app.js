@@ -258,19 +258,51 @@ function addStep(label, state, snippet) {
   return { row, txt, label };
 }
 
+function openImageLightbox(dataUrl) {
+  const box = $('imageLightbox');
+  if (!box) return;
+  $('imageLightboxImg').src = dataUrl;
+  box.classList.remove('hidden');
+}
+
+function closeImageLightbox() {
+  const box = $('imageLightbox');
+  if (!box) return;
+  box.classList.add('hidden');
+  $('imageLightboxImg').removeAttribute('src');
+}
+
 function addFileCard(name, path) {
   const card = el('div', 'file-card');
   const ext = (name.split('.').pop() || '').toLowerCase();
   const isImg = ['png', 'jpg', 'jpeg', 'webp', 'gif'].includes(ext);
+  if (isImg) card.classList.add('has-image');
+  const row = el('div', 'file-row');
   const icon = el('span', 'file-icon');
   icon.innerHTML = isImg ? ICONS.image : ICONS.file;
   const meta = el('div', 'file-meta');
   meta.appendChild(el('div', 'file-name', name));
   meta.appendChild(el('div', 'file-sub', (isImg ? 'Image' : ext ? ext.toUpperCase() : 'File') + " · Rook's folder under Documents"));
-  card.appendChild(icon);
-  card.appendChild(meta);
-  card.appendChild(el('span', 'file-open', 'Open'));
+  row.appendChild(icon);
+  row.appendChild(meta);
+  row.appendChild(el('span', 'file-open', isImg ? 'View' : 'Open'));
+  if (isImg) {
+    const thumb = el('img', 'file-thumb');
+    thumb.alt = name;
+    card.appendChild(thumb);
+    window.rook.fileDataUrl(path).then((r) => {
+      if (r && r.ok && r.dataUrl) thumb.src = r.dataUrl;
+      else thumb.remove();
+    }).catch(() => thumb.remove());
+  }
+  card.appendChild(row);
   card.onclick = async () => {
+    if (isImg) {
+      const r = await window.rook.fileDataUrl(path);
+      if (r && r.ok && r.dataUrl) { openImageLightbox(r.dataUrl); return; }
+      toast((r && r.error) || 'Could not open the picture.');
+      return;
+    }
     const r = await window.rook.openFile(path);
     if (!r.ok) toast(r.error || 'Could not open the file.');
   };
@@ -643,6 +675,38 @@ async function renderMemory() {
     if (sk.steps && sk.steps.trim()) c.appendChild(el('p', null, sk.steps));
     body.appendChild(c);
   }
+  body.appendChild(el('div', 'page-section-title', `Files (${(m.files || []).length})`));
+  if (!m.files || m.files.length === 0) body.appendChild(el('div', 'empty', 'No files in Rook\'s folder yet. Ask Rook to make a picture or file.'));
+  for (const f of (m.files || [])) {
+    const c = el('div', 'card file-list-card');
+    c.appendChild(el('h3', null, f.name));
+    c.appendChild(el('div', 'muted', `${f.bytes} bytes · ${fmtDate(f.createdAt)}`));
+    const row = el('div', 'card-actions');
+    const open = el('button', 'mini-btn', f.name.match(/\.(png|jpe?g|webp|gif)$/i) ? 'View full size' : 'Open');
+    open.onclick = async () => {
+      if (f.name.match(/\.(png|jpe?g|webp|gif)$/i)) {
+        const r = await window.rook.fileDataUrl(f.path);
+        if (r && r.ok && r.dataUrl) { openImageLightbox(r.dataUrl); return; }
+        toast((r && r.error) || 'Could not open the picture.');
+        return;
+      }
+      const r = await window.rook.openFile(f.path);
+      if (!r || !r.ok) toast((r && r.error) || 'Could not open the file.');
+    };
+    row.appendChild(open);
+    c.appendChild(row);
+    body.appendChild(c);
+  }
+  const recs = m.fileRecords || [];
+  if (recs.length) {
+    body.appendChild(el('div', 'page-section-title', `Shared file records (${recs.length})`));
+    for (const r of recs) {
+      const c = el('div', 'card');
+      c.appendChild(el('h3', null, r.name));
+      c.appendChild(el('div', 'muted', `Synced file record · ${fmtDate(r.createdAt)}`));
+      body.appendChild(c);
+    }
+  }
   body.appendChild(el('div', 'page-section-title', `Hand-offs (${(m.handoffs || []).length})`));
   if (!m.handoffs || m.handoffs.length === 0) body.appendChild(el('div', 'empty', 'No handed-out pieces yet. In Normal mode a bot can hand a piece to another bot with delegate_to_bot.'));
   for (const h of (m.handoffs || [])) {
@@ -782,7 +846,7 @@ async function renderSettings() {
   c.appendChild(el('h3', null, 'Model routing'));
   c.appendChild(el('p', null, s.keys.normal));
   c.appendChild(el('p', null, s.keys.abliterated));
-  c.appendChild(el('p', null, 'Photos: Pollinations free image API (no key).'));
+  c.appendChild(el('p', null, 'Photos: Pollinations free image API (no key), live model sana; baked Gemini/NVIDIA image keys are not usable for pictures.'));
   body.appendChild(c);
 
   const k = el('div', 'card');
@@ -841,6 +905,8 @@ async function init() {
   $('settingsBtn').innerHTML = ICONS.gear;
   $('attachBtn').innerHTML = ICONS.attach;
   $('sendBtn').innerHTML = ICONS.send;
+  const lightbox = $('imageLightbox');
+  if (lightbox) lightbox.onclick = closeImageLightbox;
 
   window.rook.onEvent(handleEvent);
   const s = await window.rook.init();

@@ -2,6 +2,30 @@
 
 All versions of Rook (formerly Fixer) for Android (`com.corbin.pocketagent`). Newest first.
 
+## 1.15.0 - 2026-12-25
+
+Rook phone 1.15.0: real pictures in chat, in Normal and Abliterated (piece 15).
+
+- **Model and key**: live probe from the build confirmed all baked Gemini image models return HTTP 429 free-tier quota 0, baked NVIDIA image models return a blank 6,428-byte white 1024x1024 JPEG with `finishReason: CONTENT_FILTERED` and edits reject base64 (`Expected: example_id, got: base64`); Kitani models are text-only. The live working real image path is Pollinations Free API Classic (`image.pollinations.ai`), keyless, model `sana`, 768x768 max (wordmark burned in; `image` query ignored; one image per 45 s, HTTP 402 when busy).
+- **One tool**: `Tools.kt` `make_image` generates or edits (`source`/`image` names a picture in Rook files; attachment handled by `MainActivity.startImageTurn`), validates source, parses size/style words, returns errors naming `source picture` / `image generation` / `image edit`. `ImageGen.kt` fetches width/height and `edit(...)`/`editPrompt(...)` rewrite the instruction + source picture with the baked Normal vision model into one prompt, then generates with `sana`. `ImageRequests.kt` classifies edit requests (including "make the receipt look old"), finds source base names, keeps Corbin's trimmed words as prompt, maps size words and `edited-<source>` names. True img2img with baked keys is unavailable.
+- **Chat and UI**: `MainActivity.startImageTurn` shows a small "Making/Editing the picture: ..." step line, records Normal files (`db.recordFile`, `SyncHooks.saved`), keeps Abliterated temp-only, and reports explicit step errors. `ChatAdapter.kt`/`item_file_offer.xml` show real image previews fitting 390x844; tap opens the full-size `FileViewerActivity`; generated files appear in Files and sync as file records.
+- **Agent**: `Agent.kt` describe says "Making/Editing the picture: ..." and prompt covers generate/edit/source/one image/user's words/no text stand-in, same in both modes.
+- **Tests**: new `RealImagesTest.kt` (edit classification, source matching, user-words prompt, size, tool generate, tool edit, Abliterated temp-only, failing-step errors and no file on failure). Full local phone suite passes.
+- **Desktop 0.6.0**: same unified tool, thumbnail/lightbox, files list and shared file records; `desktop/test/tools.test.js` edit/error tests pass.
+
+## Desktop 0.6.0 - 2026-12-25
+
+Rook for Windows desktop 0.6.0: real pictures and edits, matching phone 1.15.0.
+
+### Real pictures
+- `desktop/src/lib/endpoints.js`: live model `sana` and Pollinations URL with width/height (768 max).
+- `desktop/src/lib/tools.js`: `make_image` now generates or edits (`source` picture in Rook's folder), parses size words, names failing step (`source picture` / `image generation` / `image edit`) and never returns a text stand-in. Default edit path uses `rewriteEditPrompt` with the baked Normal vision model then Pollinations `sana`.
+- `desktop/src/lib/agent.js`, `prompt.js`: progress label "Making/Editing the picture: ..." and updated tool rules (Corbin's words, one picture per request).
+- `desktop/src/main/main.js`, `preload.js`: `rook:fileDataUrl` for safe image previews; Memory returns Rook files and shared file records.
+- Renderer: real image thumbnail in file cards with click for full-size lightbox, Memory Files and Shared file records sections, Photos note updated.
+- `desktop/test/tools.test.js`: edit wiring/size/failing-step/no-file-on-error tests. Full desktop suite locally: 75 tests, 73 pass, 2 smoke skipped without keys, 0 fail.
+- Release tag `desktop-v0.6.0`. True click-to-edit was not live-run on the Linux VM; Windows CI runs tests and builds, live image call proof is in the final report.
+
 ## Desktop 0.5.0 - 2026-12-25
 
 Rook for Windows desktop 0.5.0: Save as skill, matching phone 1.14.0.

@@ -6,9 +6,47 @@
 const fs = require('node:fs');
 const path = require('node:path');
 const Endpoints = require('./endpoints');
-const { looksLikeImage } = require('./files');
+const { looksLikeImage, mimeFor } = require('./files');
+const Keys = require('./keys');
+const Models = require('./models');
 
 const TOOL_NAMES = ['open_url', 'remember', 'recall', 'list_files', 'read_file', 'write_file', 'make_file', 'make_image', 'open_file', 'delegate_to_bot', 'join_delegations'];
+
+const IMAGE_EDIT_SYSTEM =
+  'You prepare one clean text-to-image prompt for the free image generator. ' +
+  'You see the source picture and Corbin\'s edit instruction. Describe the edited result as one short prompt of 60 words or less. ' +
+  'Keep what should stay the same and apply the edit. Reply with ONLY the prompt text, no quotes, no JSON, no tool call.';
+
+function editAsk(instruction) {
+  return 'Edit this picture as Corbin asks and describe the result as an image prompt.\nEdit instruction: ' + String(instruction || '').trim();
+}
+
+// Same sensible defaults as the phone: square 768x768 unless Corbin asks for a size in words.
+function imageSizeFor(text) {
+  const l = String(text || '').toLowerCase();
+  if (/\b(landscape|wide|16:9|horizontal|banner)\b/.test(l)) return { width: 768, height: 432 };
+  if (/\b(portrait|tall|vertical|phone|9:16|story)\b/.test(l)) return { width: 432, height: 768 };
+  if (/\b(4:3|three by four)\b/.test(l)) return { width: 768, height: 576 };
+  if (/\b(3:4|four by three)\b/.test(l)) return { width: 576, height: 768 };
+  if (/\b(small|thumbnail|tiny|little)\b/.test(l)) return { width: 512, height: 512 };
+  return { width: 768, height: 768 };
+}
+
+function imageNameFor(text, editing, sourceName) {
+  if (editing) {
+    const base = String(sourceName || '').replace(/\.[^.]+$/, '').trim();
+    return base ? `edited-${base}` : 'edited-image';
+  }
+  const l = String(text || '').toLowerCase();
+  if (l.includes('receipt')) return 'receipt';
+  if (l.includes('youtube')) return 'youtube-screenshot';
+  if (l.includes('screenshot')) return 'screenshot';
+  if (l.includes('logo')) return 'logo';
+  if (l.includes('poster')) return 'poster';
+  if (l.includes('wallpaper')) return 'wallpaper';
+  if (l.includes('avatar')) return 'avatar';
+  return 'image';
+}
 
 function stripHtml(html) {
   const titleMatch = /<title[^>]*>([\s\S]*?)<\/title>/i.exec(html);
@@ -29,13 +67,13 @@ function stripHtml(html) {
   return { title, text };
 }
 
-// Same rules as ImageGen.kt: Pollinations Free API Classic, no key, one image per 45 s, 768x768.
-async function fetchImage(prompt, { seed = Date.now() % 1000000, fetchImpl = fetch } = {}) {
+// Pollinations Free API Classic: no key, one image per 45 s, sana model, 768x768 max (live checked).
+async function fetchImage(prompt, { seed = Date.now() % 1000000, width = 768, height = 768, fetchImpl = fetch } = {}) {
   const clean = String(prompt || '').trim();
   if (!clean) throw new Error('make_image needs a prompt that describes the picture.');
   let res;
   try {
-    res = await fetchImpl(Endpoints.pollinationsImageUrl(clean, seed), { headers: { 'User-Agent': 'Rook/1.1.1' } });
+    res = await fetchImpl(Endpoints.pollinationsImageUrl(clean, seed, width, height), { headers: { 'User-Agent': 'Rook/0.6.0' } });
   } catch (e) {
     throw new Error('Could not reach the free image service: ' + (e.message || 'network error'));
   }
@@ -51,13 +89,26 @@ async function fetchImage(prompt, { seed = Date.now() % 1000000, fetchImpl = fet
   return bytes;
 }
 
+// Uses the baked Normal vision model to turn an edit instruction + source picture into one prompt.
+async function rewriteEditPrompt(instruction, sourceBytes, mime, { keys = null, chatImpl = Models.chat, fetchImpl = fetch } = {}) {
+  const loaded = keys || Keys.loadKeys();
+  const ep = Keys.normalEndpoints(loaded).find((e) => e.supportsImages);
+  if (!ep) throw new Error('Editing a picture needs the Normal vision model, and this build has no key for it.');
+  const source = { name: 'source', mime: String(mime || 'image/jpeg'), base64: Buffer.from(sourceBytes).toString('base64') };
+  const reply = await chatImpl(ep, IMAGE_EDIT_SYSTEM, [{ role: 'user', content: editAsk(instruction), attachments: [source] }], { nonStream: true, fetchImpl, signal: AbortSignal.timeout(90000) });
+  return String(reply || '').trim().replace(/^```(?:json)?/i, '').replace(/```$/, '').trim().replace(/^"|"$/g, '').trim().slice(0, 600);
+}
+
 class ToolRunner {
-  constructor({ memory, files, readers, fetchImpl = fetch, imageBytes = null, onFileMade = null, openFile = null, docsDir = null, tempDir = null, delegation = null }) {
+  constructor({ memory, files, readers, fetchImpl = fetch, imageBytes = null, imageEditBytes = null, onFileMade = null, openFile = null, docsDir = null, tempDir = null, delegation = null, keys = null }) {
     this.memory = memory;
     this.files = files;
     this.readers = readers;
     this.fetchImpl = fetchImpl;
-    this.imageBytes = imageBytes || ((prompt) => fetchImage(prompt, { fetchImpl }));
+    this.imageBytes = imageBytes;
+    this.imageEditBytes = imageEditBytes;
+    this.keys = keys;
+    this.imageGen = (prompt, width, height) => fetchImage(prompt, { width, height, fetchImpl });
     this.onFileMade = onFileMade;
     this.openFile = openFile;
     this.docsDir = docsDir;
@@ -100,10 +151,45 @@ class ToolRunner {
         }
         case 'make_image': {
           const prompt = String(a.prompt || a.text || a.description || '').trim();
-          const imgName = String(a.name || a.file || '').trim();
-          if (!prompt) return { text: 'Error: make_image needs a prompt that describes the picture.', ok: false };
-          const bytes = await this.imageBytes(prompt);
-          const r = this.files.saveImageBytes(imgName, bytes);
+          const rawName = String(a.name || '').trim();
+          const sourceRaw = String(a.source || a.image || '').trim();
+          if (!prompt) return { text: 'Error: make_image needs a prompt that describes the picture, or an edit instruction with a source picture.', ok: false };
+          const isEdit = !!sourceRaw;
+          const { width, height } = imageSizeFor(prompt);
+          const verb = isEdit ? 'edit' : 'make';
+          const step = isEdit ? 'image edit' : 'image generation';
+          let sourceFile = null;
+          let sourceMime = '';
+          if (isEdit) {
+            sourceFile = this.files.find(sourceRaw);
+            const ext = path.extname(sourceRaw).slice(1).toLowerCase();
+            if (!sourceFile) return { text: `Error: could not edit the picture. Failing step: source picture. No file named ${sourceRaw} in Rook's folder. Use list_files to see what exists.`, ok: false };
+            if (!['png', 'jpg', 'jpeg', 'webp', 'gif', 'bmp'].includes(ext)) return { text: `Error: could not edit the picture. Failing step: source picture. ${sourceRaw} is not a picture file.`, ok: false };
+            sourceMime = mimeFor(sourceRaw);
+          }
+          let bytes;
+          try {
+            if (isEdit) {
+              const src = fs.readFileSync(sourceFile);
+              if (!src.length) throw new Error('That source picture is empty.');
+              if (src.length > 8 * 1024 * 1024) throw new Error('That source picture is too large to edit (over 8 MB).');
+              if (!looksLikeImage(src)) throw new Error('That source file is not a readable picture.');
+              if (this.imageEditBytes) {
+                bytes = await this.imageEditBytes(prompt, src, sourceMime, width, height);
+              } else {
+                const rewritten = await rewriteEditPrompt(prompt, src, sourceMime, { keys: this.keys, fetchImpl: this.fetchImpl });
+                bytes = await this.imageGen(rewritten, width, height);
+              }
+            } else if (this.imageBytes) {
+              bytes = await this.imageBytes(prompt);
+            } else {
+              bytes = await this.imageGen(prompt, width, height);
+            }
+          } catch (e) {
+            return { text: `Error: could not ${verb} the picture. Failing step: ${step}. ${e && e.message ? e.message : 'unknown error'}`, ok: false };
+          }
+          const defaultName = imageNameFor(prompt, isEdit, sourceFile ? path.basename(sourceFile) : '');
+          const r = this.files.saveImageBytes(rawName || defaultName, bytes);
           if (r.ok) this.notifyFile(r.file);
           return { text: r.message, ok: r.ok, file: r.ok ? r.file : undefined };
         }
@@ -149,7 +235,7 @@ class ToolRunner {
           const full = /^https?:\/\//i.test(url) ? url : 'https://' + url;
           let res;
           try {
-            res = await this.fetchImpl(full, { headers: { 'User-Agent': 'Rook/0.1.0' }, signal: AbortSignal.timeout(30000) });
+            res = await this.fetchImpl(full, { headers: { 'User-Agent': 'Rook/0.6.0' }, signal: AbortSignal.timeout(30000) });
           } catch (e) {
             return { text: `Error: could not fetch ${full}: ${e.message || 'network error'}`, ok: false };
           }
@@ -172,4 +258,4 @@ class ToolRunner {
   }
 }
 
-module.exports = { ToolRunner, TOOL_NAMES, fetchImage, stripHtml };
+module.exports = { ToolRunner, TOOL_NAMES, fetchImage, stripHtml, imageSizeFor, imageNameFor, rewriteEditPrompt, IMAGE_EDIT_SYSTEM, editAsk };

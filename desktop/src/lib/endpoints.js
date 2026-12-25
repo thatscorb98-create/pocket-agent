@@ -6,8 +6,9 @@ const NVIDIA_BASE = 'https://integrate.api.nvidia.com/v1';
 // Kitani free tier: 200 requests/day, 20/min, no card. Model is an abliterated Qwen4 35B.
 const KITANI_BASE = 'https://api.kitani.ai/v1';
 const KITANI_MODEL = 'qwen/qwen4-35b-a3b-abliterated';
-// Pollinations Free API Classic image route: no key, one image per 45 s, 768x768.
+// Pollinations Free API Classic image route: no key, one image per 45 s, sana model, 768x768 max.
 const POLLINATIONS_IMAGE_BASE = 'https://image.pollinations.ai/prompt/';
+const POLLINATIONS_MODEL = 'sana';
 
 const GEMINI_MODEL = 'gemini-3.5-flash-lite';
 const NVIDIA_MODEL = 'qwen/qwen4-35b-a3b';
@@ -56,13 +57,15 @@ function geminiStreamUrl(baseUrl, model) {
   return String(baseUrl).trim().replace(/\/+$/, '') + '/models/' + String(model).trim() + ':streamGenerateContent?alt=sse';
 }
 
-function pollinationsImageUrl(prompt, seed, size = 768) {
+function pollinationsImageUrl(prompt, seed, width = 768, height = width) {
+  const w = Math.max(256, Math.min(768, Number(width) || 768));
+  const h = Math.max(256, Math.min(768, Number(height) || w));
   const encoded = encodeURIComponent(String(prompt).trim()).replace(/%20/g, '%20');
-  return POLLINATIONS_IMAGE_BASE + encoded + '?width=' + size + '&height=' + size + '&seed=' + seed + '&nologo=true';
+  return POLLINATIONS_IMAGE_BASE + encoded + '?width=' + w + '&height=' + h + '&seed=' + seed + '&nologo=true';
 }
 
 module.exports = {
-  GEMINI_BASE, NVIDIA_BASE, KITANI_BASE, KITANI_MODEL, POLLINATIONS_IMAGE_BASE,
+  GEMINI_BASE, NVIDIA_BASE, KITANI_BASE, KITANI_MODEL, POLLINATIONS_IMAGE_BASE, POLLINATIONS_MODEL,
   GEMINI_MODEL, NVIDIA_MODEL,
   gemini, nvidia, kitani, modelLooksVision, normalAll, forAttachments,
   chatCompletionsUrl, geminiUrl, geminiStreamUrl, pollinationsImageUrl,

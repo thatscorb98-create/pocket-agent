@@ -255,7 +255,8 @@ class ToolRunner(
     private val jobs: JobOps = JobBridge,
     private val background: Boolean = false,
     private val onFileMade: ((File) -> Unit)? = null,
-    private val imageBytes: suspend (String) -> ByteArray = { prompt -> ImageGen.fetch(prompt) },
+    private val imageBytes: (suspend (String) -> ByteArray)? = null,
+    private val imageEditBytes: (suspend (String, ByteArray, String, Int, Int) -> ByteArray)? = null,
     private val gmailOps: GmailOps = RealGmailOps,
     private val calendarOps: CalendarOps = RealCalendarOps,
     private val contactOps: ContactOps = RealContactOps,
@@ -455,12 +456,50 @@ class ToolRunner(
                 }
                 "make_image" -> {
                     val prompt = a.optString("prompt", a.optString("text", a.optString("description", ""))).trim()
-                    val name = a.optString("name", a.optString("file", "")).trim()
+                    val rawName = a.optString("name", a.optString("file", "")).trim()
+                    val sourceRaw = a.optString("source", a.optString("image", "")).trim()
                     if (prompt.isEmpty()) {
-                        ToolResult("Error: make_image needs a prompt that describes the picture.", false)
+                        ToolResult("Error: make_image needs a prompt that describes the picture, or an edit instruction with a source picture.", false)
                     } else {
-                        val bytes = withContext(Dispatchers.IO) { imageBytes(prompt) }
-                        val made = withContext(Dispatchers.IO) { files.saveImageBytes(name, bytes) }
+                        val isEdit = sourceRaw.isNotEmpty()
+                        val (width, height) = ImageRequests.sizeFor(prompt)
+                        val verb = if (isEdit) "edit" else "make"
+                        val step = if (isEdit) "image edit" else "image generation"
+                        var sourceFile: File? = null
+                        var sourceMime = ""
+                        if (isEdit) {
+                            val clean = files.sanitize(sourceRaw)
+                            sourceFile = if (clean != null) files.find(clean) else null
+                            val ext = sourceFile?.extension?.lowercase(java.util.Locale.US).orEmpty()
+                            if (sourceFile == null) {
+                                return ToolResult("Error: could not edit the picture. Failing step: source picture. No file named $sourceRaw in Rook's files folder. Use list_files to see what exists.", false)
+                            }
+                            if (ext !in setOf("png", "jpg", "jpeg", "webp", "gif", "bmp")) {
+                                return ToolResult("Error: could not edit the picture. Failing step: source picture. $sourceRaw is not a picture file.", false)
+                            }
+                            sourceMime = ImageGen.mimeForName(sourceRaw)
+                        }
+                        val bytes = try {
+                            withContext(Dispatchers.IO) {
+                                if (isEdit) {
+                                    val src = sourceFile!!.readBytes()
+                                    if (src.isEmpty()) throw ModelException("That source picture is empty.")
+                                    if (src.size > 8 * 1024 * 1024) throw ModelException("That source picture is too large to edit (over 8 MB).")
+                                    if (imageEditBytes != null) imageEditBytes.invoke(prompt, src, sourceMime, width, height)
+                                    else ImageGen.edit(prompt, src, sourceMime, width, height)
+                                } else if (imageBytes != null) {
+                                    imageBytes.invoke(prompt)
+                                } else {
+                                    ImageGen.fetch(prompt, width = width, height = height)
+                                }
+                            }
+                        } catch (e: CancellationException) {
+                            throw e
+                        } catch (e: Exception) {
+                            return ToolResult("Error: could not $verb the picture. Failing step: $step. ${e.message ?: "unknown error"}", false)
+                        }
+                        val defaultName = ImageRequests.fileNameFor(prompt, isEdit, sourceFile?.name)
+                        val made = withContext(Dispatchers.IO) { files.saveImageBytes(rawName.ifBlank { defaultName }, bytes) }
                         if (made.ok && made.file != null) {
                             try {
                                 onFileMade?.invoke(made.file)

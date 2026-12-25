@@ -19,6 +19,7 @@ contextBridge.exposeInMainWorld('rook', {
   settings: () => ipcRenderer.invoke('rook:settings'),
   checkConnection: () => ipcRenderer.invoke('rook:checkConnection'),
   openFile: (path) => ipcRenderer.invoke('rook:openFile', { path }),
+  fileDataUrl: (path) => ipcRenderer.invoke('rook:fileDataUrl', { path }),
   pickAttachments: () => ipcRenderer.invoke('rook:pickAttachments'),
   copy: (text) => ipcRenderer.invoke('rook:copy', { text }),
   saveSkill: (payload) => ipcRenderer.invoke('rook:saveSkill', payload),

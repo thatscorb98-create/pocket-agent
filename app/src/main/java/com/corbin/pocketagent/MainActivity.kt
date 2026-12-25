@@ -2886,13 +2886,14 @@ class MainActivity : AppCompatActivity() {
     ) {
         val isNormal = activeMode == Mode.NORMAL
         val isEdit = kind == ImageRequests.Kind.EDIT
+        val verb = if (isEdit) "edit" else "make"
         val attachment = if (isEdit) attachments.firstOrNull { it.base64 != null } else null
-        val fileName = if (isEdit) ImageRequests.sourceFileIn(modelText, imageFilesInFolder()) else null
+        val fileName = if (isEdit) ImageRequests.sourceFileForEdit(modelText, imageFilesInFolder()) else null
         val file = if (isEdit && attachment == null && fileName != null) fileStore.find(fileName) else null
         if (isEdit && attachment == null && file == null) {
             store.items().add(
                 UiItem.Agent(
-                    "To edit a picture, attach it with the paperclip or name a picture already in Rook's files folder (for example photo.jpg).",
+                    "Could not edit the picture. Failing step: source picture. Attach it with the paperclip or name a picture already in Rook's files folder (for example photo.jpg).",
                     true
                 )
             )
@@ -2901,43 +2902,96 @@ class MainActivity : AppCompatActivity() {
         }
         val taskId = if (isNormal) memory.startTask(shownText) else null
         if (isNormal) memory.saveMessage("user", shownText)
+        val shortAsk = ImageRequests.generatePrompt(modelText).replace(Regex("\\s+"), " ").take(72)
+        val stepText = (if (isEdit) "Editing the picture: " else "Making the picture: ") + shortAsk
+        store.items().add(UiItem.Step(stepText, StepState.RUNNING))
+        val stepIndex = store.items().size - 1
         store.items().add(UiItem.Typing)
         busy = true
         refreshSendState()
         refreshOpenTasks()
         activeJob = lifecycleScope.launch {
+            fun finishStep(ok: Boolean) {
+                if (store.mode == activeMode && stepIndex in store.items().indices) {
+                    store.items()[stepIndex] = UiItem.Step(stepText, if (ok) StepState.DONE else StepState.FAILED)
+                    adapter.notifyItemChanged(stepIndex)
+                }
+            }
+            fun fail(message: String) {
+                finishStep(false)
+                if (isNormal) memory.finishTask(taskId, TaskStatus.FAILED, message)
+                if (store.mode == activeMode) {
+                    store.items().add(UiItem.Agent(message, true))
+                    notifyAndScroll()
+                }
+            }
             try {
-                val prompt = if (isEdit) {
-                    val source: Attachment = if (attachment != null) {
-                        val bytes = withContext(Dispatchers.IO) { Base64.decode(attachment.base64, Base64.DEFAULT) }
-                        Attachment(attachment.name, imageMimeFor(attachment.name), base64 = Base64.encodeToString(bytes, Base64.NO_WRAP))
-                    } else {
-                        val f = file!!
-                        val bytes = withContext(Dispatchers.IO) { f.readBytes() }
-                        if (bytes.isEmpty()) throw ModelException("That picture is empty.")
-                        if (bytes.size > 8 * 1024 * 1024) throw ModelException("That picture is too large to edit (over 8 MB).")
-                        Attachment(f.name, imageMimeFor(f.name), base64 = Base64.encodeToString(bytes, Base64.NO_WRAP))
+                val (width, height) = ImageRequests.sizeFor(modelText)
+                var sourceBytes: ByteArray? = null
+                var sourceMime = ""
+                var sourceName = ""
+                if (isEdit) {
+                    sourceName = if (attachment != null) attachment.name else file!!.name
+                    sourceMime = if (attachment != null) imageMimeFor(attachment.name) else ImageGen.mimeForName(file!!.name)
+                    sourceBytes = try {
+                        withContext(Dispatchers.IO) {
+                            if (attachment != null) Base64.decode(attachment.base64, Base64.DEFAULT) else file!!.readBytes()
+                        }
+                    } catch (e: CancellationException) {
+                        throw e
+                    } catch (e: Exception) {
+                        fail("Could not edit the picture. Failing step: reading the source picture. ${e.message ?: "unknown error"}")
+                        return@launch
                     }
-                    prepareEditPrompt(modelText, source)
+                    if (sourceBytes!!.isEmpty()) {
+                        fail("Could not edit the picture. Failing step: reading the source picture. That picture is empty.")
+                        return@launch
+                    }
+                    if (sourceBytes.size > 8 * 1024 * 1024) {
+                        fail("Could not edit the picture. Failing step: reading the source picture. That picture is too large to edit (over 8 MB).")
+                        return@launch
+                    }
+                }
+                val prompt = if (isEdit) {
+                    try {
+                        val source = Attachment(sourceName, sourceMime, base64 = Base64.encodeToString(sourceBytes, Base64.NO_WRAP))
+                        withContext(Dispatchers.IO) { ImageGen.editPrompt(modelText, source) }
+                    } catch (e: CancellationException) {
+                        throw e
+                    } catch (e: Exception) {
+                        fail("Could not edit the picture. Failing step: understanding the edit instruction. ${e.message ?: "unknown error"}")
+                        return@launch
+                    }
                 } else {
                     ImageRequests.generatePrompt(modelText)
                 }
-                val bytes = withContext(Dispatchers.IO) { ImageGen.fetch(prompt) }
-                val madeName = ImageRequests.fileNameFor(modelText, isEdit)
-                val made = withContext(Dispatchers.IO) { fileStore.saveImageBytes(madeName, bytes) }
-                if (!made.ok || made.file == null) {
-                    if (isNormal) memory.finishTask(taskId, TaskStatus.FAILED, made.message)
-                    if (store.mode == activeMode) {
-                        store.items().add(UiItem.Agent(if (made.message.startsWith("Error")) made.message else "Error: ${made.message}", true))
-                        notifyAndScroll()
-                    }
+                val bytes = try {
+                    withContext(Dispatchers.IO) { ImageGen.fetch(prompt, width = width, height = height) }
+                } catch (e: CancellationException) {
+                    throw e
+                } catch (e: Exception) {
+                    fail("Could not $verb the picture. Failing step: image generation. ${e.message ?: "unknown error"}")
                     return@launch
                 }
+                val madeName = ImageRequests.fileNameFor(modelText, isEdit, sourceName)
+                val made = try {
+                    withContext(Dispatchers.IO) { fileStore.saveImageBytes(madeName, bytes) }
+                } catch (e: CancellationException) {
+                    throw e
+                } catch (e: Exception) {
+                    fail("Could not save the picture. Failing step: saving the file. ${e.message ?: "unknown error"}")
+                    return@launch
+                }
+                if (!made.ok || made.file == null) {
+                    fail("Could not save the picture. Failing step: saving the file. ${made.message.removePrefix("Error: ")}")
+                    return@launch
+                }
+                finishStep(true)
                 offerMadeFile(made.file)
                 val line = if (isNormal) {
                     if (isEdit) "Here is the edited picture: ${made.file.name}" else "Here is the picture: ${made.file.name}"
                 } else {
-                    "Picture ${made.file.name} came from the Normal image model (free Pollinations image service). Nothing is saved to memory, and the file is deleted when you leave Abliterated mode."
+                    "Picture ${made.file.name} came from the free Pollinations image service (${Endpoints.POLLINATIONS_MODEL}). Nothing is saved to memory, and the file is deleted when you leave Abliterated mode."
                 }
                 if (store.mode == activeMode) {
                     store.history().add(ChatMessage("assistant", line))
@@ -2949,6 +3003,7 @@ class MainActivity : AppCompatActivity() {
                     memory.finishTask(taskId, TaskStatus.DONE, "Answered.")
                 }
             } catch (e: CancellationException) {
+                finishStep(false)
                 if (isNormal) memory.finishTask(taskId, TaskStatus.FAILED, if (stoppedByUser) "Stopped by STOP." else "Cancelled.")
                 if (stoppedByUser && store.mode == activeMode) {
                     store.items().add(UiItem.Agent("Stopped by STOP.", true))
@@ -2956,12 +3011,7 @@ class MainActivity : AppCompatActivity() {
                 }
                 throw e
             } catch (e: Exception) {
-                val err = "Could not make the picture: ${e.message ?: "unknown error"}"
-                if (isNormal) memory.finishTask(taskId, TaskStatus.FAILED, err)
-                if (store.mode == activeMode) {
-                    store.items().add(UiItem.Agent(err, true))
-                    notifyAndScroll()
-                }
+                fail("Could not $verb the picture. Failing step: image generation. ${e.message ?: "unknown error"}")
             } finally {
                 store.items().removeAll { it is UiItem.Typing }
                 busy = false
@@ -2974,24 +3024,6 @@ class MainActivity : AppCompatActivity() {
                 refreshOpenTasks()
             }
         }
-    }
-
-    /** Turns an edit request into one image prompt with the Normal vision model (Gemini in release builds). */
-    private suspend fun prepareEditPrompt(instruction: String, source: Attachment): String {
-        val eps = Endpoints.forAttachments(BuiltInKeys.normalEndpoints(), true)
-        val ep = eps.firstOrNull()
-            ?: throw ModelException("Editing a picture needs the Normal vision model, and this build has no key for it.")
-        val reply = withContext(Dispatchers.IO) {
-            ModelClient().chat(
-                ep,
-                ImageRequests.EDIT_SYSTEM,
-                listOf(ChatMessage("user", ImageRequests.editAsk(instruction), listOf(source)))
-            )
-        }
-        val parsed = Agent.parseReply(reply)
-        val prompt = (if (parsed is ParsedReply.Final) parsed.text else reply).trim().trim('"').trim()
-        if (prompt.isEmpty()) throw ModelException("The model gave no image prompt for this edit.")
-        return prompt.take(600)
     }
 
     private fun debugJobFast(): Boolean = BuildConfig.DEBUG && BuildConfig.MOCK_BASE_URL.isNotBlank()

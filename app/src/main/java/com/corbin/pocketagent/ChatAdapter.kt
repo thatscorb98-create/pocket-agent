@@ -419,11 +419,22 @@ class ChatAdapter : RecyclerView.Adapter<RecyclerView.ViewHolder>() {
                     val opts = BitmapFactory.Options().apply { inSampleSize = 2 }
                     val bmp = runCatching { BitmapFactory.decodeFile(imageFile.absolutePath, opts) }.getOrNull()
                     if (bmp != null) {
+                        val screenH = holder.itemView.resources.displayMetrics.heightPixels
+                        val maxH = (screenH * 0.52f).toInt().coerceAtMost((430 * density).toInt())
+                        val lp = image.layoutParams
+                        lp.height = ViewGroup.LayoutParams.WRAP_CONTENT
+                        lp.width = ViewGroup.LayoutParams.MATCH_PARENT
+                        image.layoutParams = lp
+                        image.maxHeight = maxH
+                        image.minimumHeight = (120 * density).toInt()
+                        image.adjustViewBounds = true
+                        image.scaleType = ImageView.ScaleType.FIT_CENTER
                         image.setImageBitmap(bmp)
                         image.visibility = View.VISIBLE
                         image.clipToOutline = true
                         image.outlineProvider = android.view.ViewOutlineProvider.BACKGROUND
                         image.background = Ui.rounded(density, palette.stepFill, palette.cardStroke, 1f, 16f)
+                        image.setOnClickListener { onOpenFile?.invoke(item.name) }
                     } else {
                         image.visibility = View.GONE
                     }

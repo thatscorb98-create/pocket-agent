@@ -232,6 +232,14 @@ button { font-family: inherit; }
   border-radius: 16px; background: linear-gradient(180deg, var(--card-top), var(--card-bottom));
   border: 1px solid var(--card-stroke); cursor: pointer; max-width: 88%;
 }
+.file-card.has-image { flex-direction: column; align-items: stretch; gap: 10px; max-width: min(520px, 88%); }
+.file-row { display: flex; align-items: center; gap: 10px; min-width: 0; }
+.file-thumb { display: block; width: 100%; max-height: 390px; object-fit: contain; border-radius: 12px; background: var(--step-fill); border: 1px solid var(--step-stroke); }
+.image-lightbox {
+  position: fixed; inset: 0; z-index: 60; background: rgba(0, 0, 0, 0.92);
+  display: flex; align-items: center; justify-content: center; padding: 18px; cursor: zoom-out;
+}
+.image-lightbox img { max-width: 100%; max-height: 100%; object-fit: contain; border-radius: 8px; }
 .file-card:hover { border-color: var(--accent-top); }
 .file-card .file-icon { width: 34px; height: 34px; border-radius: 10px; flex: 0 0 34px; display: inline-flex; align-items: center; justify-content: center; background: var(--step-fill); border: 1px solid var(--step-stroke); color: var(--accent-top); }
 .file-card .file-icon svg { width: 20px; height: 20px; }

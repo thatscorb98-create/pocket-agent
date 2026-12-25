@@ -2,6 +2,21 @@
 
 Newest first. Each entry says what changed, what passed, and what is open.
 
+## 2026-12-25 - Milestone 27: Rook real images (phone v1.15.0, desktop v0.6.0)
+
+Status: implementation, unit tests and live probes done; emulator/desktop live proof and CI release pending.
+
+Done:
+1. Backup branch `backup-before-real-images-v1150` created from live main `2d5fb583` (after v1.14.0).
+2. Live model probes from throwaway workflows using repo secrets: Gemini image models all HTTP 429 (free-tier quota 0); NVIDIA image generation returns blank white filtered 1024x1024 JPEG and edits require `example_id` only; Kitani model list is text-only. Pollinations Free API Classic keyless is live: HTTP 200 JPEG, model `sana`, 768x768 max, wordmark burned in, one per 45 s, `image` parameter ignored.
+3. Phone: new Pollinations URL/model in `Endpoints.kt`; `ImageGen.kt` fetch width/height plus edit prompt rewrite with the baked Normal vision model; `ImageRequests.kt` edit classification/source base/prompt=user words/size/file names; `Tools.kt` unified `make_image` generate/edit/source/size and failing-step errors; `Agent.kt` progress label and prompt; `MainActivity.kt` progress step, source attachment/file bytes, explicit step failures, Normal file records and Abliterated temp-only; `ChatAdapter.kt`/`item_file_offer.xml` real preview fit 390x844 with tap to full size. `RealImagesTest.kt` 5 tests.
+4. Desktop: `endpoints.js` model/size URL; `tools.js` unified generate/edit/source/size/errors and vision rewrite fallback; `agent.js`/`prompt.js` labels and rules; `main.js`/`preload.js` `fileDataUrl` and Memory files/shared records; renderer real thumbnail, lightbox, Memory files section, Photos note. `tools.test.js` edit/size/error tests. Desktop suite locally 73 pass, 2 smoke skipped, 0 fail.
+5. Versions bumped: phone 1.15.0 versionCode 27; desktop 0.6.0; desktop workflow artifact/tag names and docs updated.
+
+Open / unverified:
+- Live emulator generate/edit/failure/Abliterated proof, files list + shared sync to laptop, desktop live generate, CI green, install-over from v1.14.0 and final release assets pending.
+- True image-to-image with baked keys is unavailable; edit is vision-model rewrite plus Pollinations generation and is reported honestly.
+
 ## 2026-12-25 - Milestone 26: Rook Save as skill (phone v1.14.0, desktop v0.5.0)
 
 Status: built and locally checked; release pending CI.

@@ -426,7 +426,9 @@ function registerIpc() {
     const skills = inc ? [] : (db.skills || []).map((x) => ({ id: x.id, botId: x.botId, name: x.name, whenToUse: x.whenToUse, steps: x.steps, updatedAt: x.updatedAt }));
     const chats = syncService.chatsSummary();
     const handoffs = inc ? [] : syncService.delegationRecords();
-    return { facts, tasks, bots, skills, chats, handoffs, path: path.join(appDataDir(), 'memory.json'), syncFolder: path.join(appDataDir(), 'sync'), incognito: inc };
+    const listedFiles = files.newestFirst().map((f) => ({ name: path.basename(f), path: f, bytes: fs.statSync(f).size, createdAt: fs.statSync(f).mtimeMs }));
+    const fileRecords = inc ? [] : (Array.isArray(db.files) ? db.files : []);
+    return { facts, tasks, bots, skills, chats, handoffs, files: listedFiles, fileRecords, path: path.join(appDataDir(), 'memory.json'), syncFolder: path.join(appDataDir(), 'sync'), incognito: inc };
   });
 
   ipcMain.handle('rook:botChat', (e, { botId }) => {
@@ -514,6 +516,20 @@ function registerIpc() {
     if (!filePath || !files.isInside(filePath) || !fs.existsSync(filePath)) return { ok: false, error: 'That file is not in Rook\'s folder.' };
     const err = await shell.openPath(filePath);
     return err ? { ok: false, error: err } : { ok: true };
+  });
+
+  ipcMain.handle('rook:fileDataUrl', async (e, { path: filePath }) => {
+    if (!filePath || !files.isInside(filePath) || !fs.existsSync(filePath) || !fs.statSync(filePath).isFile()) return { ok: false, error: 'That file is not in Rook\'s folder.' };
+    const name = path.basename(filePath);
+    const ext = path.extname(name).slice(1).toLowerCase();
+    if (!['png', 'jpg', 'jpeg', 'webp', 'gif'].includes(ext)) return { ok: false, error: 'That file is not a picture.' };
+    if (fs.statSync(filePath).size > 8 * 1024 * 1024) return { ok: false, error: 'That picture is too large to preview.' };
+    try {
+      const b64 = fs.readFileSync(filePath).toString('base64');
+      return { ok: true, dataUrl: `data:${Files.mimeFor(name)};base64,${b64}` };
+    } catch (err) {
+      return { ok: false, error: 'Could not read that picture.' };
+    }
   });
 
   ipcMain.handle('rook:pickAttachments', async () => {

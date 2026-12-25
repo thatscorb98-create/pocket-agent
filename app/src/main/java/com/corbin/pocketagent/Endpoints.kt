@@ -16,8 +16,9 @@ object Endpoints {
     // Kitani free tier: 200 requests/day, 20/min, no card. Model is an abliterated Qwen4 35B.
     const val KITANI_BASE = "https://api.kitani.ai/v1"
     const val KITANI_MODEL = "qwen/qwen4-35b-a3b-abliterated"
-    // Pollinations Free API Classic image route: no key, one image per 45 s, 768x768.
+    // Pollinations Free API Classic image route: no key, one image per 45 s, sana model, 768x768 max.
     const val POLLINATIONS_IMAGE_BASE = "https://image.pollinations.ai/prompt/"
+    const val POLLINATIONS_MODEL = "sana"
 
     // On 2026-12-24: gemini-2.5-flash returned HTTP 404 ("no longer available to new users",
     // use gemini-3.5-flash-lite) and meta/llama-3.3-70b-instruct on NVIDIA returned HTTP 410
@@ -81,8 +82,8 @@ object Endpoints {
     fun geminiUrl(baseUrl: String, model: String): String =
         baseUrl.trim().trimEnd('/') + "/models/" + model.trim() + ":generateContent"
 
-    fun pollinationsImageUrl(prompt: String, seed: Long, size: Int = 768): String {
+    fun pollinationsImageUrl(prompt: String, seed: Long, width: Int = 768, height: Int = width): String {
         val encoded = java.net.URLEncoder.encode(prompt.trim(), "UTF-8").replace("+", "%20")
-        return POLLINATIONS_IMAGE_BASE + encoded + "?width=$size&height=$size&seed=$seed&nologo=true"
+        return POLLINATIONS_IMAGE_BASE + encoded + "?width=${width.coerceIn(256, 768)}&height=${height.coerceIn(256, 768)}&seed=$seed&nologo=true"
     }
 }
