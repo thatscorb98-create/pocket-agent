@@ -1,7 +1,7 @@
 {
   "name": "rook-desktop",
   "productName": "Rook",
-  "version": "0.2.0",
+  "version": "0.3.0",
   "description": "Rook for Windows. Same look, models and behaviour as the Android app.",
   "main": "src/main/main.js",
   "private": true,
@@ -36,8 +36,18 @@
     ],
     "win": {
       "target": [
-        { "target": "nsis", "arch": ["x64"] },
-        { "target": "zip", "arch": ["x64"] }
+        {
+          "target": "nsis",
+          "arch": [
+            "x64"
+          ]
+        },
+        {
+          "target": "zip",
+          "arch": [
+            "x64"
+          ]
+        }
       ]
     },
     "nsis": {

@@ -2,6 +2,32 @@
 
 All versions of Rook (formerly Fixer) for Android (`com.corbin.pocketagent`). Newest first.
 
+## Desktop 0.3.0 - 2026-12-25
+
+Rook for Windows desktop 0.3.0: optional laptop control from the phone.
+
+### Laptop control
+- `desktop/src/lib/control.js`, `control-log.js`: control is OFF by default behind **Let Rook control this laptop** in Settings. Orders, results, Stop and laptop status are reserved `ctl-` records inside the existing `tasks` kind of the same encrypted sync store (still seven kinds, same crypto and merge rules).
+- Every order shows an approval card on the laptop with the exact command, full path, URL or app. Approve runs once; Deny sends `denied` back to the phone and nothing runs (never retried silently).
+- Only list folder, read file, write file, run terminal command, open app and open URL. Registry, admin, uninstall and all other actions are refused before approval.
+- Commands run one at a time, timeout after 60 seconds, output capped at 4,000 characters. Desktop `track` mirrors skip `ctl-` records so they never appear as user tasks.
+- Red **STOP** button in desktop Settings and on the phone Laptop screen: kills the running command, closes pending approvals, refuses new orders until the switch is turned off and on again.
+- Activity log in desktop Settings: time, what was asked, what ran, result, who approved it. Saved as JSON Lines in `%APPDATA%\Rook\control\activity.log`, last 200 lines kept.
+- Abliterated blocks control at every step: no tick, approval, send, read, run, state or log write. Switching to Abliterated closes any card and kills a running command without logging.
+- Desktop renderer: Laptop control card with switch, red STOP, status and activity log; separate approval window (`approval.html`) that shows the exact request.
+- Desktop tests: `desktop/test/control.test.js` (13 tests) covers log reader/writer, approve, deny, switch off, stop, timeout, output cap, one-at-a-time, unsupported actions and Abliterated hashes. Full desktop suite locally: 55 pass, 2 smoke skipped without keys, 0 fail.
+- Mock GitHub two-client proof (`out/v1130/proof.txt`): phone order list folder -> approval card with exact path -> approve -> result on phone; deny -> denied on phone and nothing ran, no retry; Stop during a 30 s command -> stopped, new orders refused; switch off -> phone row OFF and new order pending with no card/log; Abliterated laptop and phone -> store/control/remote hashes, request count and log lines unchanged.
+- Release tag `desktop-v0.3.0`. Real GitHub use and a real Windows laptop run remain unverified; mock GitHub API used.
+
+## 1.12.0 - 2026-12-25
+
+Rook phone 1.12.0: laptop control screen for Rook desktop 0.3.0.
+
+- New **Laptop control** card in Settings and `LaptopActivity`: one row shows laptop name, Connected/Disconnected, Control ON/OFF (stopped), last action and result. Buttons send list folder, read file, write file, run command, open app, open URL orders; red STOP sends Stop to the laptop.
+- Orders/Stop/status use reserved `ctl-` records inside the existing `tasks` kind in `Sync.kt`. `SyncDbMirror` never imports them as user tasks. No new kind, no store or crypto change.
+- `SyncManager.controlPull` and `submitControlRecord` guard Abliterated and missing GitHub token; Abliterated Laptop screen shows one line and sends, reads and polls nothing.
+- `LaptopControlTest` covers order/stop records, seven kinds, status row, latest order result and denied text. Version 1.12.0, versionCode 24, same package id so it installs over v1.11.0.
+
 ## Desktop 0.2.0 - 2026-12-25
 
 Rook for Windows desktop 0.2.0: the laptop opens the same memory the phone writes.

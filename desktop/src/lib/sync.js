@@ -538,6 +538,8 @@ class DesktopMirror {
         }
       }
     } else if (kind === 'tasks') {
+      // Reserved laptop-control records live in tasks but are not user tasks.
+      if (String(rec.id || '').startsWith('ctl-')) return;
       const old = localId != null ? num(localId) : null;
       if (rec.deleted) {
         if (old != null) { const n = db.tasks.length; db.tasks = db.tasks.filter((t) => t.id !== old); changed = db.tasks.length !== n; }

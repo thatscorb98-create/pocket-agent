@@ -1,0 +1,44 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8" />
+  <meta http-equiv="Content-Security-Policy" content="default-src 'self'; style-src 'self' 'unsafe-inline'; script-src 'self';" />
+  <title>Rook approval</title>
+  <style>
+    * { box-sizing: border-box; }
+    html, body { margin: 0; padding: 0; background: #05070C; color: #E8EEF9; font-family: "Segoe UI", system-ui, -apple-system, sans-serif; }
+    body { padding: 22px 24px 20px; }
+    h1 { margin: 0 0 4px; font-size: 19px; font-weight: 700; }
+    .sub { margin: 0 0 14px; color: #9AA9BF; font-size: 13px; line-height: 1.45; }
+    .card { background: linear-gradient(180deg, #0D1422, #080D17); border: 1px solid #1D2B45; border-radius: 16px; padding: 14px 16px; }
+    .label { margin: 0 0 6px; color: #8FA3C0; font-size: 12px; text-transform: uppercase; letter-spacing: 0.06em; }
+    .asked { margin: 0 0 10px; font-size: 14px; font-weight: 600; word-break: break-word; }
+    pre { margin: 0; padding: 11px 12px; background: #050A12; border: 1px solid #1B2A44; border-radius: 10px; color: #DCE8FA; font-family: Consolas, "Cascadia Mono", monospace; font-size: 12.5px; line-height: 1.45; white-space: pre-wrap; word-break: break-word; max-height: 190px; overflow: auto; }
+    .extra { margin-top: 10px; }
+    .actions { display: flex; justify-content: flex-end; gap: 10px; margin-top: 16px; }
+    button { border: 0; border-radius: 12px; padding: 10px 18px; font-size: 14px; font-weight: 600; cursor: pointer; min-height: 42px; }
+    .deny { background: #141E31; color: #E8EEF9; border: 1px solid #2A3B5A; }
+    .approve { background: linear-gradient(180deg, #3E8BFF, #1E63D6); color: #FFFFFF; }
+    button:disabled { opacity: 0.55; cursor: default; }
+  </style>
+</head>
+<body>
+  <h1>Rook needs your approval</h1>
+  <p class="sub">A laptop control order arrived from your phone. Nothing runs until you choose Approve. Deny sends "denied" back to the phone and nothing runs.</p>
+  <div class="card">
+    <p class="label" id="actionLabel">Action</p>
+    <p class="asked" id="asked"></p>
+    <p class="label" id="detailLabel">Exact request</p>
+    <pre id="detail"></pre>
+    <div class="extra hidden" id="extraWrap">
+      <p class="label">Content preview</p>
+      <pre id="extra"></pre>
+    </div>
+  </div>
+  <div class="actions">
+    <button class="deny" id="denyBtn">Deny</button>
+    <button class="approve" id="approveBtn">Approve</button>
+  </div>
+  <script src="approval.js"></script>
+</body>
+</html>

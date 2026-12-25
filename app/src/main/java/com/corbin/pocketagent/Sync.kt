@@ -43,6 +43,8 @@ object SyncRules {
 
     fun localName(kind: String): String = "$kind.json"
     fun remotePath(kind: String): String = "$REMOTE_DIR/$kind.json.enc"
+    /** Reserved laptop-control records live in the tasks kind, not in user tasks. */
+    fun isControlRecord(id: String): Boolean = id.startsWith("ctl-")
     fun recordId(deviceId: String, kind: String, localId: String): String = "$deviceId-$kind-$localId"
     fun chatRecordId(botId: Long): String = "chat-bot-$botId"
     fun rookBotRecordId(): String = "bot-${BotRules.ROOK_ID}"
@@ -638,6 +640,7 @@ class SyncDbMirror(private val db: MemoryDb) {
                 }
             }
             "tasks" -> {
+                if (SyncRules.isControlRecord(rec.id)) return
                 val localId = ids.localFor(kind, rec.id)
                 if (rec.deleted) {
                     localId?.toLongOrNull()?.let { db.syncTaskDelete(it) }
@@ -760,6 +763,7 @@ object SyncManager {
     private val mutex = Mutex()
     @Volatile private var retryJob: Job? = null
     @Volatile private var queued: Job? = null
+    @Volatile private var lastFailed: Boolean = false
 
     fun setup(context: Context, db: MemoryDb, incognito: () -> Boolean) {
         val app = context.applicationContext
@@ -777,6 +781,10 @@ object SyncManager {
     }
 
     fun lastSyncAt(): Long = prefs?.lastSyncAt() ?: 0L
+
+    fun deviceId(): String = prefs?.deviceId() ?: ""
+
+    fun lastSyncFailed(): Boolean = lastFailed
 
     /** Abliterated never syncs, and a missing GitHub token never syncs. */
     fun maySync(incognito: Boolean, token: String?): Boolean = !incognito && !token.isNullOrBlank()
@@ -809,6 +817,37 @@ object SyncManager {
         }
     }
 
+    /**
+     * Laptop control (v1.12.0): reserved ctl- records in the existing tasks kind.
+     * Abliterated never reads or writes them. A missing GitHub token never writes them either.
+     */
+    suspend fun controlPull(): List<SyncRecord> {
+        if (incognito()) return emptyList()
+        if (GitHubSession.token().isNullOrBlank()) return emptyList()
+        runOne("control")
+        if (incognito()) return emptyList()
+        val st = store ?: return emptyList()
+        return st.read("tasks").filter { SyncRules.isControlRecord(it.id) }
+    }
+
+    suspend fun submitControlRecord(record: SyncRecord): Boolean {
+        if (incognito()) return false
+        if (GitHubSession.token().isNullOrBlank()) return false
+        val st = store ?: return false
+        val wrote = mutex.withLock {
+            if (incognito()) false else {
+                val map = LinkedHashMap<String, SyncRecord>()
+                for (r in st.read("tasks")) map[r.id] = r
+                map[record.id] = record
+                st.write("tasks", map.values.toList())
+                true
+            }
+        }
+        if (!wrote) return false
+        runOne("control")
+        return !lastFailed
+    }
+
     private suspend fun runOne(why: String) {
         mutex.withLock {
             val token = GitHubSession.token()
@@ -821,13 +860,17 @@ object SyncManager {
             val outcome = engine.syncOnce()
             when (outcome) {
                 is SyncOutcome.Ok -> {
+                    lastFailed = false
                     p.setLastSyncAt(System.currentTimeMillis())
                     if (outcome.pulledChanges) {
                         val cb = onPulled
                         if (cb != null) kotlinx.coroutines.withContext(Dispatchers.Main) { cb() }
                     }
                 }
-                is SyncOutcome.Failed -> scheduleRetry()
+                is SyncOutcome.Failed -> {
+                    lastFailed = true
+                    scheduleRetry()
+                }
             }
         }
     }

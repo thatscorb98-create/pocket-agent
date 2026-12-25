@@ -63,19 +63,32 @@ class SettingsActivity : AppCompatActivity() {
 
         Ui.iconButton(findViewById(R.id.settingsBackButton), p, d)
         findViewById<android.view.View>(R.id.settingsBackButton).setOnClickListener { finish() }
-        val cardIds = listOf(R.id.settingsCardBuiltin, R.id.settingsCardCustom, R.id.settingsCardHands, R.id.settingsCardLock, R.id.settingsCardMemory, R.id.settingsCardSync)
+        val cardIds = listOf(R.id.settingsCardBuiltin, R.id.settingsCardCustom, R.id.settingsCardHands, R.id.settingsCardLock, R.id.settingsCardMemory, R.id.settingsCardSync, R.id.settingsCardLaptop)
         for (id in cardIds) {
             findViewById<android.view.View>(id).background = Ui.cardBackground(d, p.cardTop, p.cardBottom, p.cardStroke, 20f)
         }
-        val iconIds = listOf(R.id.settingsIconBuiltin, R.id.settingsIconCustom, R.id.settingsIconHands, R.id.settingsIconLock, R.id.settingsIconMemory, R.id.settingsIconSync)
+        val iconIds = listOf(R.id.settingsIconBuiltin, R.id.settingsIconCustom, R.id.settingsIconHands, R.id.settingsIconLock, R.id.settingsIconMemory, R.id.settingsIconSync, R.id.settingsIconLaptop)
         for (id in iconIds) {
             val iv = findViewById<android.widget.ImageView>(id)
             iv.imageTintList = android.content.res.ColorStateList.valueOf(p.accentTop)
         }
-        val titleIds = listOf(R.id.settingsTitleBuiltin, R.id.settingsTitleCustom, R.id.settingsTitleHands, R.id.settingsTitleLock, R.id.settingsTitleMemory, R.id.settingsTitleSync)
+        val titleIds = listOf(R.id.settingsTitleBuiltin, R.id.settingsTitleCustom, R.id.settingsTitleHands, R.id.settingsTitleLock, R.id.settingsTitleMemory, R.id.settingsTitleSync, R.id.settingsTitleLaptop)
         for (id in titleIds) findViewById<TextView>(id).setTextColor(p.textPrimary)
-        val labelIds = listOf(R.id.settingsLabelUrl, R.id.settingsLabelKey, R.id.settingsLabelModel, R.id.settingsHelpMemory, R.id.lockHelp, R.id.syncStatus)
-        for (id in labelIds) findViewById<TextView>(id).setTextColor(if (id == R.id.settingsHelpMemory || id == R.id.lockHelp || id == R.id.syncStatus) p.textSecondary else p.textPrimary)
+        val labelIds = listOf(R.id.settingsLabelUrl, R.id.settingsLabelKey, R.id.settingsLabelModel, R.id.settingsHelpMemory, R.id.lockHelp, R.id.syncStatus, R.id.laptopControlStatus)
+        for (id in labelIds) findViewById<TextView>(id).setTextColor(if (id == R.id.settingsHelpMemory || id == R.id.lockHelp || id == R.id.syncStatus || id == R.id.laptopControlStatus) p.textSecondary else p.textPrimary)
+        val laptopStatus = findViewById<TextView>(R.id.laptopControlStatus)
+        val laptopButton = findViewById<Button>(R.id.laptopButton)
+        Ui.quietButton(laptopButton, p, d, 12f)
+        if (mode == Mode.ABLITERATED) {
+            laptopStatus.text = LaptopControlRules.ABLITERATED_LINE
+            laptopButton.isEnabled = false
+        } else {
+            laptopStatus.text = "Send orders to Rook on your Windows laptop. Control is off until you turn it on in desktop Settings."
+            laptopButton.isEnabled = true
+            laptopButton.setOnClickListener {
+                startActivity(Intent(this, LaptopActivity::class.java).putExtra("mode", mode.name))
+            }
+        }
         val syncStatus = findViewById<TextView>(R.id.syncStatus)
         fun showSyncStatus() {
             syncStatus.text = if (mode == Mode.ABLITERATED) SyncRules.SYNC_OFF_ABLITERATED

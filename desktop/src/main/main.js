@@ -4,6 +4,7 @@
 
 const path = require('node:path');
 const fs = require('node:fs');
+const os = require('node:os');
 const { app, BrowserWindow, ipcMain, dialog, shell, clipboard } = require('electron');
 
 const keysLib = require('../lib/keys');
@@ -18,6 +19,7 @@ const Tools = require('../lib/tools');
 const GitHub = require('../lib/github');
 const { SyncService } = require('../lib/sync-service');
 const { SyncRules } = require('../lib/sync');
+const Control = require('../lib/control');
 
 const VERSION = require('../../package.json').version;
 const NORMAL = 'NORMAL';
@@ -75,6 +77,76 @@ const syncService = new SyncService({
   },
 });
 
+// Laptop control (v0.3.0). OFF by default; Abliterated blocks every step.
+// One approval window at a time, with the exact command or full path.
+const approvalWindows = new Map();
+
+function closeApprovals() {
+  for (const item of [...approvalWindows.values()]) {
+    try { item.finish(false); } catch (e) { /* ignore */ }
+  }
+  approvalWindows.clear();
+}
+
+function askApproval(order, details) {
+  if (mode === ABLITERATED) return Promise.resolve(false);
+  return new Promise((resolve) => {
+    const w = new BrowserWindow({
+      parent: win && !win.isDestroyed() ? win : undefined,
+      modal: !!(win && !win.isDestroyed()),
+      width: 640,
+      height: 520,
+      minWidth: 480,
+      minHeight: 380,
+      resizable: false,
+      minimizable: false,
+      maximizable: false,
+      alwaysOnTop: true,
+      autoHideMenuBar: true,
+      backgroundColor: '#05070C',
+      title: 'Rook approval',
+      webPreferences: {
+        preload: path.join(__dirname, 'approval-preload.js'),
+        contextIsolation: true,
+        nodeIntegration: false,
+        sandbox: false,
+      },
+    });
+    w.setMenuBarVisibility(false);
+    const key = w.webContents.id;
+    let done = false;
+    const finish = (answer) => {
+      if (done) return;
+      done = true;
+      approvalWindows.delete(key);
+      try { if (!w.isDestroyed()) w.close(); } catch (e) { /* ignore */ }
+      resolve(answer === true);
+    };
+    approvalWindows.set(key, { win: w, details, finish });
+    w.on('closed', () => {
+      if (!done) { done = true; approvalWindows.delete(key); resolve(false); }
+    });
+    w.loadFile(path.join(__dirname, '..', 'renderer', 'approval.html'));
+    w.once('ready-to-show', () => { try { w.show(); w.focus(); } catch (e) { /* ignore */ } });
+  });
+}
+
+const controlService = new Control.ControlService({
+  syncService,
+  controlDir: path.join(appDataDir(), 'control'),
+  incognito: () => mode === ABLITERATED,
+  askApproval,
+  approveActor: (() => { try { return os.userInfo().username || 'Corbin'; } catch (e) { return 'Corbin'; } })(),
+  laptopName: os.hostname() || 'Windows laptop',
+  version: VERSION,
+  openUrl: async (url) => { await shell.openExternal(url); },
+  closeApprovals: () => closeApprovals(),
+  onChange: () => {
+    if (mode !== NORMAL) return;
+    sendEvent({ type: 'control', control: controlService.uiState() });
+  },
+});
+
 function sendEvent(ev) {
   if (win && !win.isDestroyed()) win.webContents.send('rook:event', ev);
 }
@@ -92,7 +164,8 @@ function state() {
     chat: displayItems(),
     keys: st,
     sync: syncService.status(),
-    paths: { memory: path.join(appDataDir(), 'memory.json'), rookFolder: docsDir(), incognitoFolder: path.join(appDataDir(), 'incognito_files'), syncFolder: path.join(appDataDir(), 'sync') },
+    control: controlService.uiState(),
+    paths: { memory: path.join(appDataDir(), 'memory.json'), rookFolder: docsDir(), incognitoFolder: path.join(appDataDir(), 'incognito_files'), syncFolder: path.join(appDataDir(), 'sync'), controlFolder: path.join(appDataDir(), 'control') },
   };
 }
 
@@ -211,8 +284,15 @@ function registerIpc() {
     if (busy) return { ok: false, error: 'Wait for the current task to finish first.' };
     const leaving = mode === ABLITERATED;
     const hadTemp = leaving && files.hasTempFiles();
-    if (next === ABLITERATED) files.wipeTemp();
-    mode = next;
+    if (next === ABLITERATED) {
+      // Abliterated never controls the laptop: close any approval card and stop a running order.
+      mode = next;
+      closeApprovals();
+      controlService.onAbliterated();
+      files.wipeTemp();
+    } else {
+      mode = next;
+    }
     if (leaving) {
       sessions[ABLITERATED] = [];
       files.wipeTemp();
@@ -262,6 +342,18 @@ function registerIpc() {
   ipcMain.handle('rook:syncNow', async () => {
     await syncService.syncNow();
     return { ok: true, sync: syncService.status() };
+  });
+
+  ipcMain.handle('rook:controlSet', async (e, { enabled }) => {
+    if (mode === ABLITERATED) return { ok: false, error: Control.ControlRules.ABLITERATED_LINE, control: controlService.uiState() };
+    const r = await controlService.setEnabled(!!enabled);
+    return { ...r, control: controlService.uiState() };
+  });
+
+  ipcMain.handle('rook:controlStop', async () => {
+    if (mode === ABLITERATED) return { ok: false, error: Control.ControlRules.ABLITERATED_LINE, control: controlService.uiState() };
+    const r = await controlService.stop('Stopped on the laptop.');
+    return { ...r, control: controlService.uiState() };
   });
 
   ipcMain.handle('rook:githubSignIn', async () => {
@@ -333,9 +425,32 @@ function registerIpc() {
     clipboard.writeText(String(text || ''));
     return { ok: true };
   });
+
+  ipcMain.handle('rookApproval:get', (e) => {
+    const item = approvalWindows.get(e.sender.id);
+    return item ? item.details : null;
+  });
+
+  ipcMain.on('rookApproval:answer', (e, approve) => {
+    const item = approvalWindows.get(e.sender.id);
+    if (item) item.finish(approve === true);
+  });
 }
 
 let syncTimer = null;
+let controlTimer = null;
+function startControlTimer() {
+  if (controlTimer) return;
+  // Control tick checks Abliterated and signed-in first, and does nothing when the switch is off.
+  const tick = () => { controlService.tick().catch(() => {}); };
+  controlTimer = setInterval(tick, Control.ControlRules.POLL_MS);
+  if (controlTimer.unref) controlTimer.unref();
+  setTimeout(tick, 500);
+}
+function stopControlTimer() {
+  if (controlTimer) { clearInterval(controlTimer); controlTimer = null; }
+}
+
 function startSyncTimer() {
   if (syncTimer) return;
   syncTimer = setInterval(() => {
@@ -370,6 +485,7 @@ function createWindow() {
   win.on('blur', () => { stopSyncTimer(); });
   win.on('closed', () => { stopSyncTimer(); win = null; });
   syncService.pull();
+  startControlTimer();
 }
 
 app.setName('Rook');
@@ -379,6 +495,8 @@ if (process.platform === 'win32') app.setAppUserModelId('com.corbin.rook.desktop
 app.on('before-quit', () => {
   syncService.stop();
   stopSyncTimer();
+  stopControlTimer();
+  try { controlService.shutdown(); } catch (e) { /* ignore */ }
   if (mode === ABLITERATED) {
     try { files.wipeTemp(); } catch (e) { /* ignore */ }
     sessions[ABLITERATED] = [];

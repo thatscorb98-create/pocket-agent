@@ -2,6 +2,25 @@
 
 Newest first. Each entry says what changed, what passed, and what is open.
 
+## 2026-12-25 - Milestone 24: Rook laptop control (phone v1.12.0, desktop v0.3.0)
+
+Status: built, local desktop tests and phone unit tests green; mock GitHub two-client proof passed; Windows/Android CI builds and releases pending.
+
+Done:
+1. Backup branch `backup-before-control-v1120` created from live main `309ea7ad` before edits.
+2. Desktop `control.js` + `control-log.js`: control OFF by default, six allowed actions, approval card data (exact command/full path/URL/app), approve/deny, denial never retried, one command at a time, 60 s timeout, 4,000 char output cap, red Stop latch until switch off/on, activity log JSON Lines last 200 lines, Abliterated guard before any state/store/log/remote access. `ctl-` records live in existing `tasks` kind; DesktopMirror skips them.
+3. Desktop main/preload/renderer: Settings Laptop control card (switch "Let Rook control this laptop", red STOP, status, activity log), separate approval modal window (`approval.html`/`approval.js`/`approval-preload.js`) with Approve/Deny, control poll timer (12 s), mode switch closes approvals and calls `onAbliterated`.
+4. Phone `LaptopControl.kt` + `LaptopActivity.kt`: one row (laptop name, connected, switch on/off/stopped, last action/result), six order buttons, red STOP, polling while open; Settings Laptop control card; manifest entry. `Sync.kt`: `SyncRules.isControlRecord`, `SyncDbMirror.apply` skips `ctl-` tasks, `SyncManager.controlPull`/`submitControlRecord` guard Abliterated and token. Version 1.12.0, versionCode 24.
+5. Tests: desktop `control.test.js` 13 tests (log reader/writer, approve, deny, switch off, stop, phone stop, timeout, output cap, one-at-a-time, unsupported actions, Abliterated hashes, helpers). Full desktop local suite 55 pass, 2 smoke skipped, 0 fail. Phone `LaptopControlTest` 5 tests passed with local Gradle.
+6. Mock proof `out/v1130/proof.txt`: two clients over local mock GitHub HTTP: default OFF; switch ON row; list folder order -> approval card exact folder path -> approve -> phone sees result/approvedBy; deny run_command -> phone denied, nothing ran, no retry; Stop during 30 s command -> phone stopped, laptop latch, new order refused; switch OFF -> phone row OFF, new order pending with no card/log; Abliterated laptop and phone -> store, control/log, remote hashes and request count unchanged.
+7. Version/workflow/docs updates for phone v1.12.0 and desktop v0.3.0; release tags v1.12.0 and desktop-v0.3.0.
+
+Open / unverified:
+- Real GitHub sign-in and repo use with a real token is unverified; mock GitHub API used.
+- Real Windows laptop approval window/UI and real phone UI were not run in this Linux VM; desktop and phone UIs are syntax/compile-checked and logic-tested. Windows installer/zip and APK are built by CI.
+- Opening real apps/URLs on Windows is unverified (stubbed in tests); command runner uses `cmd.exe` and `taskkill` on Windows, tested on Linux shell.
+- Install-over from v1.11.0 to v1.12.0 needs a check on the phone; same package id and signing path as before.
+
 ## 2026-12-25 - Milestone 23: Rook desktop v0.2.0 (shared memory on Windows)
 
 Status: built, local desktop tests green; Windows CI build and release `desktop-v0.2.0` pending.

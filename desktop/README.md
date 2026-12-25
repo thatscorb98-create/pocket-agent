@@ -1,22 +1,32 @@
-# Rook for Windows (desktop 0.2.0)
+# Rook for Windows (desktop 0.3.0)
 
-Rook 0.2.0 for Windows 10 and 11 x64. Same look, free models, tools and behaviour as the Rook Android app, and now the same shared memory as the phone. Plain JavaScript Electron app, no build step.
+Rook 0.3.0 for Windows 10 and 11 x64. Same look, free models, tools and behaviour as the Rook Android app, and now the same shared memory as the phone. Plain JavaScript Electron app, no build step.
 
 All desktop code is in this `desktop/` folder. One workflow, `.github/workflows/desktop.yml`, builds and releases it. No Android file is changed.
 
 ## Install (for Corbin)
 
-1. Open the desktop 0.2.0 release: <https://github.com/thatscorb98-create/pocket-agent/releases/tag/desktop-v0.2.0>
-   Direct installer link: <https://github.com/thatscorb98-create/pocket-agent/releases/download/desktop-v0.2.0/Rook-Setup-0.2.0.exe>
-2. Download **`Rook-Setup-0.2.0.exe`** and run it. Choose the folder if you want, then Next and Install. Rook adds a Desktop shortcut and a Start menu shortcut.
-   - Or download **`Rook-0.2.0-win.zip`**, unzip it anywhere, and run `Rook.exe` (portable: nothing is installed).
+1. Open the desktop 0.2.0 release: <https://github.com/thatscorb98-create/pocket-agent/releases/tag/desktop-v0.3.0>
+   Direct installer link: <https://github.com/thatscorb98-create/pocket-agent/releases/download/desktop-v0.3.0/Rook-Setup-0.3.0.exe>
+2. Download **`Rook-Setup-0.3.0.exe`** and run it. Choose the folder if you want, then Next and Install. Rook adds a Desktop shortcut and a Start menu shortcut.
+   - Or download **`Rook-0.3.0-win.zip`**, unzip it anywhere, and run `Rook.exe` (portable: nothing is installed).
 3. Open **Rook**. The model keys and the shared-memory key are baked into the build. There is no key setup.
 4. In **Settings** tap **Sign in to GitHub** once if the laptop is not signed in. The browser opens `github.com/login/device`; enter the code shown in Settings. No token typing. If GitHub is already connected on the phone, this is the only step needed on the laptop.
 
 Windows may show "Windows protected your PC" because the installer is not code-signed. Click **More info** then **Run anyway**.
 
-## What is in 0.2.0
+## What is in 0.3.0
 
+- **Laptop control from the phone (OFF by default)** (`src/lib/control.js`, `src/lib/control-log.js`):
+  - Settings has one switch: **Let Rook control this laptop**. It starts OFF. When OFF, phone orders do nothing and the phone row shows Control: OFF.
+  - Orders, results, Stop and laptop status travel as reserved `ctl-` records inside the existing `tasks` kind of the same encrypted sync store. No new kind and no change to crypto.
+  - Every order shows an approval card on this laptop first, with the exact command, full file path, URL or app. **Approve** runs it once; **Deny** sends denied back to the phone and nothing runs. Denials are never retried silently.
+  - Only six actions are allowed: list folder, read a file, write a file, run a terminal command, open an app, open a URL. Registry, admin, uninstall and any other action are refused before approval.
+  - Commands run one at a time, have a 60 second timeout, and output is capped at 4,000 characters before it goes to the phone.
+  - A red **STOP** button is in Settings (and in the phone Laptop screen). Stop kills the running command, blocks pending approvals, and refuses new orders until the switch is turned off and on again.
+  - Activity log in Settings: time, what was asked, what ran, the result and who approved it. Kept as JSON Lines in `%APPDATA%\Rook\control\activity.log`; the last 200 lines are kept.
+  - **Abliterated** never controls the laptop: it never sends, reads, runs or logs. Any approval card is closed and a running command is killed when you switch to Abliterated; no control state, store or log is read or written.
+  - The phone Laptop screen shows one row: laptop name, Connected/Disconnected, Control ON/OFF (stopped), last action and result, plus buttons for the six actions and a red STOP.
 - **Shared memory with the phone** (`src/lib/sync.js`, `src/lib/sync-service.js`):
   - Same private GitHub repo `pocket-agent-sync` (created from inside the app on first sync if it is missing), same seven kinds (`chats`, `messages`, `memory`, `bots`, `skills`, `tasks`, `files`), same plain JSON local files (`%APPDATA%\Rook\sync\{kind}.json`), same encrypted remote files (`store/{kind}.json.enc`).
   - Same AES-GCM encryption with the baked build key (`ROOK_SYNC_KEY`, stable fallback `rook-sync-key-v1-4f8a2c91d7b35e60`), format `R1:<base64 iv+ciphertext+tag>`, key = SHA-256 of the build key. Same `updatedAt` last-write-wins, tombstones kept, union merge, 409/422 conflict retry.
@@ -33,6 +43,7 @@ Windows may show "Windows protected your PC" because the installer is not code-s
 | --- | --- |
 | Memory and chat history (desktop rows) | `%APPDATA%\Rook\memory.json` |
 | Shared sync store (plain JSON, one file per kind, plus ids/prefs) | `%APPDATA%\Rook\sync\` |
+| Laptop control state and activity log (last 200 lines) | `%APPDATA%\Rook\control\` |
 | GitHub token and login (this laptop only) | `%APPDATA%\Rook\github.json` |
 | Files Rook makes | `Documents\Rook\` |
 | Abliterated temp files (deleted on exit) | `%APPDATA%\Rook\incognito_files\` |
@@ -74,6 +85,7 @@ npm run smoke       # real model call through the same code path; needs keys in 
 - Two desktop instances against one remote: chat appears on the other, memory appears on the other, delete removes it via tombstone, both-write keeps both.
 - Failed push keeps local data whole and quiet retry pushes after the network returns; 409 conflict retry keeps the other record; Abliterated leaves local sync hashes, remote file hashes, request count and memory unchanged; no-token local chat writes no sync files; device flow and private repo creation.
 - LWW, tombstones and no-loss merge rules.
+- Laptop control (`test/control.test.js`): activity log writer/reader keeps the last 200 lines and skips damaged lines; approve runs once with exact command or full path; deny runs nothing and is not retried; default switch OFF does nothing; unsupported actions refused; commands one at a time; timeout ends a long command; output cap; Stop kills the command and refuses new orders until switch off/on; Stop from the phone; Abliterated leaves store and log hashes unchanged.
 - Existing tests: memory shape, tools, Abliterated, keys, agent, models, smoke.
 
 ## Build the Windows artifacts
@@ -86,7 +98,7 @@ npm ci
 npm run dist
 ```
 
-Output in `desktop\dist\`: `Rook-Setup-0.2.0.exe` (NSIS installer, x64) and `Rook-0.2.0-win.zip` (portable zip).
+Output in `desktop\dist\`: `Rook-Setup-0.3.0.exe` (NSIS installer, x64) and `Rook-0.3.0-win.zip` (portable zip).
 
 ## How this maps to the phone app
 
@@ -101,8 +113,8 @@ Output in `desktop\dist\`: `Rook-Setup-0.2.0.exe` (NSIS installer, x64) and `Roo
 | `Tools.kt` | `tools.js` |
 | `Palette.kt` | `src/renderer/styles.css` |
 
-## What is not in 0.2.0
+## What is not in 0.3.0
 
-- Laptop control (terminal, apps) is not built; it comes after this.
 - Named bot switching on the laptop is not built yet; the synced bots are stored and shown in Memory.
 - The desktop does not edit skills or bots; it stores, shows and re-shares the phone's records.
+- Laptop control has no registry, admin or uninstall actions by design.

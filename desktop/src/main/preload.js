@@ -12,6 +12,8 @@ contextBridge.exposeInMainWorld('rook', {
   deleteFact: (id) => ipcRenderer.invoke('rook:deleteFact', { id }),
   syncNow: () => ipcRenderer.invoke('rook:syncNow'),
   githubSignIn: () => ipcRenderer.invoke('rook:githubSignIn'),
+  controlSet: (enabled) => ipcRenderer.invoke('rook:controlSet', { enabled: !!enabled }),
+  controlStop: () => ipcRenderer.invoke('rook:controlStop'),
   settings: () => ipcRenderer.invoke('rook:settings'),
   checkConnection: () => ipcRenderer.invoke('rook:checkConnection'),
   openFile: (path) => ipcRenderer.invoke('rook:openFile', { path }),

@@ -234,6 +234,12 @@
             android:windowSoftInputMode="adjustResize" />
 
         <activity
+            android:name=".LaptopActivity"
+            android:exported="false"
+            android:label="Laptop control"
+            android:windowSoftInputMode="adjustResize" />
+
+        <activity
             android:name=".MemoryActivity"
             android:exported="false"
             android:label="What I remember"

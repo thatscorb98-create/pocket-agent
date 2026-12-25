@@ -298,6 +298,8 @@ function handleEvent(ev) {
   } else if (ev.type === 'syncStatus') {
     syncState = ev.sync || syncState;
     if (currentView === 'settings') renderSettings();
+  } else if (ev.type === 'control') {
+    if (currentView === 'settings') renderSettings();
   }
 }
 
@@ -457,6 +459,68 @@ async function renderSettings() {
   sc.appendChild(actions);
   sc.appendChild(hint);
   body.appendChild(sc);
+
+  // Laptop control (v0.3.0). OFF by default; Abliterated blocks every step.
+  const ctl = s.control || { abliterated: mode === 'ABLITERATED', enabled: false, stopped: false, laptopName: '', entries: [], line: 'Control is OFF.' };
+  const ctrlCard = el('div', 'card control-card');
+  ctrlCard.appendChild(el('h3', null, 'Laptop control'));
+  ctrlCard.appendChild(el('p', 'sync-status', mode === 'ABLITERATED' || ctl.abliterated
+    ? 'Laptop control is off in Abliterated mode. Nothing is sent, read or logged.'
+    : (ctl.line || (ctl.enabled ? 'Control is ON.' : 'Control is OFF.'))));
+  if (mode !== 'ABLITERATED' && !ctl.abliterated) {
+    const switchRow = el('label', 'switch-row');
+    switchRow.htmlFor = 'controlSwitch';
+    const cb = document.createElement('input');
+    cb.type = 'checkbox';
+    cb.id = 'controlSwitch';
+    cb.checked = !!ctl.enabled;
+    cb.onchange = async () => {
+      cb.disabled = true;
+      const r = await window.rook.controlSet(cb.checked);
+      if (!r.ok) toast(r.error || 'Could not change the control switch.');
+      await renderSettings();
+    };
+    switchRow.appendChild(cb);
+    switchRow.appendChild(el('span', null, 'Let Rook control this laptop'));
+    ctrlCard.appendChild(switchRow);
+    const stopBtn = el('button', 'stop-btn control-stop-btn', 'STOP');
+    stopBtn.id = 'controlStopBtn';
+    stopBtn.title = 'Stop the running command and refuse new orders until the switch is turned off and on again.';
+    stopBtn.onclick = async () => {
+      stopBtn.disabled = true;
+      const r = await window.rook.controlStop();
+      if (!r.ok) toast(r.error || 'Could not stop control.');
+      await renderSettings();
+    };
+    ctrlCard.appendChild(stopBtn);
+    ctrlCard.appendChild(el('p', 'muted', ctl.stopped
+      ? 'Stop is latched. New orders are refused. Turn the switch off and on again to allow orders.'
+      : (ctl.enabled
+        ? 'Every order from the phone waits for an approval card on this laptop. Only list folder, read file, write file, run command, open app and open URL are allowed.'
+        : 'Control is OFF. Phone orders do nothing. Turn the switch on only when you want the phone to send orders.')));
+    const entries = Array.isArray(ctl.entries) ? ctl.entries : [];
+    ctrlCard.appendChild(el('div', 'page-section-title control-log-title', `Activity log (last ${entries.length} of 200)`));
+    if (entries.length === 0) {
+      ctrlCard.appendChild(el('div', 'empty', 'No control activity yet.'));
+    } else {
+      const list = el('div', 'control-log-list');
+      for (const entry of [...entries].reverse()) {
+        const row = el('div', 'control-log-entry');
+        row.appendChild(el('div', 'control-log-time', fmtDate(entry.at)));
+        row.appendChild(el('div', 'control-log-line', 'Asked: ' + (entry.asked || '')));
+        row.appendChild(el('div', 'control-log-line', 'Ran: ' + (entry.ran || '')));
+        row.appendChild(el('div', 'control-log-line', 'Result: ' + (entry.result || '')));
+        row.appendChild(el('div', 'control-log-who', (entry.approvedBy || 'Not approved')));
+        list.appendChild(row);
+      }
+      ctrlCard.appendChild(list);
+    }
+    if (ctl.logFile) {
+      ctrlCard.appendChild(el('div', 'muted', 'Saved to:'));
+      ctrlCard.appendChild(el('pre', 'path', ctl.logFile));
+    }
+  }
+  body.appendChild(ctrlCard);
 
   const c = el('div', 'card');
   c.appendChild(el('h3', null, 'Model routing'));

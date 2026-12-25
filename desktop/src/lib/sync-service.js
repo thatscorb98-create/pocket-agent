@@ -132,6 +132,14 @@ class SyncService {
     return p;
   }
 
+  /** Runs a local store change on the same chain as sync passes, so they never overlap. */
+  async applyLocal(fn) {
+    const run = async () => fn(this.store);
+    const p = this._chain.then(run, run);
+    this._chain = p.catch(() => {});
+    return p;
+  }
+
   scheduleRetry() {
     if (this.isAbliterated() || !this.signedIn()) return;
     if (this._retryTimer) return;
