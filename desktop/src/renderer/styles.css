@@ -165,7 +165,7 @@ button { font-family: inherit; }
 }
 
 /* Main and views */
-.main { flex: 1; min-height: 0; display: flex; }
+.main { flex: 1; min-height: 0; display: flex; position: relative; }
 .view { flex: 1; min-width: 0; min-height: 0; display: flex; flex-direction: column; }
 .chat-scroll { flex: 1; min-height: 0; overflow-y: auto; padding: 8px 18px 18px; user-select: text; }
 .chat-scroll::-webkit-scrollbar { width: 10px; }
@@ -334,6 +334,23 @@ pre.path { font-family: Consolas, "Cascadia Mono", monospace; font-size: 12px; c
 .control-log-time { font-size: 11.5px; color: var(--text-secondary); margin-bottom: 2px; }
 .control-log-line { font-size: 12.5px; color: var(--text-on-card); line-height: 1.45; white-space: pre-wrap; word-break: break-word; }
 .control-log-who { font-size: 11.5px; color: var(--text-secondary); margin-top: 3px; }
+
+/* In-app updates and local model (v0.8.0) */
+.update-wrap { position: absolute; z-index: 20; top: 10px; left: 50%; transform: translateX(-50%); width: min(860px, calc(100% - 36px)); pointer-events: none; }
+.update-wrap > * { pointer-events: auto; }
+.update-card { margin-top: 0; border-color: var(--accent-top); box-shadow: 0 10px 34px rgba(0, 0, 0, 0.5); }
+.update-card .card-actions { align-items: center; }
+.update-card .mini-btn { padding: 9px 13px; font-size: 12.5px; }
+.update-progress { height: 8px; margin-top: 10px; border-radius: 999px; overflow: hidden; background: var(--track-fill); border: 1px solid var(--card-stroke); }
+.update-progress-bar { height: 100%; width: 0; background: linear-gradient(90deg, var(--accent-top), var(--accent-bottom)); transition: width 0.15s linear; }
+#updateError { margin-top: 8px; }
+.local-model label { display: block; font-size: 12.5px; color: var(--text-secondary); margin: 12px 0 4px; }
+.local-model input {
+  width: 100%; border: 1px solid var(--input-stroke); border-radius: 10px;
+  background: var(--input-fill); color: var(--input-text); font: inherit; font-size: 14px; padding: 9px 10px;
+}
+.local-model .local-test-row { display: flex; align-items: center; gap: 10px; flex-wrap: wrap; margin-top: 12px; }
+.local-model .local-help { margin-top: 10px; }
 
 /* Bot delegation (v0.4.0) */
 .handoff-line {

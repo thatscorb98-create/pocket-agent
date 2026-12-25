@@ -37,6 +37,14 @@ function kitani(key, model = KITANI_MODEL) {
   return { provider: 'kitani', displayName: 'Kitani', baseUrl: KITANI_BASE, key: k, model: String(model || '').trim() || KITANI_MODEL, supportsImages: false };
 }
 
+function local(baseUrl, model) {
+  const u = String(baseUrl || '').trim().replace(/\/+$/, '');
+  const m = String(model || '').trim();
+  if (!u || !m) return null;
+  if (!/^https?:\/\//i.test(u)) return null;
+  return { provider: 'local', displayName: 'Local model', baseUrl: u, key: 'local', model: m, supportsImages: false };
+}
+
 function normalAll(geminiKey, nvidiaKey) {
   return [gemini(geminiKey), nvidia(nvidiaKey)].filter(Boolean);
 }
@@ -67,6 +75,6 @@ function pollinationsImageUrl(prompt, seed, width = 768, height = width) {
 module.exports = {
   GEMINI_BASE, NVIDIA_BASE, KITANI_BASE, KITANI_MODEL, POLLINATIONS_IMAGE_BASE, POLLINATIONS_MODEL,
   GEMINI_MODEL, NVIDIA_MODEL,
-  gemini, nvidia, kitani, modelLooksVision, normalAll, forAttachments,
+  gemini, nvidia, kitani, local, modelLooksVision, normalAll, forAttachments,
   chatCompletionsUrl, geminiUrl, geminiStreamUrl, pollinationsImageUrl,
 };

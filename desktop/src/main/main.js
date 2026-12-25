@@ -23,6 +23,8 @@ const { SyncRules } = require('../lib/sync');
 const Control = require('../lib/control');
 const Delegation = require('../lib/delegation');
 const Skills = require('../lib/skills');
+const LocalModel = require('../lib/local-model');
+const Updates = require('../lib/updates');
 
 const VERSION = require('../../package.json').version;
 const NORMAL = 'NORMAL';
@@ -50,6 +52,14 @@ const files = new Files.FileStore({
 });
 const memory = new Memory.MemoryService(store, { incognito: () => mode === ABLITERATED });
 const auth = new GitHub.GitHubAuth(path.join(appDataDir(), 'github.json'));
+const localModel = new LocalModel.LocalModelStore(path.join(appDataDir(), 'local-model.json'));
+
+// Update state lives in memory; Skip is remembered until a newer version appears.
+const skippedFile = path.join(appDataDir(), 'update-skip.json');
+let skippedVersion = Updates.readSkipped(skippedFile);
+let pendingUpdate = false;
+let updating = false;
+let update = { available: false, version: '', size: 0, name: '', downloadUrl: '', phase: 'idle', received: 0, total: 0, error: '' };
 
 // Chat history kept in memory for the open window. Normal is also saved to memory.json.
 // Abliterated keeps nothing on disk and is wiped when you leave the mode or close the app.
@@ -154,12 +164,118 @@ function sendEvent(ev) {
   if (win && !win.isDestroyed()) win.webContents.send('rook:event', ev);
 }
 
+function publicUpdate() {
+  return {
+    available: !!update.available,
+    version: update.version || '',
+    size: update.size || 0,
+    phase: update.phase || 'idle',
+    received: update.received || 0,
+    total: update.total || update.size || 0,
+    error: update.error || '',
+    scheduled: !!pendingUpdate,
+    skippedVersion,
+  };
+}
+
+function emitUpdate() {
+  sendEvent({ type: 'update', update: publicUpdate() });
+}
+
+async function checkForUpdate() {
+  if (updating) return { ok: true, update: publicUpdate() };
+  const r = await Updates.checkForUpdate(VERSION);
+  if (r.error) {
+    update = { ...update, phase: 'check-error', error: r.error };
+    emitUpdate();
+    return { ok: false, error: r.error, update: publicUpdate() };
+  }
+  if (!r.available) {
+    update = { available: false, version: '', size: 0, name: '', downloadUrl: '', phase: 'idle', received: 0, total: 0, error: '' };
+    emitUpdate();
+    return { ok: true, upToDate: true, update: publicUpdate() };
+  }
+  if (skippedVersion && Updates.compareVersions(r.version, skippedVersion) <= 0) {
+    update = { available: false, version: r.version, size: r.size, name: r.name, downloadUrl: r.downloadUrl, phase: 'skipped', received: 0, total: 0, error: '' };
+    emitUpdate();
+    return { ok: true, skipped: true, update: publicUpdate() };
+  }
+  update = {
+    available: true,
+    version: r.version,
+    size: r.size,
+    name: r.name,
+    downloadUrl: r.downloadUrl,
+    phase: 'available',
+    received: 0,
+    total: r.size,
+    error: '',
+  };
+  emitUpdate();
+  return { ok: true, update: publicUpdate() };
+}
+
+function schedulePendingUpdate() {
+  if (!pendingUpdate || busy || updating) return;
+  pendingUpdate = false;
+  setTimeout(() => { startUpdate(); }, 250);
+}
+
+async function startUpdate() {
+  if (updating) return { ok: false, error: 'Rook is already updating.', update: publicUpdate() };
+  if (!update.available || !update.downloadUrl) return { ok: false, error: 'No update is ready.', update: publicUpdate() };
+  if (busy) {
+    pendingUpdate = true;
+    update = { ...update, phase: 'waiting', error: '' };
+    emitUpdate();
+    return { ok: true, scheduled: true, message: 'A job is running. Rook will update when the job finishes.', update: publicUpdate() };
+  }
+  updating = true;
+  pendingUpdate = false;
+  update = { ...update, phase: 'downloading', received: 0, total: update.size, error: '' };
+  emitUpdate();
+  const dir = path.join(appDataDir(), 'updates');
+  const setupPath = path.join(dir, update.name || `Rook-Setup-${update.version}.exe`);
+  const result = await Updates.downloadUpdate({
+    url: update.downloadUrl,
+    dest: setupPath,
+    onProgress: (received, total) => {
+      update.received = received;
+      if (total) update.total = total;
+      emitUpdate();
+    },
+  });
+  if (!result.ok) {
+    updating = false;
+    update = { ...update, phase: 'error', error: result.error };
+    emitUpdate();
+    return { ok: false, error: result.error, update: publicUpdate() };
+  }
+  update = { ...update, phase: 'installing', received: result.bytes, total: result.bytes, error: '' };
+  emitUpdate();
+  let started;
+  try {
+    started = Updates.runInstaller({ setupPath: result.path, exePath: process.execPath });
+  } catch (e) {
+    started = { ok: false, error: 'Could not start the installer: ' + Updates.describeError(e) };
+  }
+  if (!started.ok) {
+    updating = false;
+    update = { ...update, phase: 'error', error: started.error };
+    emitUpdate();
+    return { ok: false, error: started.error, update: publicUpdate() };
+  }
+  setTimeout(() => { try { app.quit(); } catch (e) { /* ignore */ } }, 400);
+  return { ok: true, installing: true, update: publicUpdate() };
+}
+
 function displayItems() {
   return sessions[mode].map((m) => ({ role: m.role, content: m.content, at: m.at || null }));
 }
 
 function state() {
-  const st = keysLib.statusLines(keys);
+  const localEp = localModel.endpoint();
+  const st = keysLib.statusLines(keys, localEp);
   return {
     mode,
     version: VERSION,
@@ -167,6 +283,8 @@ function state() {
     chat: displayItems(),
     handoffs: mode === ABLITERATED ? [] : syncService.delegationRecords(),
     keys: st,
+    localModel: localModel.info(),
+    update: publicUpdate(),
     sync: syncService.status(),
     control: controlService.uiState(),
     paths: { memory: path.join(appDataDir(), 'memory.json'), rookFolder: docsDir(), incognitoFolder: path.join(appDataDir(), 'incognito_files'), syncFolder: path.join(appDataDir(), 'sync'), controlFolder: path.join(appDataDir(), 'control') },
@@ -184,7 +302,7 @@ function endpointsFor(hasImages) {
     const vision = Endpoints.forAttachments(keysLib.normalEndpoints(keys), true);
     if (vision.length) return vision;
   }
-  const all = keysLib.endpointsForMode(mode, keys);
+  const all = keysLib.endpointsForMode(mode, keys, localModel.endpoint());
   return Endpoints.forAttachments(all, hasImages);
 }
 
@@ -374,6 +492,7 @@ async function runTurn(text, attachments, retry) {
     sendEvent({ type: 'done' });
     // Push after each finished Normal turn, the same as the phone.
     if (isNormal) syncService.requestSync();
+    schedulePendingUpdate();
   }
 }
 
@@ -403,6 +522,7 @@ function registerIpc() {
   });
 
   ipcMain.handle('rook:send', async (e, { text, attachments, retry }) => {
+    if (updating) return { ok: false, error: 'Rook is updating. Wait for it to finish first.' };
     if (busy) return { ok: false, error: 'Wait for the current task to finish first.' };
     if (retry) {
       // Remove the last assistant answer (and the step rows the UI drops) before running again.
@@ -502,10 +622,57 @@ function registerIpc() {
 
   ipcMain.handle('rook:settings', () => ({ ...state(), memoryPath: path.join(appDataDir(), 'memory.json') }));
 
+  ipcMain.handle('rook:updateCheck', async () => checkForUpdate());
+
+  ipcMain.handle('rook:updateStart', async () => startUpdate());
+
+  ipcMain.handle('rook:updateSkip', () => {
+    if (update.version) {
+      skippedVersion = update.version;
+      Updates.writeSkipped(skippedFile, skippedVersion);
+      update = { ...update, available: false, phase: 'skipped' };
+      emitUpdate();
+    }
+    return { ok: true, update: publicUpdate() };
+  });
+
+  ipcMain.handle('rook:localModelTest', async (e, { baseUrl, model }) => {
+    if (busy || updating) return { ok: false, error: 'Wait for the current task to finish first.' };
+    const b = String(baseUrl == null ? '' : baseUrl).trim();
+    const m = String(model == null ? '' : model).trim();
+    const ep = Endpoints.local(b, m);
+    if (!ep) {
+      const error = (!b || !m)
+        ? 'Fill in the base URL and model name first.'
+        : 'Base URL must start with http:// or https://.';
+      localModel.setResult({ baseUrl: b, model: m, ok: false, error });
+      return { ok: false, error, localModel: localModel.info() };
+    }
+    busy = true;
+    try {
+      const reply = await Models.chat(
+        ep,
+        'You are a connection check. Reply with the single word OK.',
+        [{ role: 'user', content: 'Reply with the single word OK.' }],
+        { signal: AbortSignal.timeout(30000), nonStream: true }
+      );
+      const text = String(reply).trim();
+      localModel.setResult({ baseUrl: b, model: m, ok: true, reply: text });
+      return { ok: true, reply: text, model: `${ep.displayName} (${ep.model})`, localModel: localModel.info() };
+    } catch (err) {
+      const error = err && err.message ? err.message : 'The local model call failed.';
+      localModel.setResult({ baseUrl: b, model: m, ok: false, error });
+      return { ok: false, error, localModel: localModel.info() };
+    } finally {
+      busy = false;
+      schedulePendingUpdate();
+    }
+  });
+
   ipcMain.handle('rook:checkConnection', async () => {
-    if (busy) return { ok: false, error: 'Wait for the current task to finish first.' };
-    const eps = keysLib.endpointsForMode(mode, keys);
-    if (eps.length === 0) return { ok: false, error: 'No built-in key for this mode in this build.' };
+    if (busy || updating) return { ok: false, error: 'Wait for the current task to finish first.' };
+    const eps = endpointsFor(false);
+    if (eps.length === 0) return { ok: false, error: 'No model is set for this mode in this build.' };
     const ep = eps[0];
     busy = true;
     try {
@@ -515,6 +682,7 @@ function registerIpc() {
       return { ok: false, error: e && e.message ? e.message : 'The model call failed.' };
     } finally {
       busy = false;
+      schedulePendingUpdate();
     }
   });
 

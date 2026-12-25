@@ -44,6 +44,19 @@
     <div class="toast hidden" id="toast"></div>
 
     <main class="main">
+      <div class="update-wrap hidden" id="updateWrap">
+        <div class="card update-card">
+          <h3 id="updateTitle"></h3>
+          <p id="updateLine"></p>
+          <div class="update-progress hidden" id="updateProgress"><div class="update-progress-bar" id="updateProgressBar"></div></div>
+          <div class="card-actions" id="updateActions">
+            <button class="primary-btn" id="updateBtn" type="button">Update</button>
+            <button class="mini-btn" id="updateLaterBtn" type="button">Later</button>
+            <button class="mini-btn" id="updateSkipBtn" type="button">Skip</button>
+          </div>
+          <p class="status-bad hidden" id="updateError"></p>
+        </div>
+      </div>
       <section class="view" id="chatView">
         <div class="chat-scroll" id="chatScroll">
           <div class="chat-column" id="messages"></div>

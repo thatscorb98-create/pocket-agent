@@ -37,24 +37,27 @@ function normalEndpoints(keys) {
   return Endpoints.normalAll(keys.gemini, keys.nvidia);
 }
 
-function abliteratedEndpoint(keys) {
+function abliteratedEndpoint(keys, localEndpoint) {
+  if (localEndpoint) return localEndpoint;
   return Endpoints.kitani(keys.kitani);
 }
 
-function endpointsForMode(mode, keys) {
-  return mode === 'ABLITERATED' ? [abliteratedEndpoint(keys)].filter(Boolean) : normalEndpoints(keys);
+function endpointsForMode(mode, keys, localEndpoint) {
+  return mode === 'ABLITERATED' ? [abliteratedEndpoint(keys, localEndpoint)].filter(Boolean) : normalEndpoints(keys);
 }
 
 /** Status lines for Settings. Never shows a key. */
-function statusLines(keys) {
+function statusLines(keys, localEndpoint) {
   const normal = normalEndpoints(keys);
-  const ab = abliteratedEndpoint(keys);
+  const ab = abliteratedEndpoint(keys, localEndpoint);
   return {
     normal: normal.length
       ? 'Normal: ' + normal.map((e) => `${e.displayName} (${e.model})`).join(' then ')
       : 'Normal: missing built-in key in this build',
     abliterated: ab
-      ? `Abliterated: ${ab.displayName} (${ab.model}) built in`
+      ? (ab.provider === 'local'
+        ? `Abliterated: Local model (${ab.model}) at ${ab.baseUrl}`
+        : `Abliterated: ${ab.displayName} (${ab.model}) built in`)
       : 'Abliterated: missing built-in key in this build',
     present: { gemini: !!keys.gemini, nvidia: !!keys.nvidia, kitani: !!keys.kitani },
   };

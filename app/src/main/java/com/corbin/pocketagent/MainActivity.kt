@@ -98,6 +98,12 @@ class MainActivity : AppCompatActivity() {
     private lateinit var openTaskText: TextView
     private lateinit var openTaskContinue: Button
     private lateinit var inputBar: LinearLayout
+    private lateinit var updateCard: LinearLayout
+    private lateinit var updateTitle: TextView
+    private lateinit var updateStatus: TextView
+    private lateinit var updateButton: Button
+    private var pendingUpdate: Updater.Release? = null
+    private var updateBusy = false
 
     private val store = SessionStore()
     private val client = ModelClient()
@@ -274,6 +280,10 @@ class MainActivity : AppCompatActivity() {
         openTaskText = findViewById(R.id.openTaskText)
         openTaskContinue = findViewById(R.id.openTaskContinue)
         inputBar = findViewById(R.id.inputBar)
+        updateCard = findViewById(R.id.updateCard)
+        updateTitle = findViewById(R.id.updateTitle)
+        updateStatus = findViewById(R.id.updateStatus)
+        updateButton = findViewById(R.id.updateButton)
 
         normalButton.stateListAnimator = null
         abliteratedButton.stateListAnimator = null
@@ -430,6 +440,7 @@ class MainActivity : AppCompatActivity() {
         AttachBridge.pick = { pickAttachments()?.attachments?.firstOrNull() }
 
         settingsButton.setOnClickListener { openSettings() }
+        updateButton.setOnClickListener { startUpdate() }
         titleText.setOnClickListener { openSideMenu() }
         titleText.contentDescription = "Menu. Tap for bots, past chats, Automations and Library."
         scheduledButton.setOnClickListener { openTools() }
@@ -551,6 +562,7 @@ class MainActivity : AppCompatActivity() {
         applyMode(animate = false)
         refreshOpenTasks()
         handleIntent(intent)
+        checkForUpdateOnStart()
     }
 
     override fun onNewIntent(intent: Intent) {
@@ -776,6 +788,82 @@ class MainActivity : AppCompatActivity() {
                 try { memory.saveMessage("assistant", text) } catch (e: Exception) { }
             }
             notifyAndScroll()
+        }
+    }
+
+    /** Reads the public releases API once on start. Quiet on failure; download errors show on the card. */
+    private fun checkForUpdateOnStart() {
+        lifecycleScope.launch {
+            val result = withContext(Dispatchers.IO) { Updater.checkForUpdate() }
+            if (result is Updater.Check.Available && !updateBusy) showUpdateCard(result.release)
+        }
+    }
+
+    private fun showUpdateCard(release: Updater.Release) {
+        pendingUpdate = release
+        val p = Palettes.forMode(store.mode)
+        updateTitle.text = "Rook ${release.version} is ready"
+        updateStatus.setTextColor(p.textSecondary)
+        updateStatus.text = "Download size ${Updater.formatSize(release.size)}. Tap Update to install in place and keep your chats."
+        updateButton.text = "Update"
+        updateButton.isEnabled = true
+        updateCard.visibility = View.VISIBLE
+    }
+
+    /** Downloads the APK into app cache, then opens the Android installer. */
+    private fun startUpdate() {
+        val release = pendingUpdate ?: return
+        if (updateBusy) return
+        if (busy) {
+            updateStatus.setTextColor(Palettes.forMode(store.mode).textSecondary)
+            updateStatus.text = "A job is running. Wait for it to finish, then tap Update."
+            return
+        }
+        updateBusy = true
+        updateButton.isEnabled = false
+        updateButton.text = "Updating..."
+        updateStatus.setTextColor(Palettes.forMode(store.mode).textSecondary)
+        updateStatus.text = "Downloading Rook ${release.version}... 0%"
+        lifecycleScope.launch {
+            val dir = File(cacheDir, "updates")
+            val apk = File(dir, "Rook-${release.version}.apk")
+            var lastPct = -1L
+            val err = withContext(Dispatchers.IO) {
+                dir.mkdirs()
+                dir.listFiles()?.forEach { if (it.name != apk.name) it.delete() }
+                Updater.download(release.apkUrl, apk) { got, total ->
+                    if (total > 0L) {
+                        val pct = (got * 100L) / total
+                        if (pct != lastPct) {
+                            lastPct = pct
+                            runOnUiThread {
+                                if (!isFinishing && !isDestroyed) {
+                                    updateStatus.text = "Downloading Rook ${release.version}... $pct%"
+                                }
+                            }
+                        }
+                    }
+                }
+            }
+            if (err != null) {
+                updateBusy = false
+                updateButton.text = "Try again"
+                updateButton.isEnabled = true
+                updateStatus.setTextColor(Palettes.forMode(store.mode).errorText)
+                updateStatus.text = err
+                return@launch
+            }
+            val installErr = withContext(Dispatchers.Main) { Updater.openInstaller(this@MainActivity, apk) }
+            updateBusy = false
+            updateButton.text = "Update"
+            updateButton.isEnabled = true
+            if (installErr != null) {
+                updateStatus.setTextColor(Palettes.forMode(store.mode).errorText)
+                updateStatus.text = installErr
+            } else {
+                updateStatus.setTextColor(Palettes.forMode(store.mode).textSecondary)
+                updateStatus.text = "Opening the Android installer. Tap Install once."
+            }
         }
     }
 
@@ -1069,6 +1157,11 @@ class MainActivity : AppCompatActivity() {
         Ui.segmentButton(abliteratedButton, store.mode == Mode.ABLITERATED, p, d)
 
         divider.setBackgroundColor(p.divider)
+
+        updateCard.background = Ui.cardBackground(d, p.cardTop, p.cardBottom, p.cardStroke, 18f)
+        updateTitle.setTextColor(p.textPrimary)
+        updateStatus.setTextColor(p.textSecondary)
+        Ui.primaryButton(updateButton, p, d, 12f)
 
         openTaskText.setTextColor(p.textSecondary)
         Ui.quietButton(openTaskContinue, p, d, 10f)

@@ -31,6 +31,9 @@ let botChat = null;
 let pendingBotChat = null;
 const bubbleMeta = new WeakMap();
 let sheetInfo = null;
+let updateState = null;
+let updateDismissed = false;
+let updateDismissedVersion = '';
 
 function el(tag, cls, text) {
   const n = document.createElement(tag);
@@ -67,6 +70,59 @@ function applyMode(modeName) {
   }
   $('attachStatus').classList.toggle('hidden', pendingAttachments.length === 0);
   renderAttachStatus();
+}
+
+function fmtBytes(n) {
+  const v = Number(n) || 0;
+  if (v >= 1024 * 1024) return (v / (1024 * 1024)).toFixed(1) + ' MB';
+  if (v >= 1024) return (v / 1024).toFixed(0) + ' KB';
+  return v + ' bytes';
+}
+
+function renderUpdate() {
+  const wrap = $('updateWrap');
+  if (!wrap) return;
+  const u = updateState;
+  const visible = !!(u && u.available && !updateDismissed);
+  wrap.classList.toggle('hidden', !visible);
+  if (!visible) return;
+  $('updateTitle').textContent = `Rook ${u.version} is ready`;
+  const line = $('updateLine');
+  const err = $('updateError');
+  const prog = $('updateProgress');
+  const bar = $('updateProgressBar');
+  const btn = $('updateBtn');
+  const later = $('updateLaterBtn');
+  const skip = $('updateSkipBtn');
+  const active = u.phase === 'downloading' || u.phase === 'installing';
+  if (u.phase === 'downloading') {
+    const pct = u.total ? Math.max(0, Math.min(100, Math.round((u.received * 100) / u.total))) : 0;
+    line.textContent = `Downloading Rook ${u.version}... ${pct}% of ${fmtBytes(u.total || u.size)}`;
+    prog.classList.remove('hidden');
+    bar.style.width = pct + '%';
+    err.classList.add('hidden');
+  } else if (u.phase === 'installing') {
+    line.textContent = 'Installing over the old version and restarting Rook...';
+    prog.classList.add('hidden');
+    err.classList.add('hidden');
+  } else if (u.phase === 'waiting') {
+    line.textContent = 'A job is running. Rook will update when the job finishes.';
+    prog.classList.add('hidden');
+    err.classList.add('hidden');
+  } else {
+    line.textContent = `Version ${u.version} · Download size ${fmtBytes(u.size)}`;
+    prog.classList.add('hidden');
+    if (u.phase === 'error') {
+      err.textContent = u.error || 'Update failed.';
+      err.classList.remove('hidden');
+    } else {
+      err.classList.add('hidden');
+    }
+  }
+  btn.textContent = u.phase === 'error' ? 'Try again' : (active ? 'Updating...' : 'Update');
+  btn.disabled = active;
+  later.disabled = active;
+  skip.disabled = active;
 }
 
 function renderAttachStatus() {
@@ -623,6 +679,13 @@ function handleEvent(ev) {
     if (currentView === 'settings') renderSettings();
   } else if (ev.type === 'control') {
     if (currentView === 'settings') renderSettings();
+  } else if (ev.type === 'update') {
+    updateState = ev.update || updateState;
+    if (updateState && updateState.version && updateState.version !== updateDismissedVersion) {
+      updateDismissedVersion = updateState.version;
+      updateDismissed = false;
+    }
+    renderUpdate();
   }
 }
 
@@ -897,6 +960,70 @@ async function renderSettings() {
   }
   body.appendChild(ctrlCard);
 
+  if (mode === 'ABLITERATED') {
+    const lm = s.localModel || { baseUrl: 'http://127.0.0.1:11434/v1', model: '', active: false, line: 'Local model is off. Abliterated stays on Kitani.', lastTest: null };
+    const lc = el('div', 'card local-model');
+    lc.appendChild(el('h3', null, 'Local model'));
+    lc.appendChild(el('p', 'muted', 'Optional. Run ollama or another OpenAI-compatible server on this laptop. When Test passes, Abliterated uses the local model instead of Kitani. Nothing from the chat is saved by this box.'));
+    const urlLabel = el('label', null, 'Base URL');
+    urlLabel.htmlFor = 'localBaseUrl';
+    lc.appendChild(urlLabel);
+    const urlInput = document.createElement('input');
+    urlInput.type = 'text';
+    urlInput.id = 'localBaseUrl';
+    urlInput.autocomplete = 'off';
+    urlInput.spellcheck = false;
+    urlInput.placeholder = 'http://127.0.0.1:11434/v1';
+    urlInput.value = lm.baseUrl || 'http://127.0.0.1:11434/v1';
+    lc.appendChild(urlInput);
+    const modelLabel = el('label', null, 'Model name');
+    modelLabel.htmlFor = 'localModelName';
+    lc.appendChild(modelLabel);
+    const modelInput = document.createElement('input');
+    modelInput.type = 'text';
+    modelInput.id = 'localModelName';
+    modelInput.autocomplete = 'off';
+    modelInput.spellcheck = false;
+    modelInput.placeholder = 'huihui_ai/qwen3-abliterated:8b';
+    modelInput.value = lm.model || '';
+    lc.appendChild(modelInput);
+    lc.appendChild(el('p', lm.active ? 'status-ok' : 'muted', lm.line || 'Local model is off. Abliterated stays on Kitani.'));
+    const row = el('div', 'local-test-row');
+    const testBtn = el('button', 'primary-btn', 'Test');
+    testBtn.type = 'button';
+    const testResult = el('p', 'muted');
+    testResult.id = 'localModelResult';
+    if (lm.lastTest) {
+      if (lm.lastTest.ok) {
+        testResult.className = 'status-ok';
+        testResult.textContent = `Test passed. Local model replied: "${lm.lastTest.reply}"`;
+      } else {
+        testResult.className = 'status-bad';
+        testResult.textContent = 'Test failed: ' + (lm.lastTest.error || 'the local model did not answer.');
+      }
+    }
+    testBtn.onclick = async () => {
+      testBtn.disabled = true;
+      testResult.className = 'muted';
+      testResult.textContent = 'Testing local model with one tiny message...';
+      const r = await window.rook.testLocalModel(urlInput.value, modelInput.value);
+      if (r && r.localModel) {
+        // Rebuild the card so both the routing line and Test result are current.
+        await renderSettings();
+        return;
+      }
+      testResult.className = 'status-bad';
+      testResult.textContent = 'Test failed: ' + ((r && r.error) || 'the local model did not answer.');
+      testBtn.disabled = false;
+    };
+    row.appendChild(testBtn);
+    row.appendChild(testResult);
+    lc.appendChild(row);
+    const help = el('p', 'muted local-help', 'Run ollama, then pull an abliterated model, for example `ollama pull huihui_ai/qwen3-abliterated:8b`.');
+    lc.appendChild(help);
+    body.appendChild(lc);
+  }
+
   const c = el('div', 'card');
   c.appendChild(el('h3', null, 'Model routing'));
   c.appendChild(el('p', null, s.keys.normal));
@@ -928,7 +1055,7 @@ async function renderSettings() {
 
   const cc = el('div', 'card');
   cc.appendChild(el('h3', null, 'Check connection'));
-  cc.appendChild(el('p', null, 'Makes one real short model call for the current mode (' + (mode === 'ABLITERATED' ? 'Abliterated: Kitani' : 'Normal: Gemini first') + ') and shows the reply.'));
+  cc.appendChild(el('p', null, 'Makes one real short model call for the current mode (' + (mode === 'ABLITERATED' ? (s.localModel && s.localModel.active ? 'Abliterated: Local model' : 'Abliterated: Kitani') : 'Normal: Gemini first') + ') and shows the reply.'));
   const btn = el('button', 'primary-btn', 'Check connection');
   const out = el('div');
   btn.onclick = async () => {
@@ -947,6 +1074,45 @@ async function renderSettings() {
   cc.appendChild(btn);
   cc.appendChild(out);
   body.appendChild(cc);
+
+  const upCard = el('div', 'card');
+  upCard.appendChild(el('h3', null, 'App updates'));
+  upCard.appendChild(el('p', null, `Rook desktop ${s.version}. Reads the newest Windows release from GitHub with no key. Nothing installs until you tap Update.`));
+  const checkBtn = el('button', 'primary-btn', 'Check for updates');
+  checkBtn.id = 'checkUpdatesBtn';
+  const checkOut = el('p', 'muted');
+  checkOut.id = 'checkUpdatesOut';
+  checkBtn.onclick = async () => {
+    checkBtn.disabled = true;
+    checkOut.className = 'muted';
+    checkOut.textContent = 'Checking GitHub releases...';
+    const r = await window.rook.checkUpdate();
+    if (r && r.update) {
+      updateState = r.update;
+      updateDismissed = false;
+      renderUpdate();
+    }
+    if (r && r.error) {
+      checkOut.className = 'status-bad';
+      checkOut.textContent = r.error;
+    } else if (r && r.upToDate) {
+      checkOut.className = 'status-ok';
+      checkOut.textContent = `Rook ${s.version} is up to date.`;
+    } else if (r && r.skipped) {
+      checkOut.className = 'muted';
+      checkOut.textContent = `Rook ${r.update.version} was skipped. It stays hidden until a newer version is ready.`;
+    } else if (r && r.update) {
+      checkOut.className = 'status-ok';
+      checkOut.textContent = `Rook ${r.update.version} is ready. See the card at the top.`;
+    } else {
+      checkOut.className = 'status-bad';
+      checkOut.textContent = 'Could not check for updates right now.';
+    }
+    checkBtn.disabled = false;
+  };
+  upCard.appendChild(checkBtn);
+  upCard.appendChild(checkOut);
+  body.appendChild(upCard);
 
   const about = el('div', 'card');
   about.appendChild(el('h3', null, `Rook desktop ${s.version}`));
@@ -971,8 +1137,35 @@ async function init() {
   const s = await window.rook.init();
   syncState = s.sync || null;
   currentHandoffs = s.handoffs || [];
+  updateState = s.update || null;
   applyMode(s.mode);
   renderChat(s.chat);
+  renderUpdate();
+
+  $('updateBtn').onclick = async () => {
+    const r = await window.rook.startUpdate();
+    if (r && r.update) updateState = r.update;
+    renderUpdate();
+  };
+  $('updateLaterBtn').onclick = () => {
+    if (updateState) updateDismissedVersion = updateState.version;
+    updateDismissed = true;
+    renderUpdate();
+  };
+  $('updateSkipBtn').onclick = async () => {
+    const r = await window.rook.skipUpdate();
+    if (r && r.update) updateState = r.update;
+    updateDismissed = false;
+    renderUpdate();
+  };
+  // Check once on start. Errors stay quiet here; Settings shows them on a press.
+  window.rook.checkUpdate().then((r) => {
+    if (r && r.update) {
+      updateState = r.update;
+      if (r.update.available && r.update.version !== updateDismissedVersion) updateDismissed = false;
+      renderUpdate();
+    }
+  }).catch(() => {});
 
   $('normalBtn').onclick = () => switchMode('NORMAL');
   $('abliBtn').onclick = () => switchMode('ABLITERATED');

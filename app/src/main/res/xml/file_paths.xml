@@ -3,4 +3,5 @@
     <external-files-path name="documents" path="Documents/" />
     <files-path name="local_documents" path="documents/" />
     <cache-path name="incognito" path="incognito_files/" />
+    <cache-path name="updates" path="updates/" />
 </paths>

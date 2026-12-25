@@ -11,10 +11,14 @@ android {
         applicationId = "com.corbin.pocketagent"
         minSdk = 26
         targetSdk = 35
-        versionCode = 40
-        versionName = "1.21.5"
+        versionCode = 41
+        versionName = "1.22.0"
         // Real GitHub API by default; a local stub can be set for emulator proof builds only.
         manifestPlaceholders["githubApiBase"] = System.getenv("ROOK_GITHUB_API_BASE") ?: "https://api.github.com"
+        // Public releases API for in-app updates. Local test builds can override; CI uses GitHub.
+        fun escUpdate(s: String) = s.trim().replace("\\", "\\\\").replace("\"", "\\\"").replace("\n", "")
+        val updateApi = escUpdate(System.getenv("ROOK_UPDATE_API_BASE") ?: "https://api.github.com")
+        buildConfigField("String", "UPDATE_API_BASE", "\"$updateApi\"")
 
         // Built-in model keys come from the build environment only (GitHub Actions secrets).
         // They are never in the repo and never printed in logs.

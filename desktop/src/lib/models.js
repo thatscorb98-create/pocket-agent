@@ -6,6 +6,13 @@ const Endpoints = require('./endpoints');
 
 class ModelException extends Error {}
 
+function describeNetworkError(e) {
+  const base = String((e && e.message) || 'network error');
+  const cause = e && e.cause;
+  const detail = cause && (cause.code || cause.message);
+  return detail && !base.includes(String(detail)) ? `${base} (${detail})` : base;
+}
+
 function extractError(raw) {
   try {
     const o = JSON.parse(raw);
@@ -97,10 +104,10 @@ async function callGemini(endpoint, system, messages, opts = {}) {
   };
   const url = opts.nonStream ? Endpoints.geminiUrl(endpoint.baseUrl, endpoint.model) : Endpoints.geminiStreamUrl(endpoint.baseUrl, endpoint.model);
   const { res, error } = await postJson(url, { 'Content-Type': 'application/json; charset=utf-8', 'x-goog-api-key': endpoint.key }, body, opts);
-  if (error) throw new ModelException('Network error talking to Gemini: ' + (error.message || 'network error'));
+  if (error) throw new ModelException('Network error talking to Gemini: ' + describeNetworkError(error));
   if (!res.ok) {
     const raw = await res.text();
-    throw new ModelException(`Gemini error ${res.status}: ${extractError(raw).slice(0, 300)}`);
+    throw new ModelException(`Gemini error ${res.status}: ${extractError(raw).slice(0, 500)}`);
   }
   let out = '';
   let finishReason = 'unknown';
@@ -153,10 +160,10 @@ async function callOpenAiCompatible(endpoint, system, messages, opts = {}) {
     stream: !opts.nonStream,
   };
   const { res, error } = await postJson(Endpoints.chatCompletionsUrl(endpoint.baseUrl), { 'Content-Type': 'application/json; charset=utf-8', Authorization: `Bearer ${endpoint.key}` }, body, opts);
-  if (error) throw new ModelException(`Network error talking to ${name}: ${error.message || 'network error'}`);
+  if (error) throw new ModelException(`Network error talking to ${name}: ${describeNetworkError(error)}`);
   if (!res.ok) {
     const raw = await res.text();
-    throw new ModelException(`${name} error ${res.status}: ${extractError(raw).slice(0, 300)}`);
+    throw new ModelException(`${name} error ${res.status}: ${extractError(raw).slice(0, 500)}`);
   }
   let out = '';
   const take = (obj) => {
@@ -194,4 +201,4 @@ async function chat(endpoint, system, messages, opts = {}) {
   return callOpenAiCompatible(endpoint, system, messages, opts);
 }
 
-module.exports = { ModelException, chat, callGemini, callOpenAiCompatible, extractError, geminiParts, openAiContent };
+module.exports = { ModelException, chat, callGemini, callOpenAiCompatible, extractError, describeNetworkError, geminiParts, openAiContent };
