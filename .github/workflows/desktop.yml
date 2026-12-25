@@ -68,29 +68,28 @@ jobs:
             desktop/dist/Rook-0.1.0-win-x64.zip
           if-no-files-found: error
 
-      - name: Attach artifacts to desktop release
-        if: github.ref == 'refs/heads/main'
-        shell: pwsh
+  release:
+    needs: windows
+    if: github.ref == 'refs/heads/main'
+    runs-on: ubuntu-latest
+    steps:
+      - name: Download Windows artifacts
+        uses: actions/download-artifact@v4
+        with:
+          name: rook-desktop-windows
+          path: release-files
+
+      - name: Attach artifacts to desktop-v0.1.0 release
+        shell: bash
         env:
           GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+          GH_REPO: ${{ github.repository }}
         run: |
-          $tag = "desktop-v0.1.0"
-          $files = @("dist/Rook-Setup-0.1.0.exe", "dist/Rook-0.1.0-win-x64.zip")
-          Write-Host "repo=$env:GITHUB_REPOSITORY sha=$env:GITHUB_SHA token=$([bool]$env:GH_TOKEN)"
+          set -x
+          ls -la release-files
           gh --version
-          foreach ($f in $files) { Write-Host "$f exists=$(Test-Path $f)" }
-          $rel = gh release view $tag --repo "$env:GITHUB_REPOSITORY" --json tagName,isDraft 2>&1
-          Write-Host "view exit=$LASTEXITCODE out=$rel"
-          if ($LASTEXITCODE -ne 0) {
-            $notes = "Rook for Windows 0.1.0 (x64). Portable zip and NSIS installer built by GitHub Actions from commit $env:GITHUB_SHA. See desktop/README.md."
-            $created = gh release create $tag --repo "$env:GITHUB_REPOSITORY" --target "$env:GITHUB_SHA" --title "Rook desktop 0.1.0" --notes $notes 2>&1
-            Write-Host "create exit=$LASTEXITCODE out=$created"
-          }
-          $bad = 0
-          foreach ($f in $files) {
-            $up = gh release upload $tag $f --repo "$env:GITHUB_REPOSITORY" --clobber 2>&1
-            Write-Host "upload $f exit=$LASTEXITCODE out=$up"
-            if ($LASTEXITCODE -ne 0) { $bad = 1 }
-          }
-          gh release view $tag --repo "$env:GITHUB_REPOSITORY" --json assets --jq '.assets[] | .name + " " + (.size|tostring)'
-          exit $bad
+          if ! gh release view desktop-v0.1.0 >/dev/null 2>&1; then
+            gh release create desktop-v0.1.0 --target "$GITHUB_SHA" --title "Rook desktop 0.1.0" --notes "Rook for Windows 0.1.0 (x64). Portable zip and NSIS installer built by GitHub Actions from commit $GITHUB_SHA. See desktop/README.md."
+          fi
+          gh release upload desktop-v0.1.0 release-files/Rook-Setup-0.1.0.exe release-files/Rook-0.1.0-win-x64.zip --clobber
+          gh release view desktop-v0.1.0 --json assets --jq '.assets[] | .name + " " + (.size|tostring)'
