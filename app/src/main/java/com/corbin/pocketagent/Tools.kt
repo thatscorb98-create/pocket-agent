@@ -259,7 +259,8 @@ class ToolRunner(
     private val automationOps: AutomationToolOps = RealAutomationOps,
     private val visionOps: VisionOps = RealVisionOps,
     private val skillOps: SkillOps = RealSkillOps,
-    private val onSkillUsed: ((String) -> Unit)? = null
+    private val onSkillUsed: ((String) -> Unit)? = null,
+    private val cloudOps: CloudOps? = null
 ) {
     suspend fun run(call: ToolCall): ToolResult {
         val a = call.args
@@ -870,6 +871,41 @@ class ToolRunner(
                         }
                     }
                 }
+                "cloud_run" -> {
+                    val task = a.optString("task", a.optString("what", "")).trim()
+                    if (task.isEmpty()) ToolResult("Error: cloud_run needs task text.", false)
+                    else if (memory.isIncognito()) ToolResult(CloudRules.ABLITERATED_LINE, false)
+                    else {
+                        val req = ApprovalRequest(
+                            tool = "cloud_run",
+                            action = "Run a task on the cloud computer",
+                            target = "GitHub Actions · ${CloudRules.REPO_NAME} (private)",
+                            detail = task,
+                            argsJson = a.toString()
+                        )
+                        val gate = ApprovalBridge.request(req)
+                        if (gate == null) ToolResult("Error: the approval card is not ready. Go back to the chat and try again.", false)
+                        else if (!gate) ToolResult("Denied: the cloud task was not sent.", false)
+                        else {
+                            val ops = cloudOps ?: RealCloudOps(files, { memory.isIncognito() }, { f -> onFileMade?.invoke(f) })
+                            val outcome = withContext(Dispatchers.IO) {
+                                ops.run(task) { label -> CloudBridge.progress?.invoke(label) }
+                            }
+                            when (outcome) {
+                                is CloudOutcome.Done -> {
+                                    val head = "Cloud task done. Result file: ${outcome.savedFile?.name ?: "saved"} (${outcome.savedFile?.length() ?: 0} bytes).\n"
+                                    ToolResult(head + outcome.text.take(4000), true)
+                                }
+                                is CloudOutcome.Failed -> {
+                                    val tail = if (outcome.logTail.isNotBlank()) "\nLast lines of the log:\n" + outcome.logTail.take(2000) else ""
+                                    val plain = "Cloud task failed: " + outcome.message + tail
+                                    CloudBridge.notice?.invoke(plain)
+                                    ToolResult(plain, false)
+                                }
+                            }
+                        }
+                    }
+                }
                 "request_payment" -> {
                     val what = a.optString("what", a.optString("item", "")).trim()
                     val amount = a.optString("amount", "").trim()
@@ -890,7 +926,7 @@ class ToolRunner(
                     }
                 }
                 else -> ToolResult(
-                    "Error: unknown tool '${call.name}'. Available tools: open_url, read_page, click, type_into, upload_file, scroll, wait_for, go_back, describe_screen, spawn_agent, send_message, read_inbox, remember, recall, make_file, make_image, write_file, list_files, share_file, attach_files, notify, ask, schedule_job, read_screen, tap_text, tap_xy, swipe, back, home, recents, open_app, read_sheet, summarize_sheet, read_image, extract_text, gmail_search, gmail_read, gmail_send, gmail_draft, calendar_list, calendar_create, calendar_update, calendar_delete, gcal_list, gcal_create, gcal_update, gcal_delete, search_contacts, send_sms, open_sms_draft, share_message, create_task, list_tasks, pause_task, resume_task, run_task_now, delete_task, task_history, use_skill, save_skill, list_skills, github_list_repos, github_read_file, github_list_issues, github_read_issue, github_read_pull, github_create_issue, github_comment, github_close_issue, mcp_list_tools, mcp_call, request_payment.",
+                    "Error: unknown tool '${call.name}'. Available tools: open_url, read_page, click, type_into, upload_file, scroll, wait_for, go_back, describe_screen, spawn_agent, send_message, read_inbox, remember, recall, make_file, make_image, write_file, list_files, share_file, attach_files, notify, ask, schedule_job, read_screen, tap_text, tap_xy, swipe, back, home, recents, open_app, read_sheet, summarize_sheet, read_image, extract_text, gmail_search, gmail_read, gmail_send, gmail_draft, calendar_list, calendar_create, calendar_update, calendar_delete, gcal_list, gcal_create, gcal_update, gcal_delete, search_contacts, send_sms, open_sms_draft, share_message, create_task, list_tasks, pause_task, resume_task, run_task_now, delete_task, task_history, use_skill, save_skill, list_skills, github_list_repos, github_read_file, github_list_issues, github_read_issue, github_read_pull, github_create_issue, github_comment, github_close_issue, mcp_list_tools, mcp_call, request_payment, cloud_run.",
                     false
                 )
             }
@@ -976,7 +1012,7 @@ class ToolRunner(
             "calendar_create", "calendar_update", "calendar_delete",
             "gcal_create", "gcal_update", "gcal_delete",
             "create_task", "pause_task", "resume_task", "run_task_now", "delete_task", "save_skill",
-            "github_create_issue", "github_comment", "github_close_issue", "mcp_call", "request_payment"
+            "github_create_issue", "github_comment", "github_close_issue", "mcp_call", "request_payment", "cloud_run"
         )
     }
 }

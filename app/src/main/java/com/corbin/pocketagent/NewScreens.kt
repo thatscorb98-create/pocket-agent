@@ -234,6 +234,7 @@ class ToolsActivity : RookScreen("Tools") {
             Triple(R.drawable.ic_library, "Library", "Everything Rook made or received: files, images, docs, sheets, slides and links. Filter by kind or bot.") to LibraryActivity::class.java,
             Triple(R.drawable.ic_file, "Media", "What Rook can read and make: sheets, slides, documents, images, data. Audio and video status.") to MediaActivity::class.java,
             Triple(R.drawable.ic_shortcut, "Connectors", "GitHub one-tap connect, Google status, custom MCP server, approval and payment limits.") to ConnectorsActivity::class.java,
+            Triple(R.drawable.ic_clock, "Cloud", "Free GitHub Actions computer: set up rook-machine, see ready state, last 5 runs and the free limit.") to CloudActivity::class.java,
             Triple(R.drawable.ic_mail, "Mail", mailSub) to MailActivity::class.java,
             Triple(R.drawable.ic_calendar, "Calendar", calSub) to CalendarActivity::class.java,
             Triple(R.drawable.ic_people, "Contacts & SMS", "Search contacts, review a text, then send or open your messaging app.") to ContactsActivity::class.java,

@@ -2,6 +2,29 @@
 
 All versions of Rook (formerly Fixer) for Android (`com.corbin.pocketagent`). Newest first.
 
+## 1.7.0 - 2026-12-25
+
+Rook 1.7.0: the free cloud computer, first half (piece 6a).
+
+### GitHub scopes
+- Device-flow login now requests `repo workflow` instead of `repo read:user`.
+- Cloud screen checks the saved token scopes from GitHub's `x-oauth-scopes` header. A token without both shows one plain line and a Reconnect button that restarts the device flow. Connectors opens the flow directly when Reconnect sends it.
+
+### Cloud computer
+- New `Cloud.kt`: CloudRules, CloudFiles (workflow YAML and plain python runner script), CloudApi (user scopes, ensure private repo `rook-machine`, put workflow/runner files, dispatch, find run by display title, artifacts, binary zip download with redirect handling, logs), CloudArtifacts (real zip reader for result and log tail), CloudRunner (dispatch, poll queued/running, download artifact, save file, tail log on failure), CloudPrefs/CloudStore (last 5 runs, Normal only), CloudBridge progress/notice, RealCloudOps.
+- Workflow `.github/workflows/task.yml`: inputs task and run_id, ubuntu-latest, timeout 360 minutes, echo task, run `python3 rook_runner.py`, upload artifact `rook-result-<run_id>`, commit one-line `rook_status/last_status.txt`; `run-name: Rook cloud <run_id>`; no secrets.
+- Website runner `rook_runner.py`: shell:, fetch:, write:, python: tasks, result in `rook_out/result.txt`.
+- Setup runs only when Corbin taps Set up cloud computer; never on app start.
+- `cloud_run` tool: approval card before dispatch (same gate as v1.6.0), progress one line at a time in chat, file card on done, plain log tail bubble on failure. Abliterated: one plain line, no approval stored, no run stored.
+- New CloudActivity in Tools hub: set up, ready/not ready, repo name, last 5 runs with time, state and Open, free limit line (2,000 minutes a month, 6 hours per job); Abliterated shows one line.
+- No browser/Playwright and no second machine (piece 6b).
+
+### Checks
+- 208 unit tests pass locally (199 existing + 9 new in FeaturesV170Test.kt): SnakeYAML parse of the workflow, zip reading, local HTTP stub setup/dispatch/poll/artifact/logs, CloudRunner full flow and failure path, approval gate, Abliterated off, real GitHub bad-token 401 path.
+- Local shell run of `rook_runner.py`: shell printed hello + Linux, write created note.txt, python printed 42, fetch returned Example Domain. Artifact zip built and verified with python zipfile; SnakeYAML parsed the extracted task.yml. `act` was not run (no Docker on the build machine).
+- Emulator 390x844, screenshots/v170/00-13: scope-missing screen and Reconnect (Chrome opened), not-ready → Set up → ready with repo name, cloud approval card, real run against local stub with progress, file card, Cloud last 5 runs and Open, failure log lines in chat, Abliterated line.
+- NO live dispatch was made on Corbin's GitHub account and the workflow never ran on GitHub Actions. Setup, dispatch, polling, artifact and logs used the local stub in the emulator run; release uses the real API. CI green, release v1.7.0 (versionCode 19), install-over from v1.6.0 keeps data.
+
 ## 1.6.0 - 2026-12-25
 
 Rook 1.6.0: connectors and approvals (piece 5).

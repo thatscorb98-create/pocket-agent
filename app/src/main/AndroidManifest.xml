@@ -196,6 +196,11 @@
             android:windowSoftInputMode="adjustResize" />
 
         <activity
+            android:name=".CloudActivity"
+            android:exported="false"
+            android:label="Cloud" />
+
+        <activity
             android:name=".RoutineActivity"
             android:exported="false"
             android:label="Routines"

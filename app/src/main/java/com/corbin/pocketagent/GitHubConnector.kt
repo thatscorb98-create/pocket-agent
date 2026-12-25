@@ -135,7 +135,7 @@ class GitHubDeviceFlow(
 
     companion object {
         const val CLIENT_ID = "Ov23li3oZlZx3H6k8bEl"
-        const val SCOPE = "repo read:user"
+        const val SCOPE = "repo workflow"
         const val DEVICE_CODE_URL = "https://github.com/login/device/code"
         const val TOKEN_URL = "https://github.com/login/oauth/access_token"
         const val DEVICE_PAGE = "https://github.com/login/device"

@@ -111,6 +111,7 @@ class MainActivity : AppCompatActivity() {
     private var activeJob: Job? = null
     private lateinit var approvalRegistry: ApprovalRegistry
     private var approvalGate: ApprovalGate? = null
+    private var cloudStepIndex: Int = -1
     private var stoppedByUser = false
     private var phoneSetupAdded = false
     private val mainHandler = Handler(Looper.getMainLooper())
@@ -253,6 +254,7 @@ class MainActivity : AppCompatActivity() {
         activeBot = BotRules.resolveActive(db.bots(), BotPrefs.active(this))
         memory = MemoryService(db, incognito = { store.isIncognito() }, botId = activeBot.id)
         GitHubSession.store = PrefsGitHubStore(this)
+        CloudStore.prefs = CloudPrefs(this)
         try {
             val meta = packageManager.getApplicationInfo(packageName, android.content.pm.PackageManager.GET_META_DATA).metaData
             val ghBase = meta?.getString("rook.github.api") ?: ""
@@ -302,6 +304,8 @@ class MainActivity : AppCompatActivity() {
             }
         }
         adapter.onApprovalDecide = { id, approve -> decideApproval(id, approve) }
+        CloudBridge.progress = { label -> runOnUiThread { showCloudProgress(label) } }
+        CloudBridge.notice = { text -> appendAssistantLine(text) }
         adapter.onAskAnswer = { id, answer ->
             AskBridge.registry.answer(id, answer)
             val idx = store.items().indexOfFirst { it is UiItem.Ask && it.id == id }
@@ -549,6 +553,8 @@ class MainActivity : AppCompatActivity() {
         adapter.imageLoader = null
         AskBridge.show = null
         adapter.onApprovalDecide = null
+        CloudBridge.progress = null
+        CloudBridge.notice = null
         ApprovalBridge.gate = null
         approvalGate = null
         approvalRegistry.cancelAll()
@@ -637,6 +643,25 @@ class MainActivity : AppCompatActivity() {
             }
         }
         scrollToBottom()
+    }
+
+    /** One cloud progress line at a time in chat: queued, running, done or failed. */
+    private fun showCloudProgress(label: String) {
+        if (store.isIncognito() || store.mode != Mode.NORMAL) return
+        val items = store.items()
+        val state = when {
+            label.contains("failed", true) -> StepState.FAILED
+            label.contains("done", true) -> StepState.DONE
+            else -> StepState.RUNNING
+        }
+        if (cloudStepIndex >= 0 && cloudStepIndex < items.size && items[cloudStepIndex] is UiItem.Step) {
+            items[cloudStepIndex] = UiItem.Step(label, state)
+            adapter.notifyItemChanged(cloudStepIndex)
+        } else {
+            items.add(UiItem.Step(label, state))
+            cloudStepIndex = items.size - 1
+            notifyAndScroll()
+        }
     }
 
     /** Adds a plain Rook line to the chat and saves it in Normal mode. */
@@ -1711,6 +1736,7 @@ class MainActivity : AppCompatActivity() {
         val taskId = if (isNormal) memory.startTask(shownText) else null
         if (isNormal) memory.saveMessage("user", shownText)
         usedSkills.clear()
+        cloudStepIndex = -1
         val system = if (isNormal) BotPrompt.single(activeBot, memory.promptBlock(modelText), db.skills(activeBot.id)) else AgentPrompt.abliterated()
 
         store.items().add(UiItem.Typing)

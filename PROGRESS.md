@@ -2,6 +2,25 @@
 
 Newest first. Each entry says what changed, what passed, and what is open.
 
+## 2026-12-25 - Milestone 18: Rook v1.7.0 (free cloud computer, piece 6a)
+
+Status: released v1.7.0 (versionCode 19), CI green.
+
+Done:
+1. Backup branch `backup-before-v170` from live main `cd08cb91` before edits.
+2. GitHub device-flow scope changed to `repo workflow`; Cloud screen checks scopes and offers Reconnect (restarts flow via Connectors extra connect=true).
+3. New `Cloud.kt` and `CloudActivity.kt`: private repo setup on tap only (rook-machine + task.yml + rook_runner.py), workflow YAML, runner script, CloudApi, zip readers, CloudRunner, last 5 runs, free limit line.
+4. `cloud_run` tool with approval card, one-line progress in chat, file card on done, plain failure log tail bubble, Abliterated off line. Cloud row in Tools hub.
+5. Tests: `FeaturesV170Test.kt` 9 tests (SnakeYAML parse, zip read, rules, stub API, full stub runner flow + failure + dispatch error, ToolRunner approval/Abliterated, real GitHub bad-token 401). Total 208 pass locally.
+6. Local checks: SnakeYAML parses extracted task.yml; rook_runner.py ran locally for shell/fetch/write/python; artifact zip + status line mirrored in shell. act not run (no Docker).
+7. Emulator proof 390x844, screenshots/v170/00-13: scope missing, Reconnect opens Chrome, not-ready, Set up (stub POST repo + PUT files), ready, approval card, run against local stub (queued/running seen, done, artifact downloaded, file card, viewer), Cloud last 5 runs with Open, failure bubble with log lines, Abliterated line.
+
+Open / unverified:
+- NO live dispatch on Corbin's account. No real `rook-machine` repo, no real workflow run on GitHub Actions, no real artifact from a GitHub runner. The emulator run used the local stub for GitHub API. First real dispatch is Corbin's to trigger from the phone.
+- Real token scope header (x-oauth-scopes) not seen from a real OAuth token; scope parsing covered by stub/unit tests and real device-code request with repo workflow scope.
+- act/Docker container run of the workflow not done (no Docker).
+- Browser (Playwright) and second machine are piece 6b, not added.
+
 ## 2026-12-25 - Milestone 17: Rook v1.6.0 (connectors and approvals)
 
 Status: released v1.6.0 (versionCode 18), CI green.

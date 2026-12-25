@@ -29,6 +29,9 @@ class ConnectorsActivity : RookScreen("Connectors") {
         McpStore.prefs = McpPrefs(this)
         connector = GitHubConnector(GitHubDeviceFlow(), store)
         renderNow()
+        if (intent.getBooleanExtra("connect", false) && connector.state !is GitHubState.Waiting) {
+            beginFlow()
+        }
     }
 
     override fun onResume() {
