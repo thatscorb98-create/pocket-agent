@@ -150,6 +150,8 @@ object ApprovalRules {
         "gcal_create" to "Create Google Calendar event",
         "gcal_update" to "Update Google Calendar event",
         "gcal_delete" to "Delete Google Calendar event",
+        "drive_upload" to "Upload file to Google Drive",
+        "drive_create_folder" to "Create Google Drive folder",
         "delete_task" to "Delete task",
         "github_create_issue" to "Create GitHub issue",
         "github_comment" to "Post GitHub comment",

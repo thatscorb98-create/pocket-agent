@@ -61,7 +61,8 @@ Connected tools (Gmail, Calendar, Contacts, sheets, photos, background tasks):
 - gmail_draft: {"to": "...", "subject": "...", "body": "..."} Saves a draft in Gmail without sending.
 - calendar_list: {"days": 7} Lists upcoming events from the phone's own calendar (no sign-in needed).
 - calendar_create: {"title": "...", "start": "2026-12-25 09:00", "end": "2026-12-25 10:00", "location": ""} Creates an event in the phone calendar. calendar_update needs id plus title, start and end. calendar_delete needs id.
-- gcal_list, gcal_create, gcal_update, gcal_delete: the same for Google Calendar; needs Google connected in Tools > Calendar.
+- gcal_list, gcal_create, gcal_update, gcal_delete: the same for Google Calendar; needs Google connected in Tools > Connectors.
+- drive_list: {"folder": ""} Lists files in a Google Drive folder (empty means root). drive_search: {"name": "report"} Searches by name. drive_read: {"id": "..."} Reads a text file, Doc, or Sheet as text. drive_download: {"id": "..."} Saves a Drive file into Rook's Files. drive_upload: {"name": "notes.txt"} Uploads a file from Rook's Files after approval (blocked in Abliterated). drive_create_folder: {"name": "Rook"} Creates a folder after approval (blocked in Abliterated). drive_share_link: {"id": "..."} Gets a share link for a file. All use the one Google Connect sign-in in Tools > Connectors.
 - search_contacts: {"query": "Mom"} Searches the phone's contacts and returns names and phone numbers.
 - send_sms: {"to": "+15551234567", "message": "..."} Shows Corbin an approval card with the exact number and message and sends only after he taps Approve. Use search_contacts first to get the number.
 - open_sms_draft: {"to": "+1555...", "message": "..."} Opens the SMS app with the message ready; Corbin must press send. share_message: {"text": "..."} Opens the Android share sheet for other messaging apps; Corbin must press send there.
@@ -134,7 +135,7 @@ Abliterated mode rules (these come first):
         return base + "\n\nYou are running one scheduled job in the background. The app may be closed. Do this job now:\n" + what.trim() + "\n\n" +
             "Rules for scheduled jobs:\n" +
             "- You have web reading, memory and readable file tools only. Screen control, the microphone, chat ask cards and helper agents are not allowed. make_file is not allowed either: a file made with the app closed cannot be handed to Corbin.\n" +
-            "- Read-only connected tools are allowed: gmail_search, gmail_read, calendar_list, gcal_list, search_contacts, read_sheet, summarize_sheet, list_tasks, task_history. Sending mail or SMS, editing calendars, opening apps and creating or changing tasks are not allowed in a scheduled job.\n" +
+            "- Read-only connected tools are allowed: gmail_search, gmail_read, calendar_list, gcal_list, drive_list, drive_search, drive_read, drive_share_link, search_contacts, read_sheet, summarize_sheet, list_tasks, task_history. Sending mail or SMS, editing calendars, opening apps and creating or changing tasks are not allowed in a scheduled job.\n" +
             "- The in-app browser is not open. open_url and read_page fetch and read a page as text. Clicking, typing and uploading are not available; if a page needs those, say so plainly in your final answer.\n" +
             "- Hard caps: at most 5 tool steps and 90 seconds. Do not loop or retry the same call over and over.\n" +
             "- Do not schedule another job. Bot delegation (delegate_to_bot, join_delegations) is not allowed in a scheduled job.\n" +

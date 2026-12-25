@@ -2,6 +2,16 @@ package com.corbin.pocketagent
 
 import android.content.Context
 import android.content.SharedPreferences
+import androidx.work.CoroutineWorker
+import androidx.work.ExistingWorkPolicy
+import androidx.work.OneTimeWorkRequestBuilder
+import androidx.work.WorkManager
+import androidx.work.WorkerParameters
+import androidx.security.crypto.EncryptedSharedPreferences
+import androidx.security.crypto.MasterKey
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.withContext
+import java.util.concurrent.TimeUnit
 import java.io.BufferedReader
 import java.net.HttpURLConnection
 import java.net.URL
@@ -152,6 +162,8 @@ interface GitHubTokenStore {
     fun saveLogin(login: String)
     fun login(): String
     fun clear()
+    fun saveScopes(scopes: String) {}
+    fun scopes(): String = ""
 }
 
 /** Token lives in the app's private SharedPreferences (app data folder only). */
@@ -166,14 +178,65 @@ class PrefsGitHubStore(context: Context) : GitHubTokenStore {
     }
     override fun login(): String = prefs.getString("login", "") ?: ""
     override fun clear() {
-        prefs.edit().remove("token").remove("login").apply()
+        prefs.edit().remove("token").remove("login").remove("scopes").apply()
+    }
+    override fun saveScopes(scopes: String) {
+        prefs.edit().putString("scopes", scopes).apply()
+    }
+    override fun scopes(): String = prefs.getString("scopes", "") ?: ""
+}
+
+/** Encrypted storage for the waiting device-flow session so it survives activity recreation and process death. */
+interface GitHubWaitStore {
+    fun save(code: DeviceCode, nextPollAt: Long)
+    fun load(): Pair<DeviceCode, Long>?
+    fun clear()
+}
+
+class PrefsGitHubWait(context: Context) : GitHubWaitStore {
+    private val prefs: SharedPreferences? = try {
+        val ctx = context.applicationContext
+        val key = MasterKey.Builder(ctx).setKeyScheme(MasterKey.KeyScheme.AES256_GCM).build()
+        EncryptedSharedPreferences.create(
+            ctx, "rook_github_secure", key,
+            EncryptedSharedPreferences.PrefKeyEncryptionScheme.AES256_SIV,
+            EncryptedSharedPreferences.PrefValueEncryptionScheme.AES256_GCM
+        )
+    } catch (e: Exception) { null }
+
+    override fun save(code: DeviceCode, nextPollAt: Long) {
+        prefs?.edit()?.putString("device_code", code.deviceCode)?.putString("user_code", code.userCode)
+            ?.putString("verification_uri", code.verificationUri)?.putLong("expires_in", code.expiresIn)
+            ?.putLong("interval", code.interval)?.putLong("started_at", code.startedAt)
+            ?.putLong("next_poll_at", nextPollAt)?.apply()
+    }
+
+    override fun load(): Pair<DeviceCode, Long>? {
+        val p = prefs ?: return null
+        val device = p.getString("device_code", "").orEmpty()
+        val user = p.getString("user_code", "").orEmpty()
+        if (device.isEmpty() || user.isEmpty()) return null
+        val code = DeviceCode(
+            deviceCode = device,
+            userCode = user,
+            verificationUri = p.getString("verification_uri", GitHubDeviceFlow.DEVICE_PAGE) ?: GitHubDeviceFlow.DEVICE_PAGE,
+            expiresIn = p.getLong("expires_in", 900L),
+            interval = p.getLong("interval", 5L),
+            startedAt = p.getLong("started_at", 0L)
+        )
+        return code to p.getLong("next_poll_at", 0L)
+    }
+
+    override fun clear() {
+        prefs?.edit()?.remove("device_code")?.remove("user_code")?.remove("verification_uri")
+            ?.remove("expires_in")?.remove("interval")?.remove("started_at")?.remove("next_poll_at")?.apply()
     }
 }
 
 sealed class GitHubState {
     data object Disconnected : GitHubState()
     data class Waiting(val code: DeviceCode) : GitHubState()
-    data class Connected(val login: String) : GitHubState()
+    data class Connected(val login: String, val missingScopes: List<String> = emptyList()) : GitHubState()
     data class Failed(val reason: String) : GitHubState()
 }
 
@@ -184,14 +247,41 @@ sealed class GitHubState {
 class GitHubConnector(
     private val flow: GitHubDeviceFlow,
     private val store: GitHubTokenStore,
-    private val clock: () -> Long = { System.currentTimeMillis() }
+    private val clock: () -> Long = { System.currentTimeMillis() },
+    private val waitStore: GitHubWaitStore? = null
 ) {
-    var state: GitHubState = if (store.token().isNullOrBlank()) GitHubState.Disconnected else GitHubState.Connected(store.login())
+    var state: GitHubState = initial()
         private set
+
+    private fun initial(): GitHubState {
+        if (!store.token().isNullOrBlank()) return connectedState()
+        val waiting = waitStore?.load()
+        if (waiting != null) {
+            val (code, _) = waiting
+            if (clock() - code.startedAt <= code.expiresIn * 1000L) return GitHubState.Waiting(code)
+            waitStore.clear()
+        }
+        return GitHubState.Disconnected
+    }
+
+    private fun connectedState(): GitHubState {
+        val scopes = store.scopes().split(" ").filter { it.isNotBlank() }
+        val missing = if (scopes.isEmpty()) emptyList() else listOf("repo", "workflow").filter { it !in scopes }
+        return GitHubState.Connected(store.login(), missing)
+    }
+
+    /** Reloads the saved waiting session or token after a worker or another activity updated storage. */
+    fun reload(): GitHubState {
+        state = initial()
+        return state
+    }
 
     fun start(): GitHubState {
         state = when (val s = flow.start()) {
-            is GitHubDeviceFlow.Start.Ok -> GitHubState.Waiting(s.code)
+            is GitHubDeviceFlow.Start.Ok -> {
+                waitStore?.save(s.code, clock() + s.code.interval * 1000L)
+                GitHubState.Waiting(s.code)
+            }
             is GitHubDeviceFlow.Start.Err -> GitHubState.Failed(s.message)
         }
         return state
@@ -201,15 +291,37 @@ class GitHubConnector(
         val cur = state
         if (cur !is GitHubState.Waiting) return cur
         state = when (val r = flow.poll(cur.code, clock())) {
-            PollResult.Pending, PollResult.SlowDown -> cur
-            PollResult.Expired -> GitHubState.Failed("The GitHub code expired. Tap Connect GitHub again to get a new code.")
-            PollResult.Denied -> GitHubState.Failed("GitHub access was denied. Tap Connect GitHub to try again.")
+            PollResult.Pending -> {
+                waitStore?.save(cur.code, clock() + cur.code.interval * 1000L)
+                cur
+            }
+            PollResult.SlowDown -> {
+                val next = cur.code.copy(interval = cur.code.interval + 2L)
+                waitStore?.save(next, clock() + next.interval * 1000L)
+                GitHubState.Waiting(next)
+            }
+            PollResult.Expired -> {
+                waitStore?.clear()
+                GitHubState.Failed("The GitHub code expired. Tap Connect GitHub again to get a new code.")
+            }
+            PollResult.Denied -> {
+                waitStore?.clear()
+                GitHubState.Failed("GitHub access was denied. Tap Connect GitHub to try again.")
+            }
             is PollResult.Error -> GitHubState.Failed(r.message)
             is PollResult.Token -> {
                 store.saveToken(r.token)
-                GitHubState.Connected(store.login())
+                waitStore?.clear()
+                connectedState()
             }
         }
+        return state
+    }
+
+    fun applyIdentity(login: String, scopes: List<String>): GitHubState {
+        store.saveLogin(login)
+        store.saveScopes(scopes.joinToString(" "))
+        state = connectedState()
         return state
     }
 
@@ -222,6 +334,7 @@ class GitHubConnector(
 
     fun disconnect(): GitHubState {
         store.clear()
+        waitStore?.clear()
         state = GitHubState.Disconnected
         return state
     }
@@ -276,10 +389,15 @@ class GitHubClient(
 
     private fun encPath(s: String): String = s.split("/").joinToString("/") { URLEncoder.encode(it, "UTF-8").replace("+", "%20") }
 
-    fun whoAmI(): String {
+    fun whoAmI(): String = me().first
+
+    /** Account login plus OAuth scopes from the x-oauth-scopes response header. */
+    fun me(): Pair<String, List<String>> {
         val r = httpCall("GET", "$base/user", null)
-        if (r.code !in 200..299) return err(r)
-        return try { JSONObject(r.body).optString("login") } catch (e: Exception) { "" }
+        if (r.code !in 200..299) return "" to emptyList()
+        val login = try { JSONObject(r.body).optString("login") } catch (e: Exception) { "" }
+        val scopes = r.headers["x-oauth-scopes"].orEmpty().split(",").map { it.trim() }.filter { it.isNotBlank() }
+        return login to scopes
     }
 
     fun listRepos(limit: Int = 20): String {
@@ -377,5 +495,41 @@ class GitHubClient(
         val r = httpCall("PATCH", "$base/repos/" + encPath(owner) + "/" + encPath(repo) + "/issues/$number", JSONObject().put("state", "closed").toString())
         if (r.code !in 200..299) return err(r)
         return "Closed issue #$number in $owner/$repo."
+    }
+}
+
+
+/** Polls GitHub device flow in WorkManager so leaving the app or killing the process does not lose the code. */
+class GitHubPollWorker(context: Context, params: WorkerParameters) : CoroutineWorker(context, params) {
+    override suspend fun doWork(): Result {
+        val store = PrefsGitHubStore(applicationContext)
+        GitHubSession.store = store
+        val wait = PrefsGitHubWait(applicationContext)
+        val connector = GitHubConnector(GitHubDeviceFlow(), store, waitStore = wait)
+        val s = withContext(Dispatchers.IO) { connector.pollOnce() }
+        if (s is GitHubState.Connected) {
+            val token = connector.token()
+            if (token != null && s.login.isBlank()) {
+                val (login, scopes) = withContext(Dispatchers.IO) { try { GitHubClient(token).me() } catch (e: Exception) { "" to emptyList() } }
+                if (login.isNotBlank()) connector.applyIdentity(login, scopes)
+            }
+        }
+        if (s is GitHubState.Waiting) schedule(applicationContext, s.code.interval * 1000L)
+        return Result.success()
+    }
+
+    companion object {
+        const val WORK = "github_device_poll"
+        fun cancel(context: Context) {
+            try { WorkManager.getInstance(context.applicationContext).cancelUniqueWork(WORK) } catch (e: Exception) { }
+        }
+        fun schedule(context: Context, delayMs: Long) {
+            try {
+                val req = OneTimeWorkRequestBuilder<GitHubPollWorker>()
+                    .setInitialDelay(delayMs.coerceAtLeast(0L), TimeUnit.MILLISECONDS)
+                    .build()
+                WorkManager.getInstance(context.applicationContext).enqueueUniqueWork(WORK, ExistingWorkPolicy.REPLACE, req)
+            } catch (e: Exception) { }
+        }
     }
 }

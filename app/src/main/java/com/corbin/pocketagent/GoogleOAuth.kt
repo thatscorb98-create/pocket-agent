@@ -30,15 +30,19 @@ object GoogleScopes {
     const val GMAIL_SEND = "https://www.googleapis.com/auth/gmail.send"
     const val GMAIL_COMPOSE = "https://www.googleapis.com/auth/gmail.compose"
     const val CALENDAR_EVENTS = "https://www.googleapis.com/auth/calendar.events"
+    const val DRIVE = "https://www.googleapis.com/auth/drive"
 
     val GMAIL = listOf(GMAIL_READONLY, GMAIL_SEND, GMAIL_COMPOSE)
     val CALENDAR = listOf(CALENDAR_EVENTS)
+    val DRIVE_SCOPES = listOf(DRIVE)
+    val WORKSPACE = GMAIL + CALENDAR + DRIVE_SCOPES
 
     fun label(scope: String): String = when (scope) {
         GMAIL_READONLY -> "read mail"
         GMAIL_SEND -> "send mail"
         GMAIL_COMPOSE -> "compose and save drafts"
         CALENDAR_EVENTS -> "see and edit Google Calendar events"
+        DRIVE -> "read and write Google Drive files"
         else -> scope.substringAfterLast('/')
     }
 }
@@ -271,7 +275,8 @@ object GoogleAuth {
         val email: String,
         val scopes: String,
         val hasGmail: Boolean,
-        val hasCalendar: Boolean
+        val hasCalendar: Boolean,
+        val hasDrive: Boolean = false
     )
 
     fun credentials(context: Context): Credentials? {
@@ -294,13 +299,15 @@ object GoogleAuth {
         val refresh = p?.getString(K_REFRESH, "").orEmpty()
         val hasGmail = GoogleScopes.GMAIL.any { OAuthRules.hasScope(scopes, it) }
         val hasCalendar = OAuthRules.hasScope(scopes, GoogleScopes.CALENDAR_EVENTS)
+        val hasDrive = OAuthRules.hasScope(scopes, GoogleScopes.DRIVE)
         return Status(
             configured = credentials(context) != null,
             connected = access.isNotEmpty() || refresh.isNotEmpty(),
             email = p?.getString(K_EMAIL, "").orEmpty(),
             scopes = scopes,
             hasGmail = hasGmail,
-            hasCalendar = hasCalendar
+            hasCalendar = hasCalendar,
+            hasDrive = hasDrive
         )
     }
 
@@ -326,23 +333,24 @@ object GoogleAuth {
      * Returns a valid access token for [requiredScope], refreshing it when needed.
      * Throws OAuthException with a plain message when Google is not connected or lacks the scope.
      */
-    suspend fun accessToken(context: Context, requiredScope: String? = null, http: OAuthHttp = OAuthHttp()): String {
+    suspend fun accessToken(context: Context, requiredScope: String? = null, http: OAuthHttp = OAuthHttp(), forceRefresh: Boolean = false): String {
         val p = prefs(context) ?: throw OAuthException("Secure storage is not available on this phone, so Google is not connected.")
         val scopes = p.getString(K_SCOPES, "").orEmpty()
         if (requiredScope != null && !OAuthRules.hasScope(scopes, requiredScope)) {
             val what = when {
                 requiredScope in GoogleScopes.GMAIL -> "Gmail"
                 requiredScope == GoogleScopes.CALENDAR_EVENTS -> "Google Calendar"
+                requiredScope == GoogleScopes.DRIVE -> "Google Drive"
                 else -> "this Google tool"
             }
-            throw OAuthException("$what is not connected yet. Open Tools > ${if (what == "Gmail") "Mail" else "Calendar"} and tap Connect Google.")
+            throw OAuthException("$what is not connected yet. Open Tools > Connectors and tap Connect Google.")
         }
         val access = p.getString(K_ACCESS, "").orEmpty()
         val expiresAt = p.getLong(K_EXPIRES, 0L)
-        if (access.isNotEmpty() && !OAuthRules.isExpired(expiresAt, System.currentTimeMillis())) return access
+        if (!forceRefresh && access.isNotEmpty() && !OAuthRules.isExpired(expiresAt, System.currentTimeMillis())) return access
         val refresh = p.getString(K_REFRESH, "").orEmpty()
         val creds = credentials(context) ?: throw OAuthException("Google client ID is missing. Open Settings > Google sign-in.")
-        if (refresh.isEmpty()) throw OAuthException("Google sign-in expired. Open Tools > Mail or Calendar and tap Connect Google again.")
+        if (refresh.isEmpty()) throw OAuthException("Google sign-in expired. Open Tools > Connectors and tap Reconnect.")
         val tokens = http.refresh(creds.clientId, creds.clientSecret, refresh)
         val merged = if (tokens.refreshToken == null) tokens.copy(refreshToken = refresh) else tokens
         saveTokens(context, merged, scopes.split(" ").filter { it.isNotBlank() }, "")
@@ -475,7 +483,7 @@ class GoogleRest(
                 ""
             }
             val msg = if (detail.isNotBlank()) detail else res.body.take(180)
-            return if (res.code == 401) "$what needs Google sign-in again. Open Tools > Mail or Calendar and reconnect." else "$what failed (HTTP ${res.code}): $msg"
+            return if (res.code == 401) "$what needs Google sign-in again. Open Tools > Connectors and tap Reconnect." else "$what failed (HTTP ${res.code}): $msg"
         }
     }
 }

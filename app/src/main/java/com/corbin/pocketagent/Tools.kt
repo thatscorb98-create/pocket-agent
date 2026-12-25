@@ -259,6 +259,7 @@ class ToolRunner(
     private val imageEditBytes: (suspend (String, ByteArray, String, Int, Int) -> ByteArray)? = null,
     private val gmailOps: GmailOps = RealGmailOps,
     private val calendarOps: CalendarOps = RealCalendarOps,
+    private val driveOps: DriveOps = RealDriveOps,
     private val contactOps: ContactOps = RealContactOps,
     private val automationOps: AutomationToolOps = RealAutomationOps,
     private val visionOps: VisionOps = RealVisionOps,
@@ -638,6 +639,85 @@ class ToolRunner(
                         }
                     }
                 }
+                "drive_list" -> {
+                    val r = driveOps.listFolder(a.optString("folder", "").trim())
+                    ToolResult(r, !r.startsWith("Error"))
+                }
+                "drive_search" -> {
+                    val name = a.optString("name", "").trim()
+                    if (name.isEmpty()) ToolResult("Error: drive_search needs a name.", false)
+                    else {
+                        val r = driveOps.search(name)
+                        ToolResult(r, !r.startsWith("Error"))
+                    }
+                }
+                "drive_read" -> {
+                    val id = a.optString("id", "").trim()
+                    if (id.isEmpty()) ToolResult("Error: drive_read needs a file id from drive_list or drive_search.", false)
+                    else {
+                        val r = driveOps.readText(id)
+                        ToolResult(r, !r.startsWith("Error"))
+                    }
+                }
+                "drive_download" -> {
+                    val id = a.optString("id", "").trim()
+                    if (id.isEmpty()) ToolResult("Error: drive_download needs a file id.", false)
+                    else {
+                        try {
+                            val (name, bytes) = driveOps.download(id)
+                            val made = files.saveSharedBytes(name, bytes)
+                            if (made.ok && made.file != null) {
+                                try { onFileMade?.invoke(made.file) } catch (e: Exception) { }
+                                ToolResult("Saved ${made.file.name} (${bytes.size} bytes) to Rook's Files.", true)
+                            } else ToolResult(made.message, false)
+                        } catch (e: Exception) {
+                            ToolResult("Error: ${e.message ?: "Could not download that Drive file."}", false)
+                        }
+                    }
+                }
+                "drive_upload" -> {
+                    val name = a.optString("name", "").trim()
+                    val file = files.find(name)
+                    if (file == null) ToolResult("Error: no file named $name in Rook's files folder.", false)
+                    else if (memory.isIncognito()) ToolResult("Not uploaded: Abliterated mode never writes to Google Drive.", false)
+                    else {
+                        val bytes = withContext(Dispatchers.IO) { file.readBytes() }
+                        if (bytes.size > 25 * 1024 * 1024) ToolResult("Error: that file is too large to upload (over 25 MB).", false)
+                        else {
+                            val req = ApprovalRequest("drive_upload", "Upload a file to Google Drive", file.name, "${bytes.size} bytes", a.toString())
+                            val gate = ApprovalBridge.request(req)
+                            val allowed = if (gate != null) gate else isConfirmed(asker("Upload ${file.name} to Google Drive? Reply YES to upload, or NO to cancel."))
+                            if (!allowed) ToolResult("Denied: file not uploaded to Google Drive.", false)
+                            else {
+                                val r = driveOps.upload(file.name, bytes)
+                                ToolResult(r, !r.startsWith("Error"))
+                            }
+                        }
+                    }
+                }
+                "drive_create_folder" -> {
+                    val name = a.optString("name", "").trim()
+                    if (name.isEmpty()) ToolResult("Error: drive_create_folder needs a folder name.", false)
+                    else if (memory.isIncognito()) ToolResult("Not created: Abliterated mode never writes to Google Drive.", false)
+                    else {
+                        val req = ApprovalRequest("drive_create_folder", "Create a Google Drive folder", name, "New folder in My Drive", a.toString())
+                        val gate = ApprovalBridge.request(req)
+                        val allowed = if (gate != null) gate else isConfirmed(asker("Create the Google Drive folder \"$name\"? Reply YES to create, or NO to cancel."))
+                        if (!allowed) ToolResult("Denied: Google Drive folder not created.", false)
+                        else {
+                            val r = driveOps.createFolder(name)
+                            ToolResult(r, !r.startsWith("Error"))
+                        }
+                    }
+                }
+                "drive_share_link" -> {
+                    val id = a.optString("id", "").trim()
+                    if (id.isEmpty()) ToolResult("Error: drive_share_link needs a file id.", false)
+                    else {
+                        val r = driveOps.shareLink(id)
+                        ToolResult(r, !r.startsWith("Error"))
+                    }
+                }
                 "gmail_search" -> {
                     val r = gmailOps.search(a.optString("query", "").trim(), (intArg(a, "max") ?: 8).coerceIn(1, 20))
                     ToolResult(r, !r.startsWith("Error"))
@@ -1005,7 +1085,7 @@ class ToolRunner(
                     }
                 }
                 else -> ToolResult(
-                    "Error: unknown tool '${call.name}'. Available tools: open_url, read_page, click, type_into, upload_file, scroll, wait_for, go_back, describe_screen, spawn_agent, send_message, read_inbox, delegate_to_bot, join_delegations, remember, recall, make_file, make_image, write_file, list_files, share_file, attach_files, notify, ask, schedule_job, read_screen, tap_text, tap_xy, swipe, back, home, recents, open_app, read_sheet, summarize_sheet, read_image, extract_text, gmail_search, gmail_read, gmail_send, gmail_draft, calendar_list, calendar_create, calendar_update, calendar_delete, gcal_list, gcal_create, gcal_update, gcal_delete, search_contacts, send_sms, open_sms_draft, share_message, create_task, list_tasks, pause_task, resume_task, run_task_now, delete_task, task_history, use_skill, save_skill, list_skills, github_list_repos, github_read_file, github_list_issues, github_read_issue, github_read_pull, github_create_issue, github_comment, github_close_issue, mcp_list_tools, mcp_call, request_payment, cloud_run.",
+                    "Error: unknown tool '${call.name}'. Available tools: open_url, read_page, click, type_into, upload_file, scroll, wait_for, go_back, describe_screen, spawn_agent, send_message, read_inbox, delegate_to_bot, join_delegations, remember, recall, make_file, make_image, write_file, list_files, share_file, attach_files, notify, ask, schedule_job, read_screen, tap_text, tap_xy, swipe, back, home, recents, open_app, read_sheet, summarize_sheet, read_image, extract_text, gmail_search, gmail_read, gmail_send, gmail_draft, calendar_list, calendar_create, calendar_update, calendar_delete, gcal_list, gcal_create, gcal_update, gcal_delete, drive_list, drive_search, drive_read, drive_download, drive_upload, drive_create_folder, drive_share_link, search_contacts, send_sms, open_sms_draft, share_message, create_task, list_tasks, pause_task, resume_task, run_task_now, delete_task, task_history, use_skill, save_skill, list_skills, github_list_repos, github_read_file, github_list_issues, github_read_issue, github_read_pull, github_create_issue, github_comment, github_close_issue, mcp_list_tools, mcp_call, request_payment, cloud_run.",
                     false
                 )
             }

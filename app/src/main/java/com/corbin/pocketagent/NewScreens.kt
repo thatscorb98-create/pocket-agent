@@ -320,13 +320,13 @@ class MailActivity : RookScreen("Mail") {
                 else "Rook will open Google's sign-in page and ask only for Gmail access (read, compose and send). Nothing else in Rook changes if you skip this.",
                 14f, palette.textSecondary
             ).apply { layoutParams = gapTop(6) })
-            val b = button("Connect Gmail")
+            val b = button(if (st.connected) "Connect Gmail" else "Connect Google")
             b.setOnClickListener {
                 closeKeyboard()
                 message = "Finish Google sign-in in the browser. This screen updates when you come back."
                 renderNow()
                 lifecycleScope.launch {
-                    val r = GoogleAuth.authorize(this@MailActivity, GoogleScopes.GMAIL)
+                    val r = GoogleAuth.authorize(this@MailActivity, if (st.connected) GoogleScopes.GMAIL else GoogleScopes.WORKSPACE)
                     message = when (r) {
                         is AuthResult.Ok -> "Connected to Google" + (if (r.email.isNotBlank()) " as ${r.email}" else "") + ". Scopes: " + r.scopes.joinToString(", ") { GoogleScopes.label(it) } + "."
                         is AuthResult.Error -> r.message
@@ -739,13 +739,13 @@ class CalendarActivity : RookScreen("Calendar") {
             if (!gs.configured) {
                 gc.addView(label("Add your Google OAuth client first in Tools > Mail > Google sign-in setup. It is the same client for both.", 13.5f, palette.textSecondary).apply { layoutParams = gapTop(8) })
             } else {
-                val connect = button("Connect Google Calendar")
+                val connect = button(if (gs.connected) "Connect Google Calendar" else "Connect Google")
                 connect.setOnClickListener {
                     closeKeyboard()
                     message = "Finish Google sign-in in the browser. This screen updates when you come back."
                     renderNow()
                     lifecycleScope.launch {
-                        val r = GoogleAuth.authorize(this@CalendarActivity, GoogleScopes.CALENDAR)
+                        val r = GoogleAuth.authorize(this@CalendarActivity, if (gs.connected) GoogleScopes.CALENDAR else GoogleScopes.WORKSPACE)
                         message = when (r) {
                             is AuthResult.Ok -> "Connected to Google" + (if (r.email.isNotBlank()) " as ${r.email}" else "") + ". Scopes: " + r.scopes.joinToString(", ") { GoogleScopes.label(it) } + "."
                             is AuthResult.Error -> r.message
