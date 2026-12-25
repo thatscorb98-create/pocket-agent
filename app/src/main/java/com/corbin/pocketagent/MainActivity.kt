@@ -2811,7 +2811,7 @@ class MainActivity : AppCompatActivity() {
                         )
                         Agent(client).run(
                             endpoints = endpoints,
-                            maxSteps = 6,
+                            maxSteps = 10,
                             history = listOf(ChatMessage("user", brief)),
                             tools = helperTools,
                             system = helperSystem,
@@ -2820,6 +2820,7 @@ class MainActivity : AppCompatActivity() {
                                 safeLog("HELPER $helperName END ok=$ok: ${label.take(140)}")
                                 if (snippet.isNotBlank()) {
                                     safeLog("HELPER $helperName RESULT: " + snippet.take(220).replace("\n", " | "))
+                                    if (ok) team?.notePartial(helperName, snippet.take(500))
                                 }
                             }
                         )
@@ -2875,7 +2876,7 @@ class MainActivity : AppCompatActivity() {
                 val agent = Agent(client)
                 val finalText = agent.run(
                     endpoints = endpoints,
-                    maxSteps = 12,
+                    maxSteps = if (isNormal) 30 else 12,
                     history = historySnapshot,
                     tools = mainTools,
                     system = system,

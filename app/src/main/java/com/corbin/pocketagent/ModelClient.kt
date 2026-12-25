@@ -27,14 +27,14 @@ class ModelException(message: String) : Exception(message)
  * Logs provider, model, HTTP status and round-trip time (never the key).
  * HTTP calls are cancellable, so a helper's time cap can stop a slow model call.
  */
-class ModelClient {
+open class ModelClient {
     private val http = OkHttpClient.Builder()
         .connectTimeout(20, TimeUnit.SECONDS)
         .readTimeout(120, TimeUnit.SECONDS)
         .writeTimeout(30, TimeUnit.SECONDS)
         .build()
 
-    suspend fun chat(endpoint: Endpoint, system: String, messages: List<ChatMessage>): String {
+    open suspend fun chat(endpoint: Endpoint, system: String, messages: List<ChatMessage>): String {
         return withContext(Dispatchers.IO) {
             when (endpoint.provider) {
                 "gemini" -> callGemini(endpoint, system, messages)

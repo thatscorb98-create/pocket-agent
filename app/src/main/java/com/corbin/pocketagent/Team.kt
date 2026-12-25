@@ -30,7 +30,7 @@ class AgentTeam(
     private val scope: CoroutineScope,
     private val memory: MemoryService,
     private val isNormal: Boolean,
-    private val stepCap: Int = 6,
+    private val stepCap: Int = 10,
     private val timeCapMs: Long = 90_000L,
     private val runHelper: suspend (name: String, brief: String, depth: Int) -> String,
     private val onStart: (String, String) -> Unit = { _, _ -> },
@@ -39,8 +39,22 @@ class AgentTeam(
     private val lock = Any()
     private val inboxes = HashMap<String, Channel<AgentMessage>>()
     private val jobs = HashMap<String, Job>()
+    private val partial = HashMap<String, String>()
     @Volatile
     private var shuttingDown = false
+
+    /** Stores the last useful findings of a helper so a timeout can still return a partial answer. */
+    fun notePartial(name: String, text: String) {
+        val clean = nameKey(name)
+        val add = text.replace(Regex("\\s+"), " ").trim()
+        if (add.isEmpty()) return
+        synchronized(lock) {
+            val old = partial[clean].orEmpty()
+            partial[clean] = (old + " " + add).trim().take(1600)
+        }
+    }
+
+    fun partialFor(name: String): String = synchronized(lock) { partial[nameKey(name)].orEmpty() }
 
     init {
         inboxes["main"] = Channel(Channel.UNLIMITED)
@@ -73,14 +87,29 @@ class AgentTeam(
             try {
                 val out = withTimeoutOrNull(timeCapMs) { runHelper(clean, cleanBrief, helperDepth) }
                 if (out == null) {
-                    fail(clean, taskId, "ran out of time after ${timeCapMs / 1000} s")
+                    val found = partialFor(clean)
+                    if (found.isNotBlank()) {
+                        finished = true
+                        if (isNormal) memory.finishTask(taskId, TaskStatus.DONE, "Partial result after time limit.")
+                        val line = "Helper '$clean' ran out of time after ${timeCapMs / 1000} s. Partial result: ${found.take(1000)}"
+                        safeLog("HELPER $clean PARTIAL: ${found.take(300).replace("\n", " | ")}")
+                        deliver(clean, "main", line)
+                        try { onDone(clean, true, "partial: ${oneLine(found, 300)}") } catch (e: Exception) { }
+                    } else {
+                        fail(clean, taskId, "ran out of time after ${timeCapMs / 1000} s and found nothing yet")
+                    }
                 } else if (out.startsWith("I stopped after")) {
-                    fail(clean, taskId, "hit its step cap of $stepCap steps before finishing")
+                    val found = partialFor(clean)
+                    val text = (if (found.isNotBlank()) found else out).take(1000)
+                    finished = true
+                    if (isNormal) memory.finishTask(taskId, TaskStatus.DONE, "Partial result at step cap.")
+                    deliver(clean, "main", "Helper '$clean' reached its step cap of $stepCap steps. Partial result: $text")
+                    try { onDone(clean, true, "partial: ${oneLine(text, 300)}") } catch (e: Exception) { }
                 } else {
                     finished = true
                     if (isNormal) memory.finishTask(taskId, TaskStatus.DONE, "Done.")
                     safeLog("HELPER $clean DONE: ${out.take(300).replace("\n", " | ")}")
-                    deliver(clean, "main", "Helper '$clean' finished: ${out.take(1000)}")
+                    deliver(clean, "main", "Helper '$clean' finished: ${out.take(2500)}")
                     try {
                         onDone(clean, true, oneLine(out))
                     } catch (e: Exception) {
@@ -117,9 +146,10 @@ class AgentTeam(
     private fun fail(name: String, taskId: Long?, reason: String) {
         if (isNormal) memory.finishTask(taskId, TaskStatus.FAILED, reason.take(300))
         safeLog("HELPER $name FAILED: $reason")
-        deliver(name, "main", "Helper '$name' failed: $reason. Carry on without it.")
+        val full = reason.replace(Regex("\\s+"), " ").trim()
+        deliver(name, "main", "Helper '$name' failed: $full. Carry on without it: retry once with a smaller one-page brief, or continue with the other helpers and say what was missing.")
         try {
-            onDone(name, false, "failed: $reason")
+            onDone(name, false, "failed: $full")
         } catch (e: Exception) {
         }
     }
@@ -179,7 +209,7 @@ class AgentTeam(
         for (j in running) j.cancel()
     }
 
-    private fun oneLine(text: String): String = text.replace(Regex("\\s+"), " ").trim().take(140)
+    private fun oneLine(text: String, max: Int = 400): String = text.replace(Regex("\\s+"), " ").trim().take(max)
 
     private fun safeLog(msg: String) {
         try {

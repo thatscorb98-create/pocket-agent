@@ -103,7 +103,10 @@ How to reply:
 - Many sites (ASP.NET) reload with a postback after a button, link or radio click. Click links, buttons and radio choices by their visible text or id (including __doPostBack links and radio buttons). After a click, the result waits for the page and shows the new text and form fields. Re-read with read_page before the next step when you need the full list.
 - Type into fields by their label, not by an old position. A failed click or type_into error names the exact step and what the page showed; retry once with the right target or move to another result.
 - For a job that needs two or three separate pages at the same time: call spawn_agent once per page with a clear one-page brief (for example "Open https://example.com and report its exact title"), then call read_inbox with {"wait_ms": 15000} to wait for the helpers, then write the final answer yourself. Do not fetch all those pages yourself.
-- A helper can send you a message with send_message. When a helper finishes, its result arrives in your inbox. If a helper fails, you get a plain reason; carry on and finish what you can. The chat shows one short line per helper, not the helper's steps.
+- A helper can send you a message with send_message. When a helper finishes, its result arrives in your inbox. Waiting with read_inbox is free: it does not use your step budget. Keep calling read_inbox until every helper has finished or failed, then compare all helper results: say where they agree, where they disagree, and what was not covered. Never drop a helper result.
+- If a helper fails, read the full reason. Retry once with a smaller one-page brief when the failure is fixable, or carry on with the other helpers and say plainly what was missed.
+- Cookie and consent banners: if a page shows a cookie banner, click X, Accept, Reject, or Cookie Preferences once, then read the page again. If the banner is still there, say the page was blocked and move to the next source. Do not read the same page twice in a row, and do not scroll bottom then scroll down.
+- The final answer is the goal. When your step budget gets low, stop browsing and write the best short answer now from what was actually read and said by the helpers, with source links, and say plainly what was not covered. Never end with "I stopped after N steps".
 - When the task is finished, or when no tool is needed, reply in plain text with no JSON. State exactly what you did and what you found, and include the values the page showed.
 - Never invent a result. If you could not do something, say so plainly.
 - Keep the final answer short. Rook reads the first two sentences aloud, then says the rest is in the chat.
@@ -174,6 +177,10 @@ class Agent(private val client: ModelClient) {
         val messages = history.toMutableList()
         var stepCount = 0
         var active: Endpoint? = null
+        val seen = HashMap<String, String>()
+        var lastScroll = ""
+        var skipNotice = ""
+        val navigationTools = setOf("open_url", "click", "go_back", "type_into", "upload_file")
 
         suspend fun askModel(): String {
             active?.let { return client.chat(it, system, messages) }
@@ -192,6 +199,20 @@ class Agent(private val client: ModelClient) {
             throw last ?: ModelException("No model endpoint is configured.")
         }
 
+        suspend fun finalNow(): String {
+            val ask = ChatMessage(
+                "user",
+                "STEP BUDGET REACHED. Do not call any more tools. Write the final answer now in plain text from what was actually read and what the helpers reported. Include the source links you really opened. Say plainly what was not covered. Keep it short and readable, with a clear conclusion."
+            )
+            return try {
+                val raw = client.chat(active ?: endpoints.first(), system, messages + ask)
+                val parsed = parseReply(raw)
+                if (parsed is ParsedReply.Final && parsed.text.isNotBlank()) parsed.text else raw.trim().ifBlank { "I reached the step limit and could not finish the research. Nothing was confirmed." }
+            } catch (e: Exception) {
+                "I reached the step limit. The last findings were: " + (messages.lastOrNull { it.content.startsWith("TOOL RESULT") }?.content?.take(800) ?: "nothing was confirmed.")
+            }
+        }
+
         while (true) {
             val reply = askModel()
             when (val parsed = parseReply(reply)) {
@@ -200,19 +221,45 @@ class Agent(private val client: ModelClient) {
                     return parsed.text
                 }
                 is ParsedReply.Tool -> {
-                    stepCount++
                     val label = describe(parsed.call)
-                    if (stepCount > maxSteps) {
-                        return "I stopped after $maxSteps steps so I would not run forever. Last step: $label"
+                    val freeWait = parsed.call.name == "read_inbox"
+                    val actionKey = parsed.call.name + " " + parsed.call.args.toString()
+                    var cached: String? = null
+                    var skipReason = ""
+                    if (!freeWait) {
+                        if (seen.containsKey(actionKey)) {
+                            cached = seen[actionKey]
+                            skipReason = "Already did that on this page. Use the result above."
+                        } else if (parsed.call.name == "scroll") {
+                            val dir = parsed.call.args.optString("direction", "down").trim().lowercase().ifBlank { "down" }
+                            if (dir == lastScroll || (lastScroll == "bottom" && dir == "down")) {
+                                skipReason = "Already at that position on this page. Use read_page instead of scrolling again."
+                            }
+                        }
                     }
-                    onStepStart(label)
-                    val result = tools.run(parsed.call)
-                    onStepEnd(label, result.ok, result.text)
+                    if (skipReason.isBlank() && !freeWait && stepCount >= maxSteps) {
+                        return finalNow()
+                    }
+                    if (!freeWait && skipReason.isBlank()) stepCount++
+                    if (parsed.call.name in navigationTools) {
+                        seen.clear(); lastScroll = ""
+                    }
+                    val result = if (skipReason.isNotBlank()) {
+                        if (cached != null) ToolResult(cached, true) else ToolResult(skipReason, true)
+                    } else {
+                        if (!freeWait) onStepStart(label)
+                        val r = tools.run(parsed.call)
+                        if (!freeWait) onStepEnd(label, r.ok, r.text)
+                        if (parsed.call.name == "read_page") seen[actionKey] = r.text
+                        if (parsed.call.name == "scroll") lastScroll = parsed.call.args.optString("direction", "down").trim().lowercase().ifBlank { "down" }
+                        r
+                    }
                     messages.add(ChatMessage("assistant", reply))
                     messages.add(
                         ChatMessage(
                             "user",
-                            "TOOL RESULT ($label):\n${result.text}\n\nIf the task is done, reply with your plain-text final answer. If not, reply with the next tool call as JSON.",
+                            if (skipReason.isNotBlank()) "TOOL RESULT ($label):\n${result.text}\n\nSkipped a repeated call. Reply with your plain-text final answer if the task is done, or the next useful tool call as JSON."
+                            else "TOOL RESULT ($label):\n${result.text}\n\nIf the task is done, reply with your plain-text final answer. If not, reply with the next tool call as JSON.",
                             result.attachments
                         )
                     )

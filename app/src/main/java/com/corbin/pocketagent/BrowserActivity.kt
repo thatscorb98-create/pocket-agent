@@ -236,7 +236,15 @@ class BrowserActivity : AppCompatActivity(), WebHost {
         return PageInfo(url, title, compact(text, 1200), null)
     }
 
+    private suspend fun dismissCookiesOnce() {
+        try {
+            eval(WebJs.DISMISS_COOKIE_JS, 5000)
+            delay(350)
+        } catch (e: Exception) { }
+    }
+
     override suspend fun readPage(): String {
+        dismissCookiesOnce()
         val raw = eval(WebJs.READ_JS)
             ?: return "Error: the page did not answer in time."
         return try {
@@ -472,7 +480,7 @@ class BrowserActivity : AppCompatActivity(), WebHost {
 }
 
 /** JavaScript the browser runs for the web tools. Plain ES5, self-contained. */
-private object WebJs {
+internal object WebJs {
     const val FIND_HELPERS = """
 function vis(e){ if(!e) return false; var r=e.getBoundingClientRect(); var s=window.getComputedStyle(e); return r.width>0 && r.height>0 && s.visibility!=='hidden' && s.display!=='none'; }
 function clean(s){ return (s||'').replace(/\s+/g,' ').trim(); }
@@ -496,6 +504,36 @@ function fieldDesc(f){
 """
 
     const val BRIEF_JS = "(function(){var t=document.title||'';var u=location.href||'';var b=document.body?document.body.innerText:'';return t+'@@@FIXER@@@'+u+'@@@FIXER@@@'+b;})()"
+
+    val DISMISS_COOKIE_JS = "(function(){" + FIND_HELPERS + """
+function hint(e){
+  var t=(e.innerText||e.value||e.getAttribute('aria-label')||e.title||'').toLowerCase();
+  var id=((e.id||'')+' '+(e.className||'')+' '+(e.getAttribute('aria-label')||'')).toLowerCase();
+  return t+' || '+id;
+}
+var all=document.querySelectorAll('button,a,[role=button],input[type=button]');
+var pick=null; var score=0;
+for(var i=0;i<all.length;i++){
+  var e=all[i]; if(!vis(e)) continue;
+  var t=clean(e.innerText||e.value||e.getAttribute('aria-label')||e.title||'').toLowerCase();
+  var ctx=hint(e);
+  var inCookie=false;
+  try { inCookie = !!e.closest('[id*=cookie i],[class*=cookie i],[id*=consent i],[class*=consent i],[id*=gdpr i],[class*=gdpr i],[aria-label*=cookie i],[aria-label*=consent i]'); } catch(err){}
+  var isPref = t.indexOf('cookie preferences')>=0 || t.indexOf('preferences')>=0;
+  if(!inCookie && !isPref && !(t==='accept'||t==='reject'||t==='accept all'||t==='reject all'||t==='i agree'||t==='i accept'||t==='close'||t==='x'||t==='×')) continue;
+  var s=0;
+  if(t.indexOf('accept all')>=0 || t.indexOf('accept cookies')>=0) s=5;
+  else if(t.indexOf('cookie preferences')>=0) s=4;
+  else if(t.indexOf('reject')>=0) s=3;
+  else if(t==='accept'||t==='i agree'||t==='i accept') s=2;
+  else if(t==='close'||t==='x'||t==='×'||t==='') s=1;
+  if(s>score){ score=s; pick=e; }
+}
+if(!pick) return 'none';
+try { pick.click(); } catch(err){ return 'none'; }
+return 'clicked ' + clean(pick.innerText||pick.getAttribute('aria-label')||'cookie');
+})()
+""".trimIndent()
 
     val READ_JS = "(function(){\n" + FIND_HELPERS + """
 var text=(document.body?document.body.innerText:'').trim();

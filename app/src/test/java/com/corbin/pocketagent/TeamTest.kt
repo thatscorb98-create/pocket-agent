@@ -167,9 +167,10 @@ class TeamTest {
         team.spawn("main", 0, "capped", "page two")
         val inbox = team.readInbox("main", 4000)
         assertTrue(inbox.contains("Helper 'boom' failed: site down"))
-        assertTrue(inbox.contains("Helper 'capped' failed: hit its step cap of 6 steps"))
+        assertTrue(inbox.contains("Helper 'capped' reached its step cap"))
+        assertTrue(inbox.contains("I stopped after 6 steps"))
         assertTrue(backend.openTasks().isEmpty())
-        assertEquals(2, backend.updates.count { it.second == TaskStatus.FAILED })
+        assertEquals(1, backend.updates.count { it.second == TaskStatus.FAILED })
     }
 
     @Test
