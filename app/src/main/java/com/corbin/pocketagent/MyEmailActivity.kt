@@ -26,8 +26,7 @@ import kotlinx.coroutines.withContext
  * Plain text only; no remote images are loaded. Abliterated shows only "Email: off".
  */
 class MyEmailActivity : AppCompatActivity() {
-    private val mode: Mode =
-        if (intent.getStringExtra("mode") == Mode.ABLITERATED.name) Mode.ABLITERATED else Mode.NORMAL
+    private var mode: Mode = Mode.NORMAL
     private fun incognito(): Boolean = mode == Mode.ABLITERATED
 
     private lateinit var palette: Palette
@@ -59,6 +58,7 @@ class MyEmailActivity : AppCompatActivity() {
 
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
+        mode = if (intent?.getStringExtra("mode") == Mode.ABLITERATED.name) Mode.ABLITERATED else Mode.NORMAL
         palette = Palettes.forMode(mode)
         d = resources.displayMetrics.density
         OwnEmailRuntime.init(this)
