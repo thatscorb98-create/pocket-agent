@@ -229,9 +229,13 @@ class AgentTeam(
                         out = null
                         lastError = e
                     }
-                    val duplicate = if (lastError == null && TeamRules.hasRealSource(out)) {
+                    val duplicate = if (lastError == null && TeamRules.hasRealSource(out) && !out.orEmpty().startsWith("UNSOURCED")) {
                         val mine = TeamRules.realUrls(out.orEmpty())
-                        synchronized(lock) { mine.firstOrNull { url -> acceptedUrls.containsKey(url) && acceptedUrls[url] != clean } }
+                        synchronized(lock) {
+                            val already = mine.firstOrNull { url -> acceptedUrls.containsKey(url) && acceptedUrls[url] != clean }
+                            if (already != null) already
+                            else { mine.firstOrNull()?.let { acceptedUrls[it] = clean }; null }
+                        }
                     } else null
                     if (!TeamRules.shouldRetry(attempts, out, lastError != null) && duplicate == null) break
                     if (attempts >= TeamRules.MAX_ATTEMPTS) break
