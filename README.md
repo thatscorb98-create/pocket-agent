@@ -13,6 +13,14 @@ Built and signed in the cloud by GitHub Actions. No desktop needed.
 
 The APK contains the built-in model keys, so keep the APK link to yourself.
 
+## What is in version 1.30.0
+
+- **Shareable pages**: long-press a finished answer and tap Share (phone), or tap Share on a reply (desktop). Rook makes a plain readable page with your name and Rook in a small header, the answer and the date, in the dark blue Normal theme. The page never includes keys, secrets, memory, internal step debug or exact coordinates.
+- **GitHub Pages hosting**: one file per page under a random unguessable slug in the public repo `thatscorb98-create/rook-pages`. The phone shows the link with Copy link, Open link and Remove page, and keeps a Shared pages list in the menu. Remove page deletes the file and the link stops working. If publishing fails, Rook says so plainly and keeps the content saved locally. Share is off in Abliterated mode.
+- **Location-aware answers (phone)**: the first question that needs your place shows one plain permission card, never on launch. With permission, Rook uses a rough place (city, area, coarse lat/long) for answers and web searches, and adds a short line such as "Looking around Parma, Ohio." If you say no or there is no fix, Rook carries on and says it does not know where you are.
+- **Location-aware answers (desktop)**: type a city in Settings > Location. There is no GPS on desktop. Near-me questions use that city in the prompt and searches, with the same short location line.
+- **Abliterated**: Share is off and no page is published; location is not put on any page or memory.
+
 ## What is in version 1.29.0
 
 - **Team jobs that return real sources**: a research or price question starts three helpers with different short briefs and different search queries. Each helper searches first, opens one readable page, skips cookie walls, blocked pages and near-empty pages at once, and stops early when it has a usable finding. Every accepted helper answer has a real URL it read and a one line finding from that page.

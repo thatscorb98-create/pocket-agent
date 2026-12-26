@@ -2985,7 +2985,7 @@ class MainActivity : AppCompatActivity() {
     /** One plain permission card, shown only the first time a question needs location. Never on launch. */
     private fun showLocationPermissionCard(pending: PendingLocationSend) {
         pendingLocationSend = pending
-        AlertDialog.Builder(this)
+        val d = AlertDialog.Builder(this)
             .setTitle("Use your location?")
             .setMessage("Rook can use your area for questions like \"near me\", \"closest\" and \"how far\". It uses a rough place, not your exact address. Your location is never put on a shared page or saved to memory.")
             .setPositiveButton("Allow") { _, _ -> locationPermLauncher.launch(Manifest.permission.ACCESS_COARSE_LOCATION) }
@@ -2996,7 +2996,23 @@ class MainActivity : AppCompatActivity() {
                     locationNeeded = true, locationPlace = null, locationUnavailable = true)
             }
             .setCancelable(false)
-            .show()
+            .create()
+        styleAlert(d)
+        d.show()
+    }
+
+    /** Makes a plain AlertDialog readable in the current dark palette. */
+    private fun styleAlert(d: AlertDialog) {
+        d.setOnShowListener {
+            val p = Palettes.forMode(store.mode)
+            fun walk(v: View) {
+                if (v is Button) v.setTextColor(p.accentTop)
+                else if (v is TextView) v.setTextColor(p.textPrimary)
+                if (v is ViewGroup) for (i in 0 until v.childCount) walk(v.getChildAt(i))
+            }
+            d.window?.decorView?.let { walk(it) }
+            d.window?.setBackgroundDrawable(Ui.cardBackground(resources.displayMetrics.density, p.cardTop, p.cardBottom, p.cardStroke, 20f, 1f))
+        }
     }
 
     private fun sendInternal(
@@ -3831,15 +3847,18 @@ class MainActivity : AppCompatActivity() {
             d.setOnDismissListener {
                 Toast.makeText(this, "The link is in Shared pages in the menu.", Toast.LENGTH_SHORT).show()
             }
+            styleAlert(d)
             d.show()
         } else {
             val msg = if (page.error.isNotBlank()) page.error else "Could not publish the page. The content is saved on this phone."
-            AlertDialog.Builder(this)
+            val d = AlertDialog.Builder(this)
                 .setTitle("Could not publish page")
                 .setMessage(msg + "\n\nA saved copy is in Shared pages in the menu.")
                 .setPositiveButton("OK", null)
                 .setNeutralButton("Shared pages") { _, _ -> openMenuActivity(SharedPagesActivity::class.java) }
-                .show()
+                .create()
+            styleAlert(d)
+            d.show()
         }
     }
 
@@ -3856,18 +3875,22 @@ class MainActivity : AppCompatActivity() {
             val out = withContext(Dispatchers.IO) { SharePages.remove(page, service) }
             if (out.error.startsWith(SharePages.REMOVE_FAILED_PREFIX)) {
                 pages.upsert(out)
-                AlertDialog.Builder(this@MainActivity)
+                val d = AlertDialog.Builder(this@MainActivity)
                     .setTitle("Could not remove page")
                     .setMessage(out.error)
                     .setPositiveButton("OK", null)
-                    .show()
+                    .create()
+                styleAlert(d)
+                d.show()
             } else {
                 pages.remove(page.id)
-                AlertDialog.Builder(this@MainActivity)
+                val d = AlertDialog.Builder(this@MainActivity)
                     .setTitle("Page removed")
                     .setMessage("The page file was deleted. The public link no longer works.")
                     .setPositiveButton("OK", null)
-                    .show()
+                    .create()
+                styleAlert(d)
+                d.show()
             }
         }
     }

@@ -2,6 +2,17 @@
 
 Newest first. Each entry says what changed, what passed, and what is open.
 
+## 2026-12-26 - Piece 31: shareable pages and location-aware answers (phone v1.30.0, desktop v0.15.0)
+
+1. Backup branch `backup-before-p31-pages-location` at main tip `733598ff3d8a9ee5371befe8f3378a5cb6084975`.
+2. Shareable pages (phone): `Pages.kt` has random 8-letter slugs from SecureRandom, HTML escaping, secret and precise-coordinate cleanup, dark blue plain HTML with "Corbin · Rook" header, content and date, `SharedPagesStore`, `PagesService` using the saved GitHub connection and `SharePages` publish/remove rules. `SharedPagesActivity` lists saved pages with Copy link, Open link, Remove page, Publish again and Delete saved copy. `ChatAdapter` and `BubbleRules` add Share on finished Normal replies; MainActivity shows the link in an app-only dialog with Copy link, Open link and Remove page. Share is off in Abliterated mode. `GitHubConnector` gets `putFile` and `deleteFile` against `thatscorb98-create/rook-pages` on `main`.
+3. Shareable pages (desktop): `desktop/src/lib/pages.js` mirrors the rules and GitHub Pages service; main IPC `pagesShare`, `pagesList`, `pagesRemove`; desktop Share button/long-press menu opens a dialog with Copy link, Remove page and Close; content kept in `%APPDATA%/Rook/pages.json` on failure.
+4. Location (phone): `Location.kt` has question detection, coarse rounding to two decimals, search query shaping, model context, the guaranteed "Looking around <place>." / "I do not know where you are." lines, Android Geocoder plus Nominatim fallback (using coarse coordinates only) and `PhoneLocation`. MainActivity shows one plain permission card only when a question first needs place, requests coarse location permission, resolves place before the turn, passes a location query wrapper into main and helper tools and `LrwTools.webSearch`, and never stores exact coordinates.
+5. Location (desktop): typed city in Settings saved in `%APPDATA%/Rook/location.json`; main injects the location context into the turn, shapes `web_search` queries and adds the same short line or unknown line. No GPS.
+6. Repository setup: created public repo `thatscorb98-create/rook-pages`, seeded `index.html` and `.nojekyll`, enabled GitHub Pages from `main` at `/`; site is live at https://thatscorb98-create.github.io/rook-pages/.
+7. Tests: phone `Piece31Test` (slug randomness, HTML escaping, secrets/coordinates, failed publish save, removal DELETE, Abliterated share off, location rules); desktop `test/pages-location.test.js` and updated skills menu test; desktop full suite 150 pass, 3 skipped, 0 fail.
+8. Live proofs, CI run ids, APK size and sha256, and unverified items are in `PROOF-v1300.md`.
+
 ## 2026-12-26 - Piece 30: team jobs with real sources and GitHub/webhook triggers (phone v1.29.0, desktop v0.14.0)
 
 1. Backup branch `backup-before-p30-team-triggers` at main tip `eea64f644fd23a607e09908ad8c8bc38c8d36491`.

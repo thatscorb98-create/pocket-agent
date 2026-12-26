@@ -2,6 +2,17 @@
 
 All versions of Rook (formerly Fixer) for Android (`com.corbin.pocketagent`). Newest first.
 
+## 1.30.0 / desktop 0.15.0 - 2026-12-26
+
+Piece 31: shareable pages and location-aware answers.
+
+- **Shareable pages (phone and desktop)**: long-press a finished answer (or use its Share button on desktop) and tap Share. Rook makes a plain readable HTML page with a small "Corbin · Rook" header, the answer and the date, in the dark blue Normal theme. The page never includes app secrets, keys, memory, internal step debug or precise coordinates. Content is escaped, so model text cannot inject markup.
+- **GitHub Pages hosting**: pages go to the public repo `thatscorb98-create/rook-pages` (Pages enabled on `main`), one file per page under a random 8-letter unguessable slug such as `share/8f3k2m9q.html`. Publishing uses the saved GitHub connection. On phone the public link appears in an in-app dialog with Copy link, Open link and Remove page, and in the new Shared pages screen; the link is shown only to Corbin inside the app. On desktop the link appears in a dialog with Copy link and Remove page.
+- **Publish failure and removal**: if publishing fails, Rook says so in plain words and keeps the content saved locally so it can be published again. Remove page deletes the file from GitHub Pages and the link stops working. In Abliterated mode Share is off and no page is made or published.
+- **Location-aware answers (phone)**: the first question that needs place ("near me", "closest", "how far", "what's around here", and close phrases) shows one plain permission card, never on launch. If granted, Rook reads a rough place (city, area, city region and a coarse two-decimal lat/long) and adds it to the model turn and to web search queries, for example "auto repair shops near Parma, Ohio". Answers add the short line "Looking around Parma, Ohio." If permission is denied or there is no fix, Rook carries on and says plainly "I do not know where you are." Exact coordinates are rounded before use and never stored.
+- **Location-aware answers (desktop)**: type a city in Settings > Location (no GPS). Near-me questions use that city in the prompt and in web search queries, with the same "Looking around <city>." line or the plain unknown line when the city is blank.
+- **Version**: phone 1.30.0 (versionCode 49), desktop 0.15.0. Backup branch `backup-before-p31-pages-location` at `733598ff3d8a9ee5371befe8f3378a5cb6084975`.
+
 ## 1.29.0 / desktop 0.14.0 - 2026-12-26
 
 Piece 30: team jobs that come back with real sources, and GitHub and webhook triggers.
