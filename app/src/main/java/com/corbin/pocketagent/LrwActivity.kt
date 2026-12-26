@@ -45,6 +45,12 @@ class LrwActivity : AppCompatActivity() {
         val docsDir = getExternalFilesDir(android.os.Environment.DIRECTORY_DOCUMENTS) ?: File(filesDir, "documents")
         files = FileStore(docsDir, File(cacheDir, "incognito_files")) { incognito() }
         store = LrwStore(File(filesDir, "lrw"), incognito = { incognito() })
+        OwnEmailRuntime.init(this)
+        if (!incognito() && OwnEmailRuntime.service().stored() == null) {
+            lifecycleScope.launch {
+                withContext(Dispatchers.IO) { OwnEmailRuntime.service().ensureInbox() }
+            }
+        }
 
         val root = ScrollView(this).apply {
             isFillViewport = true
@@ -383,8 +389,9 @@ class LrwActivity : AppCompatActivity() {
                 }
                 val route = dr.optString("contactRoute")
                 val routeLine = if (route.isNotBlank()) "Contact route: ${dr.optString("contactType", "contact")} — $route" else "Contact route: none found yet"
+                val fromLine = dr.optString("from").ifBlank { OwnEmailRuntime.address() }.ifBlank { "(no address yet)" }
                 box.addView(TextView(this).apply {
-                    text = "To: ${dr.optString("to").ifBlank { "no email yet" }}\n$routeLine\nSubject: ${dr.optString("subject")}\nStatus: ${dr.optString("status", "pending")}\n\n${dr.optString("text")}"
+                    text = "From: $fromLine\nTo: ${dr.optString("to").ifBlank { "no email yet" }}\n$routeLine\nSubject: ${dr.optString("subject")}\nStatus: ${dr.optString("status", "pending")}\n\n${dr.optString("text")}"
                     textSize = 14f
                     setTextColor(palette.textOnCard)
                     setLineSpacing(dp(2).toFloat(), 1f)
@@ -474,9 +481,10 @@ class LrwActivity : AppCompatActivity() {
         }
         val subject = dr.optString("subject")
         val text = dr.optString("text")
+        val from = dr.optString("from").ifBlank { OwnEmailRuntime.address() }
         val dialog = AlertDialog.Builder(this)
             .setTitle("Approve email?")
-            .setMessage("To: $to\nSubject: $subject\n\n$text")
+            .setMessage(OwnEmailRules.approvalDetail(from, to, subject, text))
             .setNegativeButton("Deny") { _, _ ->
                 Toast.makeText(this, "Denied. Nothing was sent.", Toast.LENGTH_SHORT).show()
             }
@@ -488,7 +496,8 @@ class LrwActivity : AppCompatActivity() {
                                 store = store,
                                 files = files,
                                 incognito = { false },
-                                approve = { true }
+                                approve = { true },
+                                ownEmail = OwnEmailRuntime.service()
                             )
                             box.run(ToolCall("mail_send", JSONObject().put("to", to).put("subject", subject).put("text", text)))
                         } catch (e: Exception) {
@@ -501,7 +510,10 @@ class LrwActivity : AppCompatActivity() {
                         val ws = store.load()
                         val drafts = ws.optJSONArray("drafts") ?: JSONArray()
                         val row = drafts.optJSONObject(index)
-                        if (row != null) row.put("status", "sent")
+                        if (row != null) {
+                            row.put("status", "sent")
+                            if (row.optString("from").isBlank() && from.isNotBlank()) row.put("from", from)
+                        }
                         LrwRules.setNode(ws, LrwRules.NODE_APPROVAL, "done", "Corbin approved the send")
                         LrwRules.setNode(ws, LrwRules.NODE_PAYMENT, "pending", "Waiting for a real Stripe payment")
                         store.save(ws)

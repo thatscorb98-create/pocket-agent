@@ -250,6 +250,36 @@ class SyncService {
     return true;
   }
 
+  /** Own email address record shared with the phone. Null in Abliterated or when absent. */
+  ownEmailRecord() {
+    if (this.isAbliterated()) return null;
+    const row = this.store.read('tasks').find((r) => !r.deleted && r.id === 'settings-own-email');
+    if (!row || !row.data) return null;
+    const address = String(row.data.address || '').trim();
+    const inboxId = String(row.data.inboxId || address || '').trim();
+    if (!address) return null;
+    return { address, inboxId, updatedAt: Number(row.data.updatedAt) || Number(row.updatedAt) || 0 };
+  }
+
+  /** Saves Rook's own address record so the phone and laptop share it. Never writes in Abliterated mode. */
+  async upsertOwnEmailRecord({ address, inboxId, updatedAt } = {}) {
+    if (this.isAbliterated()) return false;
+    const cleanAddress = String(address || '').trim();
+    if (!cleanAddress) return false;
+    const at = Math.max(1, Number(updatedAt) || this.clock());
+    const cleanInbox = String(inboxId || cleanAddress).trim();
+    await this.applyLocal((store) => {
+      if (this.isAbliterated()) return;
+      const rows = store.read('tasks');
+      const idx = rows.findIndex((r) => r.id === 'settings-own-email');
+      const next = { id: 'settings-own-email', deleted: false, updatedAt: at, data: { address: cleanAddress, inboxId: cleanInbox, updatedAt: at } };
+      if (idx >= 0) rows[idx] = next; else rows.push(next);
+      store.write('tasks', rows);
+    });
+    this.requestSync();
+    return true;
+  }
+
   stop() {
     if (this._debounceTimer) { clearTimeout(this._debounceTimer); this._debounceTimer = null; }
     if (this._retryTimer) { clearTimeout(this._retryTimer); this._retryTimer = null; }

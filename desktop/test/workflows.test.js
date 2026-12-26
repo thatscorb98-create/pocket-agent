@@ -172,7 +172,7 @@ test('node live states, tool mapping and wait_yes detail update both workflows a
 test('no-email lead draft carries only a real contact route (phone or form URL), never invented', async () => {
   const t = tmpDirs();
   const fetchImpl = async (url) => {
-    if (String(url).endsWith('/v0/inboxes')) return makeRes(200, { inboxes: [{ inbox_id: 'rook@agentmail.to' }] });
+    if (String(url).endsWith('/v0/inboxes')) return makeRes(200, { inboxes: [{ inbox_id: 'rook@agentmail.to', email: 'rook@agentmail.to', client_id: 'rook-own-inbox-v1' }] });
     throw new Error('no other network call expected');
   };
   const files = new Files.FileStore({ docsDir: t.docs, tempDir: t.temp, incognito: () => false });

@@ -2087,6 +2087,29 @@ async function renderSettings() {
   locCard.appendChild(citySave);
   body.appendChild(locCard);
 
+  // Rook's own email address (piece 33). Abliterated shows only off.
+  let emailInfo = { off: mode === 'ABLITERATED', address: '', line: 'Email: off' };
+  try { emailInfo = await window.rook.emailGet(); } catch (e) { /* card stays plain */ }
+  const emailCard = el('div', 'card');
+  emailCard.appendChild(el('h3', null, 'My email'));
+  if (mode === 'ABLITERATED' || emailInfo.off) {
+    emailCard.appendChild(el('p', 'muted', 'Email: off'));
+  } else if (emailInfo.address) {
+    const addr = el('p', 'sync-status', emailInfo.address);
+    addr.id = 'myEmailAddress';
+    emailCard.appendChild(addr);
+    const copyBtn = el('button', 'mini-btn', 'Copy');
+    copyBtn.id = 'copyEmailBtn';
+    copyBtn.type = 'button';
+    copyBtn.onclick = async () => {
+      try { await window.rook.copy(emailInfo.address); toast('Email address copied.'); } catch (e) { toast('Could not copy the address.'); }
+    };
+    emailCard.appendChild(copyBtn);
+  } else {
+    emailCard.appendChild(el('p', 'muted', emailInfo.line || 'Email is not available right now.'));
+  }
+  body.appendChild(emailCard);
+
   // Laptop control (v0.3.0). OFF by default; Abliterated blocks every step.
   const ctl = s.control || { abliterated: mode === 'ABLITERATED', enabled: false, stopped: false, laptopName: '', entries: [], line: 'Control is OFF.' };
   const ctrlCard = el('div', 'card control-card');

@@ -49,6 +49,7 @@ contextBridge.exposeInMainWorld('rook', {
   appSettingsGet: () => ipcRenderer.invoke('rook:appSettingsGet'),
   locationGet: () => ipcRenderer.invoke('rook:locationGet'),
   locationSet: (city) => ipcRenderer.invoke('rook:locationSet', { city }),
+  emailGet: () => ipcRenderer.invoke('rook:emailGet'),
   pagesShare: (text) => ipcRenderer.invoke('rook:pagesShare', { text }),
   pagesList: () => ipcRenderer.invoke('rook:pagesList'),
   pagesRemove: (id) => ipcRenderer.invoke('rook:pagesRemove', { id }),

@@ -114,6 +114,11 @@
         </activity-alias>
 
         <activity
+            android:name=".MyEmailActivity"
+            android:exported="false"
+            android:windowSoftInputMode="adjustResize" />
+
+        <activity
             android:name=".LockActivity"
             android:exported="false"
             android:excludeFromRecents="true"

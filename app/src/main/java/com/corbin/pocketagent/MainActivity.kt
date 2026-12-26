@@ -356,8 +356,17 @@ class MainActivity : AppCompatActivity() {
         } catch (e: Exception) { }
         McpStore.prefs = McpPrefs(this)
         SyncManager.setup(this, db) { store.isIncognito() }
+        OwnEmailRuntime.init(this)
+        if (!store.isIncognito() && store.mode == Mode.NORMAL) {
+            lifecycleScope.launch(Dispatchers.IO) {
+                try { OwnEmailRuntime.service().ensureInbox() } catch (e: Exception) { }
+            }
+        }
         SyncHooks.onLocalChange = { SyncManager.requestSync() }
         SyncManager.onPulled = {
+            if (!store.isIncognito() && store.mode == Mode.NORMAL) {
+                OwnEmailRuntime.onPulled()
+            }
             if (!store.isIncognito() && store.mode == Mode.NORMAL && !busy) {
                 syncActiveBot()
                 refreshOpenTasks()
@@ -1973,6 +1982,7 @@ class MainActivity : AppCompatActivity() {
 
         menuRow(R.drawable.ic_clock, "Automations") { openMenuActivity(RoutineActivity::class.java) }
         menuRow(R.drawable.ic_library, "Local Reach Workshop") { openMenuActivity(LrwActivity::class.java) }
+        menuRow(R.drawable.ic_clock, "My email") { openMenuActivity(MyEmailActivity::class.java) }
         menuRow(R.drawable.ic_clock, "Triggers") { openMenuActivity(TriggersActivity::class.java) }
         menuRow(R.drawable.ic_share, "Shared pages") { openMenuActivity(SharedPagesActivity::class.java) }
         menuRow(R.drawable.ic_clock, "Dashboard") { openMenuActivity(DashboardActivity::class.java) }

@@ -29,15 +29,19 @@ class Piece27Test {
         approve: suspend (ApprovalRequest) -> Boolean? = { false },
         incognito: Boolean = false,
         preview: suspend (String, String) -> PageInfo = { display, _ -> PageInfo(display, "Demo", "text", null) }
-    ): LrwToolbox = LrwToolbox(
-        store = store,
-        files = files,
-        incognito = { incognito },
-        keys = LrwKeys("tvly-secret123", "sk_test_secret123", "am_secret123"),
-        http = http::call,
-        approve = approve,
-        preview = preview
-    )
+    ): LrwToolbox {
+        val email = OwnEmailService("am_secret123", MemoryOwnEmailState(), http::call)
+        return LrwToolbox(
+            store = store,
+            files = files,
+            incognito = { incognito },
+            keys = LrwKeys("tvly-secret123", "sk_test_secret123", "am_secret123"),
+            http = http::call,
+            approve = approve,
+            preview = preview,
+            ownEmail = email
+        )
+    }
 
     private fun call(name: String, args: String = "{}") = ToolCall(name, JSONObject(args))
 
@@ -181,7 +185,7 @@ class Piece27Test {
         val http = FakeHttp()
         http.handler = { m, u, h, b ->
             when {
-                m == "GET" && u.endsWith("/v0/inboxes") -> HttpX.Res(200, """{"inboxes":[{"inbox_id":"inbox-own"}]}""")
+                m == "GET" && u.endsWith("/v0/inboxes?limit=100") -> HttpX.Res(200, """{"inboxes":[{"inbox_id":"inbox-own","email":"rook@agentmail.to","client_id":"rook-own-inbox-v1"}]}""")
                 m == "POST" && u.contains("/inboxes/inbox-own/messages/send") -> {
                     assertEquals("Bearer am_secret123", h["Authorization"])
                     assertTrue(h["Authorization"]!!.contains("am_secret123"))
@@ -219,7 +223,7 @@ class Piece27Test {
         val http = FakeHttp()
         http.handler = { m, u, _, b ->
             when {
-                m == "GET" && u.endsWith("/v0/inboxes") -> HttpX.Res(200, """{"inboxes":[{"inbox_id":"inbox-own"},{"inbox_id":"inbox-other"}]}""")
+                m == "GET" && u.endsWith("/v0/inboxes?limit=100") -> HttpX.Res(200, """{"inboxes":[{"inbox_id":"inbox-other"},{"inbox_id":"inbox-own","email":"rook@agentmail.to","client_id":"rook-own-inbox-v1"}]}""")
                 m == "GET" && u.contains("/inboxes/inbox-own/messages") -> HttpX.Res(200, """{"messages":[{"message_id":"m1","from":"a@b.com","subject":"Hello","preview":"hi there"}]}""")
                 m == "POST" && u.contains("/inboxes/inbox-own/drafts") -> HttpX.Res(200, """{"draft_id":"d1"}""")
                 else -> HttpX.Res(404, "{}")

@@ -291,6 +291,7 @@ function normalize(raw, now = Date.now()) {
     id: cleanText(x.id || `draft-${i + 1}`, 80),
     lead: cleanText(x.lead, 140),
     to: cleanText(x.to, 200),
+    from: cleanText(x.from, 200),
     subject: cleanText(x.subject, 160),
     text: String(x.text == null ? '' : x.text).slice(0, 6000),
     status: cleanText(x.status || 'pending', 30),

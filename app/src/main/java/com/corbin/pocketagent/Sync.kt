@@ -50,7 +50,10 @@ object SyncRules {
     /** Reserved Local Reach Workshop record lives in the tasks kind, never in user tasks. */
     const val LRW_RECORD_ID = "lrw-workspace"
     fun isLrwRecord(id: String): Boolean = id == LRW_RECORD_ID
-    fun isReservedTaskRecord(id: String): Boolean = isControlRecord(id) || isDelegationRecord(id) || isLrwRecord(id)
+    /** Reserved Rook own-email record shares the phone's address with desktop. */
+    const val OWN_EMAIL_RECORD_ID = "settings-own-email"
+    fun isOwnEmailRecord(id: String): Boolean = id == OWN_EMAIL_RECORD_ID
+    fun isReservedTaskRecord(id: String): Boolean = isControlRecord(id) || isDelegationRecord(id) || isLrwRecord(id) || isOwnEmailRecord(id)
     fun recordId(deviceId: String, kind: String, localId: String): String = "$deviceId-$kind-$localId"
     fun chatRecordId(botId: Long): String = "chat-bot-$botId"
     fun rookBotRecordId(): String = "bot-${BotRules.ROOK_ID}"
@@ -867,6 +870,44 @@ object SyncManager {
             return !lastFailed
         }
         return true
+    }
+
+    /** Reads the synced own-email record as (address, inboxId). Abliterated always sees none. */
+    fun ownEmailRecord(): Pair<String, String>? {
+        if (incognito()) return null
+        val st = store ?: return null
+        val rec = st.read("tasks").firstOrNull { SyncRules.isOwnEmailRecord(it.id) && !it.deleted } ?: return null
+        val address = rec.data.optString("address").trim()
+        if (address.isBlank()) return null
+        val inboxId = rec.data.optString("inboxId").trim().ifBlank { address }
+        return address to inboxId
+    }
+
+    /** Saves Rook's own address into sync and pushes when signed in. Never writes in Abliterated. */
+    fun saveOwnEmailRecord(address: String, inboxId: String) {
+        if (incognito()) return
+        val cleanAddress = address.trim()
+        if (cleanAddress.isBlank()) return
+        val st = store ?: return
+        scope.launch {
+            mutex.withLock {
+                if (incognito()) return@withLock
+                val map = LinkedHashMap<String, SyncRecord>()
+                for (r in st.read("tasks")) map[r.id] = r
+                val at = System.currentTimeMillis()
+                map[SyncRules.OWN_EMAIL_RECORD_ID] = SyncRecord(
+                    id = SyncRules.OWN_EMAIL_RECORD_ID,
+                    updatedAt = at,
+                    deleted = false,
+                    data = JSONObject()
+                        .put("address", cleanAddress)
+                        .put("inboxId", inboxId.trim().ifBlank { cleanAddress })
+                        .put("updatedAt", at)
+                )
+                st.write("tasks", map.values.toList())
+            }
+            if (!GitHubSession.token().isNullOrBlank()) runOne("email")
+        }
     }
 
     /** Reads the synced Local Reach Workshop record. Abliterated always sees none. */

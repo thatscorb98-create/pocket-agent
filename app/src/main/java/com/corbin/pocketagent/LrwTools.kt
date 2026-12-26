@@ -26,9 +26,11 @@ class LrwToolbox(
     private val approve: suspend (ApprovalRequest) -> Boolean? = { ApprovalBridge.request(it) },
     private val preview: suspend (String, String) -> PageInfo = { display, html -> BrowserBridge.openHtml(display, html) },
     private val clock: () -> Long = { System.currentTimeMillis() },
-    private val locationQuery: (String) -> String = { it }
+    private val locationQuery: (String) -> String = { it },
+    private val ownEmail: OwnEmailService? = null
 ) {
     private fun mask(s: String): String = BuiltInKeys.mask(s)
+    private fun emailService(): OwnEmailService = ownEmail ?: OwnEmailRuntime.service()
 
     private fun fail(msg: String) = ToolResult("Error: " + mask(msg), false)
 
@@ -246,72 +248,45 @@ class LrwToolbox(
         } catch (e: Exception) { body }
     }
 
-    // ---------- AgentMail ----------
+    // ---------- AgentMail (Rook's own inbox only) ----------
 
-    private fun amHeaders(key: String) = mapOf("Authorization" to "Bearer $key", "Content-Type" to "application/json")
+    private fun emailText(a: JSONObject): String =
+        a.optString("text", a.optString("body", a.optString("message", ""))).replace("\\n", "\n").trim()
 
-    /** Finds Rook's own inbox only. No tool accepts another inbox id. */
-    private suspend fun ownInbox(key: String): String? {
-        val res = httpIo("GET", "https://api.agentmail.to/v0/inboxes", amHeaders(key), null, 25_000)
-        if (res.code !in 200..299) return null
-        return try {
-            val trimmed = res.body.trim()
-            val arr: JSONArray
-            if (trimmed.startsWith("[")) {
-                arr = JSONArray(trimmed)
-            } else {
-                val root = JSONObject(trimmed)
-                if (root.has("inbox_id")) return root.optString("inbox_id").trim().ifBlank { null }
-                arr = root.optJSONArray("inboxes") ?: root.optJSONArray("data") ?: JSONArray()
-            }
-            for (i in 0 until arr.length()) {
-                val o = arr.optJSONObject(i) ?: continue
-                val id = o.optString("inbox_id").ifBlank { o.optString("id") }.ifBlank { o.optString("email") }.trim()
-                if (id.isNotEmpty()) return id
-            }
-            null
-        } catch (e: Exception) { null }
+    private fun emailFailDraft(a: JSONObject): ToolResult {
+        val to = a.optString("to", a.optString("recipient", "")).trim()
+        val subject = a.optString("subject", "").trim()
+        val text = emailText(a)
+        emailService().keepDraft("tool-" + clock(), to, subject, text)
+        return fail(OwnEmailRules.unavailableLine())
     }
 
     private suspend fun mailInbox(a: JSONObject): ToolResult {
         if (incognito()) return fail("Abliterated mode: mail is off. Nothing is read or saved.")
-        val key = keys.agentmail
-        if (key.isEmpty()) return fail("AgentMail is not set in this build.")
-        val inbox = ownInbox(key) ?: return fail("Could not read Rook's AgentMail inbox list.")
+        val inbox = emailService().ensureInbox() ?: return fail(OwnEmailRules.UNAVAILABLE)
         val n = a.optInt("limit", 10).coerceIn(1, 25)
-        val res = httpIo("GET", "https://api.agentmail.to/v0/inboxes/" + URLEncoder.encode(inbox, "UTF-8") + "/messages?limit=$n", amHeaders(key), null, 25_000)
-        if (res.code !in 200..299) return fail("AgentMail refused the inbox list (HTTP ${res.code}). ${mask(extractError(res.body)).take(240)}")
-        val arr = try {
-            val o = JSONObject(res.body)
-            o.optJSONArray("messages") ?: o.optJSONArray("data") ?: JSONArray()
-        } catch (e: Exception) { JSONArray() }
-        if (arr.length() == 0) return ToolResult("Rook's inbox ($inbox) has no messages.", true)
-        val out = StringBuilder("Rook's inbox ($inbox), ${arr.length()} messages:\n")
-        for (i in 0 until arr.length()) {
-            val m = arr.optJSONObject(i) ?: continue
-            val id = m.optString("message_id").ifBlank { m.optString("id") }
-            val from = m.optString("from_").ifBlank { m.optString("from") }
-            val subj = m.optString("subject").ifBlank { "(no subject)" }
-            val snip = m.optString("preview").ifBlank { m.optString("snippet") }.replace(Regex("\\s+"), " ").take(120)
-            out.append("- $id · $from · $subj\n").append(if (snip.isNotBlank()) "  $snip\n" else "")
+        val messages = emailService().listMessages(n) ?: return fail(OwnEmailRules.UNAVAILABLE)
+        if (messages.isEmpty()) return ToolResult("Rook's inbox (${inbox.address}) has no messages.", true)
+        val out = StringBuilder("Rook's inbox (${inbox.address}), ${messages.size} messages:\n")
+        for (m in messages) {
+            val whenText = OwnEmailRules.formatTime(m.timestamp)
+            out.append("- ${m.id} · ${m.from} · ${m.subject}")
+            if (whenText.isNotBlank()) out.append(" · $whenText")
+            if (m.unread) out.append(" · unread")
+            out.append("\n")
+            if (m.preview.isNotBlank()) out.append("  ${m.preview}\n")
         }
         return ToolResult(out.toString().trim(), true)
     }
 
     private suspend fun mailRead(a: JSONObject): ToolResult {
         if (incognito()) return fail("Abliterated mode: mail is off. Nothing is read or saved.")
-        val key = keys.agentmail
-        if (key.isEmpty()) return fail("AgentMail is not set in this build.")
         val id = a.optString("id", a.optString("message_id", "")).trim()
         if (id.isEmpty()) return fail("mail_read needs a message id.")
-        val inbox = ownInbox(key) ?: return fail("Could not read Rook's AgentMail inbox list.")
-        val res = httpIo("GET", "https://api.agentmail.to/v0/inboxes/${URLEncoder.encode(inbox, "UTF-8")}/messages/${URLEncoder.encode(id, "UTF-8")}", amHeaders(key), null, 25_000)
-        if (res.code !in 200..299) return fail("AgentMail could not read message $id (HTTP ${res.code}). ${mask(extractError(res.body)).take(240)}")
-        val m = try { JSONObject(res.body) } catch (e: Exception) { return fail("AgentMail returned an unreadable answer.") }
-        val from = m.optString("from_").ifBlank { m.optString("from") }
-        val subj = m.optString("subject").ifBlank { "(no subject)" }
-        val text = m.optString("text").ifBlank { m.optString("extracted_text") }.ifBlank { m.optString("preview") }.take(3000)
-        return ToolResult("From: $from\nSubject: $subj\n\n$text", true)
+        val m = emailService().readMessage(id) ?: return fail(OwnEmailRules.UNAVAILABLE)
+        emailService().markRead(id)
+        val whenText = OwnEmailRules.formatTime(m.timestamp)
+        return ToolResult("From: ${m.from}\nSubject: ${m.subject}" + (if (whenText.isNotBlank()) "\nTime: $whenText" else "") + "\n\n${m.body.take(3000)}", true)
     }
 
     private fun validEmail(s: String): Boolean = Regex("^[^\\s@]+@[^\\s@]+\\.[^\\s@]+$").matches(s.trim())
@@ -325,48 +300,45 @@ class LrwToolbox(
 
     private suspend fun mailDraft(a: JSONObject): ToolResult {
         if (incognito()) return fail("Abliterated mode: mail is off. Nothing is drafted or saved.")
-        val key = keys.agentmail
-        if (key.isEmpty()) return fail("AgentMail is not set in this build.")
         val to = a.optString("to", a.optString("recipient", "")).trim()
         val subject = a.optString("subject", "").trim()
-        val text = a.optString("text", a.optString("body", a.optString("message", ""))).trim()
+        val text = emailText(a)
         if (subject.isEmpty() || text.isEmpty()) return fail("mail_draft needs subject and text.")
         if (to.isNotEmpty() && !validEmail(to)) return fail("The recipient address is not a valid email: $to")
-        val inbox = ownInbox(key) ?: return fail("Could not read Rook's AgentMail inbox list.")
-        val body = JSONObject().put("subject", subject).put("text", text)
-        if (to.isNotEmpty()) body.put("to", JSONArray().put(to))
-        val res = httpIo("POST", "https://api.agentmail.to/v0/inboxes/${URLEncoder.encode(inbox, "UTF-8")}/drafts", amHeaders(key), body.toString(), 25_000)
-        if (res.code !in 200..299) return fail("AgentMail refused the draft (HTTP ${res.code}). ${mask(extractError(res.body)).take(240)}")
-        val o = try { JSONObject(res.body) } catch (e: Exception) { JSONObject() }
-        val did = o.optString("draft_id").ifBlank { o.optString("id") }.ifBlank { "draft" }
-        return ToolResult("Draft saved in Rook's inbox ($inbox): $did. To: ${to.ifBlank { "no email yet" }} · Subject: $subject (not sent)", true)
+        val inbox = emailService().ensureInbox() ?: return emailFailDraft(a)
+        val did = emailService().createDraft(to, subject, text) ?: return emailFailDraft(a)
+        return ToolResult("Draft saved in Rook's inbox (${inbox.address}): $did. To: ${to.ifBlank { "no email yet" }} · Subject: $subject (not sent)", true)
     }
 
     private suspend fun mailSend(call: ToolCall): ToolResult {
         if (incognito()) return fail("Abliterated mode: mail is off. Nothing is sent or saved.")
         val a = call.args
-        val key = keys.agentmail
-        if (key.isEmpty()) return fail("AgentMail is not set in this build.")
         val to = a.optString("to", a.optString("recipient", "")).trim()
         val subject = a.optString("subject", "").trim()
-        val text = a.optString("text", a.optString("body", a.optString("message", ""))).trim()
+        val text = emailText(a)
         if (!validEmail(to)) return fail("mail_send needs a real recipient email address.")
         if (subject.isEmpty() || text.isEmpty()) return fail("mail_send needs subject and full text.")
+        val inbox = emailService().ensureInbox() ?: return emailFailDraft(a)
+        emailService().sendLimitMessage()?.let {
+            emailService().keepDraft("tool-" + clock(), to, subject, text)
+            return fail(it)
+        }
         val req = ApprovalRequest(
             tool = "mail_send",
             action = "Send email to $to",
-            target = "AgentMail",
-            detail = "To: $to\nSubject: $subject\n\n$text",
+            target = "Rook's own email",
+            detail = OwnEmailRules.approvalDetail(inbox.address, to, subject, text),
             argsJson = a.toString()
         )
         val yes = approve(req)
         if (yes == null) return fail("Approval is not ready, so the email was not sent.")
         if (!yes) return ToolResult("Denied: the email was not sent. The draft can still be sent after your yes.", false)
-        val inbox = ownInbox(key) ?: return fail("Could not read Rook's AgentMail inbox list.")
-        val body = JSONObject().put("to", JSONArray().put(to)).put("subject", subject).put("text", text)
-        val res = httpIo("POST", "https://api.agentmail.to/v0/inboxes/${URLEncoder.encode(inbox, "UTF-8")}/messages/send", amHeaders(key), body.toString(), 30_000)
-        if (res.code !in 200..299) return fail("AgentMail refused the send (HTTP ${res.code}). ${mask(extractError(res.body)).take(240)}")
-        return ToolResult("Email sent to $to · Subject: $subject", true)
+        val outcome = emailService().send(to, subject, text)
+        if (!outcome.ok) {
+            emailService().keepDraft("tool-" + clock(), to, subject, text)
+            return fail(outcome.line)
+        }
+        return ToolResult("Email sent to $to from ${inbox.address} · Subject: $subject", true)
     }
 
     // ---------- LRW workspace tools ----------
@@ -547,10 +519,14 @@ class LrwToolbox(
         if (ctype.isBlank() && route.isNotBlank()) {
             ctype = if (validFormUrl(route)) "form" else if (route.startsWith("http://") || route.startsWith("https://")) "listing" else "phone"
         }
+        // Outreach drafts come from Rook's own address. Abliterated never reaches this point.
+        val ownInbox = emailService().ensureInbox()
+        val from = ownInbox?.address.orEmpty()
         val drafts = ws.optJSONArray("drafts") ?: JSONArray().also { ws.put("drafts", it) }
         val draft = JSONObject()
             .put("id", "draft-" + (drafts.length() + 1))
             .put("lead", lead)
+            .put("from", from)
             .put("to", to)
             .put("subject", subject)
             .put("text", text)
@@ -563,23 +539,18 @@ class LrwToolbox(
         val storedRoute = draft.optString("contactRoute")
         val approvalDetail = if (to.isBlank()) {
             if (storedRoute.isNotBlank()) "Waiting for your yes: reach lead via $storedRoute" else "Waiting for your yes: no email or contact route yet"
-        } else "Waiting for your yes: draft to $to"
+        } else "Waiting for your yes: draft to $to from ${from.ifBlank { "(no address yet)" }}"
         LrwRules.setNode(ws, LrwRules.NODE_APPROVAL, "pending", approvalDetail)
         store.save(ws)
         // Also make a real AgentMail draft in Rook's own inbox when a recipient email is known.
         var mailNote = "Saved in the workspace. No email was sent."
-        if (validEmail(to) && !keys.agentmail.isEmpty()) {
-            try {
-                val r = mailDraft(JSONObject().put("to", to).put("subject", subject).put("text", text))
-                mailNote = if (r.ok) "Also saved as an AgentMail draft in Rook's inbox. No email was sent." else "AgentMail draft was not made (${mask(r.text).take(160)}). The draft is saved in the workspace. No email was sent."
-                if (!r.ok) {
-                    val mem = ws.optJSONObject("memory") ?: JSONObject().also { ws.put("memory", it) }
-                    val failed = mem.optJSONArray("failed") ?: JSONArray().also { mem.put("failed", it) }
-                    failed.put("AgentMail draft failed: ${mask(r.text).take(160)}")
-                    store.save(ws)
-                }
-            } catch (e: Exception) {
-                mailNote = "AgentMail draft was not made. The draft is saved in the workspace. No email was sent."
+        if (validEmail(to)) {
+            if (ownInbox == null) {
+                mailNote = "Email is not available right now. The draft is saved in the workspace. No email was sent."
+            } else {
+                val did = try { emailService().createDraft(to, subject, text) } catch (e: Exception) { null }
+                mailNote = if (did != null) "Also saved as an AgentMail draft in Rook's inbox ($from). No email was sent."
+                else "Email is not available right now. The draft is saved in the workspace. No email was sent."
             }
         }
         val routeNote = if (storedRoute.isNotBlank()) " · Contact route: $storedRoute" else ""

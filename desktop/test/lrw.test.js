@@ -195,7 +195,7 @@ test('Stripe payment link and refund wait for the approval card and never call b
 test('AgentMail reads only own inbox, drafts without sending, and send waits for approval with full text', async () => {
   let answer = false;
   const fetchImpl = fakeFetch(async (url, opts) => {
-    if (url.endsWith('/v0/inboxes')) return makeRes(200, { inboxes: [{ inbox_id: 'rook@agentmail.to', email: 'rook@agentmail.to' }] });
+    if (url.endsWith('/v0/inboxes')) return makeRes(200, { inboxes: [{ inbox_id: 'rook@agentmail.to', email: 'rook@agentmail.to', client_id: 'rook-own-inbox-v1' }] });
     if (url.includes('/messages?')) return makeRes(200, { messages: [{ message_id: 'm1', subject: 'Hello', from: 'a@b.com' }] });
     if (url.endsWith('/drafts')) return makeRes(200, { draft_id: 'draft_1' });
     if (url.endsWith('/messages/send')) return makeRes(200, { message_id: 'sent_1' });
@@ -258,7 +258,7 @@ test('mocked LRW money loop saves real leads, builds and opens a demo, drafts ou
         { title: 'Cleveland Lawn Care', url: 'https://clelawn.example', content: 'Lawn service in Cleveland, Ohio. No online booking.' },
       ] });
     }
-    if (url.endsWith('/v0/inboxes')) return makeRes(200, { inboxes: [{ inbox_id: 'rook@agentmail.to' }] });
+    if (url.endsWith('/v0/inboxes')) return makeRes(200, { inboxes: [{ inbox_id: 'rook@agentmail.to', email: 'rook@agentmail.to', client_id: 'rook-own-inbox-v1' }] });
     if (url.endsWith('/drafts')) return makeRes(200, { draft_id: 'draft_77' });
     return makeRes(404, { error: { message: 'not found' } });
   });

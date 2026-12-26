@@ -10,6 +10,10 @@ import android.widget.TextView
 import android.widget.Toast
 import androidx.activity.result.contract.ActivityResultContracts
 import androidx.appcompat.app.AppCompatActivity
+import androidx.lifecycle.lifecycleScope
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.launch
+import kotlinx.coroutines.withContext
 
 /**
  * Settings shows the built-in key status (never the key), stores an optional
@@ -63,19 +67,19 @@ class SettingsActivity : AppCompatActivity() {
 
         Ui.iconButton(findViewById(R.id.settingsBackButton), p, d)
         findViewById<android.view.View>(R.id.settingsBackButton).setOnClickListener { finish() }
-        val cardIds = listOf(R.id.settingsCardBuiltin, R.id.settingsCardCustom, R.id.settingsCardHands, R.id.settingsCardLock, R.id.settingsCardMemory, R.id.settingsCardSync, R.id.settingsCardLaptop)
+        val cardIds = listOf(R.id.settingsCardBuiltin, R.id.settingsCardCustom, R.id.settingsCardHands, R.id.settingsCardLock, R.id.settingsCardMemory, R.id.settingsCardSync, R.id.settingsCardLaptop, R.id.settingsCardEmail)
         for (id in cardIds) {
             findViewById<android.view.View>(id).background = Ui.cardBackground(d, p.cardTop, p.cardBottom, p.cardStroke, 20f)
         }
-        val iconIds = listOf(R.id.settingsIconBuiltin, R.id.settingsIconCustom, R.id.settingsIconHands, R.id.settingsIconLock, R.id.settingsIconMemory, R.id.settingsIconSync, R.id.settingsIconLaptop)
+        val iconIds = listOf(R.id.settingsIconBuiltin, R.id.settingsIconCustom, R.id.settingsIconHands, R.id.settingsIconLock, R.id.settingsIconMemory, R.id.settingsIconSync, R.id.settingsIconLaptop, R.id.settingsIconEmail)
         for (id in iconIds) {
             val iv = findViewById<android.widget.ImageView>(id)
             iv.imageTintList = android.content.res.ColorStateList.valueOf(p.accentTop)
         }
-        val titleIds = listOf(R.id.settingsTitleBuiltin, R.id.settingsTitleCustom, R.id.settingsTitleHands, R.id.settingsTitleLock, R.id.settingsTitleMemory, R.id.settingsTitleSync, R.id.settingsTitleLaptop)
+        val titleIds = listOf(R.id.settingsTitleBuiltin, R.id.settingsTitleCustom, R.id.settingsTitleHands, R.id.settingsTitleLock, R.id.settingsTitleMemory, R.id.settingsTitleSync, R.id.settingsTitleLaptop, R.id.settingsTitleEmail)
         for (id in titleIds) findViewById<TextView>(id).setTextColor(p.textPrimary)
-        val labelIds = listOf(R.id.settingsLabelUrl, R.id.settingsLabelKey, R.id.settingsLabelModel, R.id.settingsHelpMemory, R.id.lockHelp, R.id.syncStatus, R.id.laptopControlStatus)
-        for (id in labelIds) findViewById<TextView>(id).setTextColor(if (id == R.id.settingsHelpMemory || id == R.id.lockHelp || id == R.id.syncStatus || id == R.id.laptopControlStatus) p.textSecondary else p.textPrimary)
+        val labelIds = listOf(R.id.settingsLabelUrl, R.id.settingsLabelKey, R.id.settingsLabelModel, R.id.settingsHelpMemory, R.id.lockHelp, R.id.syncStatus, R.id.laptopControlStatus, R.id.emailStatus)
+        for (id in labelIds) findViewById<TextView>(id).setTextColor(if (id == R.id.settingsHelpMemory || id == R.id.lockHelp || id == R.id.syncStatus || id == R.id.laptopControlStatus || id == R.id.emailStatus) p.textSecondary else p.textPrimary)
         val laptopStatus = findViewById<TextView>(R.id.laptopControlStatus)
         val laptopButton = findViewById<Button>(R.id.laptopButton)
         Ui.quietButton(laptopButton, p, d, 12f)
@@ -95,10 +99,50 @@ class SettingsActivity : AppCompatActivity() {
             else SyncManager.statusLine(this)
         }
         showSyncStatus()
+        OwnEmailRuntime.init(this)
+        val emailStatus = findViewById<TextView>(R.id.emailStatus)
+        val emailCopy = findViewById<Button>(R.id.emailCopyButton)
+        Ui.quietButton(emailCopy, p, d, 12f)
+        fun showEmail() {
+            if (mode == Mode.ABLITERATED) {
+                emailStatus.text = OwnEmailRules.ABL_OFF
+                emailCopy.visibility = android.view.View.GONE
+                return
+            }
+            val address = OwnEmailRuntime.address()
+            if (address.isNotBlank()) {
+                emailStatus.text = address
+                emailCopy.visibility = android.view.View.VISIBLE
+                emailCopy.isEnabled = true
+                emailCopy.setOnClickListener {
+                    val cm = getSystemService(android.content.ClipboardManager::class.java)
+                    cm?.setPrimaryClip(android.content.ClipData.newPlainText("Rook email", address))
+                    Toast.makeText(this, "Address copied.", Toast.LENGTH_SHORT).show()
+                }
+            } else {
+                emailStatus.text = "Setting up Rook's address..."
+                emailCopy.visibility = android.view.View.GONE
+            }
+        }
+        showEmail()
+        if (mode == Mode.NORMAL) {
+            lifecycleScope.launch {
+                withContext(Dispatchers.IO) {
+                    try { OwnEmailRuntime.service().ensureInbox() } catch (e: Exception) { }
+                }
+                if (!isFinishing && !isDestroyed) showEmail()
+            }
+        }
         val syncNow = findViewById<Button>(R.id.syncNowButton)
         Ui.quietButton(syncNow, p, d, 12f)
         syncNow.setOnClickListener {
-            if (mode == Mode.NORMAL) SyncManager.syncNow { if (!isFinishing && !isDestroyed) showSyncStatus() }
+            if (mode == Mode.NORMAL) SyncManager.syncNow {
+                if (!isFinishing && !isDestroyed) {
+                    showSyncStatus()
+                    OwnEmailRuntime.onPulled()
+                    showEmail()
+                }
+            }
         }
         Ui.primaryButton(findViewById(R.id.lockButton), p, d, 12f)
 

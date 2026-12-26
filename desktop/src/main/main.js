@@ -33,6 +33,7 @@ const Lrw = require('../lib/lrw');
 const LrwTools = require('../lib/lrw-tools');
 const Dashboard = require('../lib/dashboard');
 const Pages = require('../lib/pages');
+const OwnEmail = require('../lib/own-email');
 const { LocationRules, PageRules } = Pages;
 
 const VERSION = require('../../package.json').version;
@@ -135,6 +136,7 @@ loadNormalSession();
 
 // Shared memory sync (v0.2.0). Abliterated never pulls, pushes or writes sync files.
 let lrwWorkspace = null;
+let ownEmail = null;
 const syncService = new SyncService({
   memoryFile: store,
   syncDir: path.join(appDataDir(), 'sync'),
@@ -146,6 +148,11 @@ const syncService = new SyncService({
     if (mode !== NORMAL) return;
     loadNormalSession();
     if (lrwWorkspace && lrwWorkspace.pullFromSync()) sendEvent({ type: 'lrwUpdated' });
+    if (ownEmail) {
+      try {
+        ownEmail.acceptSyncedRecord(syncService.ownEmailRecord()).catch(() => {});
+      } catch (e) { /* ignore */ }
+    }
     sendEvent({ type: 'sync', chat: displayItems(), handoffs: syncService.delegationRecords(), sync: syncService.status() });
   },
   onStatus: () => {
@@ -160,6 +167,14 @@ lrwWorkspace = new Lrw.LrwWorkspace({
   files,
   syncService,
   incognito: () => mode === ABLITERATED,
+});
+
+// Piece 33: Rook's own AgentMail address. Abliterated never creates or uses an inbox.
+ownEmail = new OwnEmail.OwnEmailService({
+  key: keys.agentmail,
+  filePath: path.join(appDataDir(), 'email.json'),
+  incognito: () => mode === ABLITERATED,
+  syncService,
 });
 
 // Piece 30: GitHub and webhook triggers. Abliterated never reads or writes them.
@@ -432,6 +447,7 @@ function state() {
     update: publicUpdate(),
     whatsNew: publicWhatsNew(),
     sync: syncService.status(),
+    email: ownEmail ? ownEmail.getInfo() : { ok: true, off: mode === ABLITERATED, address: '', line: mode === ABLITERATED ? OwnEmail.ABL_OFF : '' },
     control: controlService.uiState(),
     paths: { memory: path.join(appDataDir(), 'memory.json'), rookFolder: docsDir(), incognitoFolder: path.join(appDataDir(), 'incognito_files'), syncFolder: path.join(appDataDir(), 'sync'), controlFolder: path.join(appDataDir(), 'control') },
   };
@@ -493,6 +509,7 @@ async function runDelegatedPiece(session, piece, depth, lineage, signal, parentI
     memory: targetMemory,
     files,
     readers: Readers,
+    ownEmail,
     delegation: makeDelegationOps(session, { id: Number(bot.id), name: bot.name }, depth, lineage, parentId),
   });
   const eps = endpointsFor(false);
@@ -581,6 +598,7 @@ async function runTurn(text, attachments, retry, opts = {}) {
     delegation: delegationSession ? makeDelegationOps(delegationSession, { id: 1, name: 'Rook' }, 0, [1], '') : null,
     lrw: lrwMode ? lrwWorkspace : null,
     keys,
+    ownEmail,
     approve: (details) => askApproval(details && details.action, details),
     onFileMade: (file) => sendEvent({ type: 'file', name: path.basename(file), path: file }),
     openDemo: async (file, demo) => {
@@ -717,7 +735,7 @@ async function runCustomWorkflow(id) {
   if (!wf0) return { ok: false, error: 'That workflow was not found.' };
   const started = Date.now();
   const runner = new Tools.ToolRunner({
-    memory, files, readers: Readers, keys, lrw: lrwWorkspace,
+    memory, files, readers: Readers, keys, lrw: lrwWorkspace, ownEmail,
     approve: (details) => askApproval(details && details.action, details),
     openDemo: async (file, demo) => { const err = await shell.openPath(file); return err ? `Could not open demo: ${err}` : `Demo for ${demo && demo.lead ? demo.lead : ''} opened.`; },
   });
@@ -803,7 +821,10 @@ function registerIpc() {
     }
     // Abliterated never fires or arms timers; leaving it re-arms and fires anything due.
     timerService.onModeChange(next === NORMAL);
-    if (next === NORMAL) maybeCheckForUpdate('mode');
+    if (next === NORMAL) {
+      maybeCheckForUpdate('mode');
+      if (ownEmail) ownEmail.ensureInbox().catch(() => {});
+    }
     return { ok: true, wipedTemp: hadTemp && next === NORMAL, ...state() };
   });
 
@@ -1112,12 +1133,17 @@ function registerIpc() {
     const ws = lrwWorkspace.load();
     const draft = (ws.drafts || []).find((d) => d.id === id);
     if (!draft) return { ok: false, error: 'That draft was not found.' };
+    let fromAddress = String(draft.from || '').trim();
+    if (!fromAddress && ownEmail) {
+      const inbox = await ownEmail.ensureInbox();
+      if (inbox.ok) fromAddress = inbox.address;
+    }
     if (!/^[^@\s]+@[^@\s]+\.[^@\s]+$/.test(String(draft.to || ''))) {
       const route = draft.contactRoute ? `Real contact route (${draft.contactType || 'contact'}): ${draft.contactRoute}` : 'No real contact route was found in the listing.';
       const details = {
         title: 'Approve draft for contact', action: 'lrw_contact',
         asked: `Draft for ${draft.lead || 'the lead'}: ${draft.subject || '(no subject)'}`,
-        detail: `To: no email yet\nSubject: ${draft.subject || ''}\n\n${draft.text || ''}\n\n${route}`,
+        detail: `From: ${fromAddress || '(no address yet)'}\nTo: no email yet\nSubject: ${draft.subject || ''}\n\n${draft.text || ''}\n\n${route}\n\nThis email goes out as Corbin, from Rook's own address.`,
         extra: 'Nothing is sent automatically. Approve marks this draft ready for you to call or use the real contact route. Deny leaves it pending.',
       };
       const yes = await askApproval(details.asked, details);
@@ -1131,10 +1157,14 @@ function registerIpc() {
       return { ok: true, message: `Approved. Nothing was sent. ${route}` };
     }
     const runner = new Tools.ToolRunner({
-      memory, files, readers: Readers, keys, lrw: lrwWorkspace,
+      memory, files, readers: Readers, keys, lrw: lrwWorkspace, ownEmail,
       approve: (details) => askApproval(details && details.action, details),
     });
     const r = await LrwTools.run(runner, 'mail_send', { to: draft.to, subject: draft.subject, text: draft.text });
+    if (r && r.ok) {
+      await lrwWorkspace.update((w) => { const d = w.drafts.find((x) => x.id === id); if (d && !d.from && fromAddress) d.from = fromAddress; });
+      sendEvent({ type: 'lrwUpdated' });
+    }
     if (r && r.ok) {
       await lrwWorkspace.update((w) => {
         const d = w.drafts.find((x) => x.id === id);
@@ -1249,6 +1279,18 @@ function registerIpc() {
       return { ok: true, removed: true, page: removed };
     }
     return { ok: true, page: out };
+  });
+
+  ipcMain.handle('rook:emailGet', async () => {
+    if (mode === ABLITERATED) return { ok: true, off: true, address: '', line: OwnEmail.ABL_OFF };
+    if (!ownEmail) return { ok: true, off: false, address: '', line: OwnEmail.UNAVAILABLE };
+    let info = ownEmail.getInfo();
+    if (!info.address) {
+      const out = await ownEmail.ensureInbox();
+      info = ownEmail.getInfo();
+      if (!out.ok) info.line = OwnEmail.UNAVAILABLE;
+    }
+    return info;
   });
 
   ipcMain.handle('rook:appSettingsGet', () => {
@@ -1476,6 +1518,7 @@ app.whenReady().then(() => {
   timerService.start();
   // Check for updates on app ready (throttled, never during a turn or a download).
   maybeCheckForUpdate('ready');
+  if (mode === NORMAL && ownEmail) ownEmail.ensureInbox().catch(() => {});
   app.on('activate', () => {
     if (BrowserWindow.getAllWindows().length === 0) createWindow();
     if (win && !win.isDestroyed()) { win.show(); win.focus(); }

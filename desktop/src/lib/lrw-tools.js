@@ -5,6 +5,7 @@
 
 const Keys = require('./keys');
 const Lrw = require('./lrw');
+const OwnEmail = require('./own-email');
 
 const LRW_TOOL_NAMES = [
   'web_search', 'stripe_payment_link', 'stripe_list_payments', 'stripe_get_payment', 'stripe_refund',
@@ -165,82 +166,82 @@ async function runStripe(runner, name, a, keys) {
   return null;
 }
 
-async function ownInbox(runner, keys) {
-  if (!keys.agentmail) throw new Error('AgentMail is not set in this build.');
-  const data = await fetchJson(runner, 'https://api.agentmail.to/v0/inboxes', {
-    method: 'GET', headers: { Authorization: `Bearer ${keys.agentmail}` },
-  }, 'agentmail', 'AgentMail');
-  const list = Array.isArray(data) ? data : (Array.isArray(data.inboxes) ? data.inboxes : []);
-  if (!list.length) throw new Error('No AgentMail inbox was found for Rook.');
-  const own = list[0];
-  const id = String(own.inbox_id || own.id || own.email || '').trim();
-  if (!id) throw new Error('AgentMail did not return an inbox id.');
-  return { id, email: String(own.email || own.inbox_id || own.id || '') };
+function ownService(runner, keys) {
+  if (runner.ownEmail) return runner.ownEmail;
+  if (!runner._ownEmailFallback) {
+    runner._ownEmailFallback = new OwnEmail.OwnEmailService({ key: keys.agentmail, fetchImpl: runner.fetchImpl });
+  }
+  return runner._ownEmailFallback;
 }
 
-async function mailCall(runner, keys, method, path, body) {
-  const inbox = await ownInbox(runner, keys);
-  const full = `https://api.agentmail.to/v0/inboxes/${encodeURIComponent(inbox.id)}${path}`;
-  const opts = { method, headers: { Authorization: `Bearer ${keys.agentmail}` } };
-  if (body !== undefined) {
-    opts.headers['Content-Type'] = 'application/json';
-    opts.body = JSON.stringify(body);
-  }
-  const data = await fetchJson(runner, full, opts, 'agentmail', 'AgentMail');
-  return { data, inbox };
+function validEmail(s) {
+  return /^[^@\s]+@[^@\s]+\.[^@\s]+$/.test(String(s || '').trim());
 }
 
 async function runMail(runner, name, a, keys) {
   if (isOff(runner)) return result(ABL_MAIL, false);
+  const svc = ownService(runner, keys);
   if (name === 'mail_inbox') {
     const limit = Math.min(25, Math.max(1, Number(a.limit) || 10));
-    const { data, inbox } = await mailCall(runner, keys, 'GET', `/messages?limit=${limit}`);
-    const rows = Array.isArray(data) ? data : (Array.isArray(data.messages) ? data.messages : []);
-    if (!rows.length) return result(`Found 0 messages in Rook's own inbox (${inbox.email}).`);
+    const out = await svc.listMessages(limit);
+    if (!out.ok) return result(out.error || OwnEmail.UNAVAILABLE, false);
+    const rows = out.messages || [];
+    if (!rows.length) return result(`Found 0 messages in Rook's own inbox (${out.address}).`);
     const lines = rows.map((m, i) => {
-      const from = typeof m.from === 'string' ? m.from : (Array.isArray(m.from) ? m.from.join(', ') : (m.from && m.from.email) || '');
-      return `${i + 1}. ${clean(m.subject || '(no subject)', 120)}\nFrom: ${clean(from, 120)}\nID: ${clean(m.message_id || m.id || '', 100)}`;
+      const when = m.timestamp ? ` · ${m.timestamp}` : '';
+      return `${i + 1}. ${clean(m.subject || '(no subject)', 120)}\nFrom: ${clean(m.from, 120)}${when}\nID: ${clean(m.id, 100)}`;
     });
-    return result(`Found ${rows.length} messages in Rook's own inbox (${inbox.email}):\n` + lines.join('\n'));
+    return result(`Found ${rows.length} messages in Rook's own inbox (${out.address}):\n` + lines.join('\n'));
   }
   if (name === 'mail_read') {
     const id = clean(a.id || a.message_id || '', 140);
     if (!id) return result('Error: mail_read needs a message id from mail_inbox.', false);
-    const { data, inbox } = await mailCall(runner, keys, 'GET', `/messages/${encodeURIComponent(id)}`);
-    const from = typeof data.from === 'string' ? data.from : (Array.isArray(data.from) ? data.from.join(', ') : (data.from && data.from.email) || '');
-    const text = clean(data.text || data.preview || data.snippet || '', 3000);
-    return result(`Message ${id} in Rook's own inbox (${inbox.email}):\nFrom: ${from}\nSubject: ${clean(data.subject || '', 200)}\n\n${text}`);
+    const out = await svc.readMessage(id);
+    if (!out.ok) return result(out.error || OwnEmail.UNAVAILABLE, false);
+    const m = out.message;
+    return result(`Message ${m.id} in Rook's own inbox:\nFrom: ${clean(m.from, 160)}\nSubject: ${clean(m.subject, 200)}\n\n${clean(m.plain, 6000)}`);
   }
   if (name === 'mail_draft') {
     const to = clean(a.to || a.recipient || '', 200);
     const subject = clean(a.subject || '', 200);
     const text = String(a.text != null ? a.text : (a.body != null ? a.body : a.message) || '').trim();
+    if (to && !validEmail(to)) return result(`Error: the recipient address is not valid: ${to}`, false);
     if (!subject) return result('Error: mail_draft needs a subject.', false);
     if (!text) return result('Error: mail_draft needs the full message text.', false);
-    const body = { subject, text };
-    if (to) body.to = [to];
-    const { data } = await mailCall(runner, keys, 'POST', '/drafts', body);
-    const draftId = String(data.draft_id || data.id || '').trim();
-    return result(`Draft saved in Rook's own inbox${to ? ' for ' + to : ''}. Subject: ${subject}${draftId ? ' (draft ' + draftId + ')' : ''}. Nothing was sent.`);
+    const out = await svc.createDraft(to, subject, text);
+    if (!out.ok) return result(out.error || OwnEmail.UNAVAILABLE, false);
+    return result(`Draft saved in Rook's own inbox (${out.inbox.address})${to ? ' for ' + to : ''}. Subject: ${subject}${out.draftId ? ' (draft ' + out.draftId + ')' : ''}. Nothing was sent.`);
   }
   if (name === 'mail_send') {
     const to = clean(a.to || a.recipient || '', 200);
     const subject = clean(a.subject || '', 200);
     const text = String(a.text != null ? a.text : (a.body != null ? a.body : a.message) || '').trim();
-    if (!to) return result('Error: mail_send needs a recipient email address.', false);
+    if (!validEmail(to)) return result('Error: mail_send needs a real recipient email address.', false);
     if (!subject) return result('Error: mail_send needs a subject.', false);
     if (!text) return result('Error: mail_send needs the full message text.', false);
+    const inbox = await svc.ensureInbox();
+    if (!inbox.ok) {
+      svc.keepDraft(to, subject, text);
+      return result(inbox.error || OwnEmail.UNAVAILABLE, false);
+    }
+    const limit = svc.sendLimitError();
+    if (limit) {
+      svc.keepDraft(to, subject, text);
+      return result(limit, false);
+    }
     const details = {
       title: 'Send email',
-      asked: `Send email to ${to}`,
+      asked: `Send email to ${to} from ${inbox.address}`,
       action: 'mail_send',
-      detail: `To: ${to}\nSubject: ${subject}\n\n${text}`,
+      from: inbox.address,
+      detail: OwnEmail.approvalDetail(inbox.address, to, subject, text),
     };
     if (!runner.approve) return result('Error: approval card is not available here. The email was not sent.', false);
     const yes = await runner.approve(details);
     if (!yes) return result('Denied: the email was not sent.', false);
-    const { data } = await mailCall(runner, keys, 'POST', '/messages/send', { to: [to], subject, text });
-    return result(`Email sent to ${to}. Subject: ${subject}.${data && (data.message_id || data.id) ? ' (id ' + (data.message_id || data.id) + ')' : ''}`);
+    const sent = await svc.sendEmail(to, subject, text);
+    if (!sent.ok) return result(sent.error || OwnEmail.UNAVAILABLE, false);
+    return result(`Email sent to ${to} from ${sent.address || inbox.address}. Subject: ${subject}.${sent.messageId ? ' (id ' + sent.messageId + ')' : ''}`);
   }
   return null;
 }
@@ -338,23 +339,30 @@ async function runLrw(runner, name, a, keys) {
     }
     if (/\$\d/.test(text) === false) return result('Error: name one real price in USD once in the message, for example $349.', false);
     let providerDraft = '';
+    let from = '';
     let note = '';
-    if (keys.agentmail && /^[^@\s]+@[^@\s]+\.[^@\s]+$/.test(to)) {
-      try {
-        const { data } = await mailCall(runner, keys, 'POST', '/drafts', { to: [to], subject, text });
-        providerDraft = String(data.draft_id || data.id || '').trim();
-      } catch (e) {
-        note = ` AgentMail draft note: ${Keys.maskSecrets(e.message, keys)}. The draft is saved in the workspace.`;
+    if (keys.agentmail) {
+      const svc = ownService(runner, keys);
+      const inbox = await svc.ensureInbox();
+      if (inbox.ok) {
+        from = inbox.address;
+        if (validEmail(to)) {
+          const d = await svc.createDraft(to, subject, text);
+          if (d.ok) providerDraft = String(d.draftId || '').trim();
+          else note = ` ${OwnEmail.UNAVAILABLE}. The draft is saved in the workspace. No email was sent.`;
+        }
+      } else {
+        note = ` ${OwnEmail.UNAVAILABLE}. The draft is saved in the workspace. No email was sent.`;
       }
     }
     const now = Date.now();
     const ws = await runner.lrw.update((w) => {
-      w.drafts.push({ id: `draft-${now}-${w.drafts.length + 1}`, lead, to, subject, text, status: 'pending', createdAt: now, providerDraft, contactRoute, contactType });
+      w.drafts.push({ id: `draft-${now}-${w.drafts.length + 1}`, lead, to, from, subject, text, status: 'pending', createdAt: now, providerDraft, contactRoute, contactType });
       Lrw.markNode(w, 'draft', 'done', subject);
-      Lrw.markNode(w, 'approval', 'blocked', contactRoute ? `Waiting for your yes · contact route: ${contactRoute}` : 'Waiting for your yes');
+      Lrw.markNode(w, 'approval', 'blocked', contactRoute ? `Waiting for your yes · contact route: ${contactRoute}` : `Waiting for your yes${from ? ' · from ' + from : ''}`);
     });
     if (!ws) return result(ABL_LRW, false);
-    return result(`Draft saved in Local Reach Workshop for ${to || lead || 'the lead'}. Subject: ${subject}. Nothing was sent. It waits for Corbin's approval.${contactRoute ? ' Contact route: ' + contactRoute + '.' : ''}${providerDraft ? ' AgentMail draft: ' + providerDraft + '.' : ''}${note}`);
+    return result(`Draft saved in Local Reach Workshop for ${to || lead || 'the lead'}.${from ? ' From: ' + from + '.' : ''} Subject: ${subject}. Nothing was sent. It waits for Corbin's approval.${contactRoute ? ' Contact route: ' + contactRoute + '.' : ''}${providerDraft ? ' AgentMail draft: ' + providerDraft + '.' : ''}${note}`);
   }
   if (name === 'lrw_note') {
     const worked = clean(a.worked || '', 400);

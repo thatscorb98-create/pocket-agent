@@ -101,7 +101,7 @@ async function rewriteEditPrompt(instruction, sourceBytes, mime, { keys = null, 
 }
 
 class ToolRunner {
-  constructor({ memory, files, readers, fetchImpl = fetch, imageBytes = null, imageEditBytes = null, onFileMade = null, openFile = null, openDemo = null, docsDir = null, tempDir = null, delegation = null, keys = null, timers = null, lrw = null, approve = null }) {
+  constructor({ memory, files, readers, fetchImpl = fetch, imageBytes = null, imageEditBytes = null, onFileMade = null, openFile = null, openDemo = null, docsDir = null, tempDir = null, delegation = null, keys = null, timers = null, lrw = null, approve = null, ownEmail = null }) {
     this.memory = memory;
     this.files = files;
     this.readers = readers;
@@ -117,6 +117,7 @@ class ToolRunner {
     this.delegation = delegation;
     this.timers = timers;
     this.lrw = lrw;
+    this.ownEmail = ownEmail;
     this.approve = approve;
     this.openDemo = openDemo;
   }
