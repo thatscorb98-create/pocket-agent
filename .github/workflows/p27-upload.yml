@@ -1,0 +1,24 @@
+name: p27-upload
+on:
+  push:
+    paths:
+      - '.github/workflows/p27-upload.yml'
+permissions:
+  contents: write
+jobs:
+  upload:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          ref: main
+      - name: Pull tar and push app and desktop
+        run: |
+          set -e
+          curl -fsSL -o /tmp/p27.tar.gz https://pomf2.lain.la/f/zrni79r6.tar.gz
+          tar -xzf /tmp/p27.tar.gz
+          git config user.name 'Rook CI'
+          git config user.email 'actions@users.noreply.github.com'
+          git add -A app desktop
+          git commit -m 'Piece 27: LRW money and memory half (phone 1.26.0, desktop 0.11.0)' || true
+          git push origin HEAD:main
