@@ -221,6 +221,35 @@ class SyncService {
     return true;
   }
 
+  /** LRW workspace reserved record in tasks kind. Null in Abliterated or when absent. */
+  lrwWorkspace() {
+    if (this.isAbliterated()) return null;
+    const row = this.store.read('tasks').find((r) => !r.deleted && r.id === 'lrw-workspace');
+    if (!row || !row.data) return null;
+    try {
+      if (typeof row.data.workspace === 'string') return JSON.parse(row.data.workspace);
+      if (row.data.workspace && typeof row.data.workspace === 'object') return row.data.workspace;
+    } catch (e) { return null; }
+    return null;
+  }
+
+  /** Saves the LRW workspace record so phone and desktop see the same memory. Never in Abliterated. */
+  async upsertLrwWorkspace(workspace) {
+    if (this.isAbliterated() || !workspace) return false;
+    const json = JSON.stringify(workspace);
+    const at = Math.max(1, Number(workspace.updatedAt) || Date.now());
+    await this.applyLocal((store) => {
+      if (this.isAbliterated()) return;
+      const rows = store.read('tasks');
+      const idx = rows.findIndex((r) => r.id === 'lrw-workspace');
+      const next = { id: 'lrw-workspace', deleted: false, updatedAt: at, data: { workspace: json, updatedAt: at } };
+      if (idx >= 0) rows[idx] = next; else rows.push(next);
+      store.write('tasks', rows);
+    });
+    this.requestSync();
+    return true;
+  }
+
   stop() {
     if (this._debounceTimer) { clearTimeout(this._debounceTimer); this._debounceTimer = null; }
     if (this._retryTimer) { clearTimeout(this._retryTimer); this._retryTimer = null; }

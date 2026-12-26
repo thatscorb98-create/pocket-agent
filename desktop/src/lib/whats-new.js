@@ -6,6 +6,12 @@ const fs = require('node:fs');
 const path = require('node:path');
 
 const NOTES = {
+  '0.11.0': [
+    'Local Reach Workshop tab: separate memory, plain money view (earned, pending, leads, demos, drafts), daily auto-start with Run now, and workflow steps stored as nodes and links.',
+    'Real Tavily web search, Stripe payment links and refunds with an approval card first, and AgentMail inbox, drafts and approval-gated sends.',
+    'Four baked keys (Stripe, AgentMail, Tavily) and masked error text. Abliterated mode turns Stripe, mail and Local Reach Workshop off.',
+    'Model fallback from 0.10.1 still carries a run through when a provider fails.',
+  ],
   '0.10.1': [
     'If a model does not answer, Rook retries once, then switches to another model (Gemini, then NVIDIA, then Kitani) and keeps going.',
     'Steps now show in plain words, with the model\'s own short thinking above them and a short result line after.',

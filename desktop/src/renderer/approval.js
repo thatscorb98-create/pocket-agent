@@ -16,7 +16,13 @@ async function initApproval() {
   }
   document.getElementById('actionLabel').textContent = data.title || 'Action';
   document.getElementById('asked').textContent = data.asked || '';
-  document.getElementById('detailLabel').textContent = data.action === 'run_command' ? 'Exact command' : data.action === 'open_url' ? 'Exact URL' : data.action === 'open_app' ? 'Exact app' : 'Full file path';
+  const detailLabels = {
+    run_command: 'Exact command', open_url: 'Exact URL', open_app: 'Exact app',
+    stripe_payment_link: 'Exact amount and what it is for',
+    stripe_refund: 'Exact refund amount and payment',
+    mail_send: 'Recipient, subject and full message',
+  };
+  document.getElementById('detailLabel').textContent = detailLabels[data.action] || 'Full file path';
   document.getElementById('detail').textContent = data.detail || '';
   if (data.extra) {
     document.getElementById('extraWrap').classList.remove('hidden');

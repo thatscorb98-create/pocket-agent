@@ -121,6 +121,8 @@ class MainActivity : AppCompatActivity() {
     private var activeBot: Bot = Bot(BotRules.ROOK_ID, "Rook", "", "blue", false, 0L)
     private val usedSkills = mutableListOf<String>()
     private lateinit var fileStore: FileStore
+    private lateinit var lrwStore: LrwStore
+    private var lrwAutoRunTried = false
     private var activeTeam: AgentTeam? = null
     private var pendingHandoffBotId: Long? = null
     private var busy = false
@@ -157,6 +159,16 @@ class MainActivity : AppCompatActivity() {
         override fun run() {
             deliverPendingResults()
             mainHandler.postDelayed(this, 2500)
+        }
+    }
+
+    /** Checks the Local Reach Workshop daily schedule while the app is open. */
+    private val lrwPoll = object : Runnable {
+        override fun run() {
+            if (!isFinishing && !isDestroyed) {
+                try { maybeAutoStartLrw() } catch (e: Exception) { }
+                mainHandler.postDelayed(this, 30_000)
+            }
         }
     }
 
@@ -312,6 +324,7 @@ class MainActivity : AppCompatActivity() {
         // A fresh Activity starts a fresh session: any incognito files left by a dead process go now.
         File(cacheDir, "incognito_files").deleteRecursively()
         fileStore = FileStore(docsDir, File(cacheDir, "incognito_files")) { store.isIncognito() }
+        lrwStore = LrwStore(File(filesDir, "lrw"), incognito = { store.isIncognito() })
         db = MemoryDb(this)
         JobApp.context = applicationContext
         activeBot = BotRules.resolveActive(db.bots(), BotPrefs.active(this))
@@ -416,6 +429,9 @@ class MainActivity : AppCompatActivity() {
 
         BrowserBridge.launch = { url ->
             runOnUiThread { openBrowserUrl(url) }
+        }
+        BrowserBridge.previewLauncher = { displayUrl, html ->
+            runOnUiThread { openPreviewHtml(displayUrl, html) }
         }
         JobBridge.scheduleFn = { whenText, what ->
             val now = System.currentTimeMillis()
@@ -608,6 +624,12 @@ class MainActivity : AppCompatActivity() {
         super.onNewIntent(intent)
         setIntent(intent)
         handleIntent(intent)
+        if (intent.getBooleanExtra("lrw_run_now", false)) {
+            intent.removeExtra("lrw_run_now")
+            mainHandler.post {
+                if (!store.isIncognito() && store.mode == Mode.NORMAL) runLrwNow()
+            }
+        }
     }
 
     override fun onResume() {
@@ -641,12 +663,17 @@ class MainActivity : AppCompatActivity() {
             mainHandler.removeCallbacks(syncPoll)
             mainHandler.postDelayed(syncPoll, SyncRules.INTERVAL_MS)
         }
+        // Local Reach Workshop daily schedule check. Cold start with no network does nothing.
+        maybeAutoStartLrw()
+        mainHandler.removeCallbacks(lrwPoll)
+        mainHandler.postDelayed(lrwPoll, 30_000)
     }
 
     override fun onPause() {
         leftAtMs = System.currentTimeMillis()
         mainHandler.removeCallbacks(resultPoll)
         mainHandler.removeCallbacks(syncPoll)
+        mainHandler.removeCallbacks(lrwPoll)
         browser?.flushCookies()
         super.onPause()
     }
@@ -668,6 +695,8 @@ class MainActivity : AppCompatActivity() {
 
     override fun onDestroy() {
         BrowserBridge.launch = null
+        BrowserBridge.previewLauncher = null
+        mainHandler.removeCallbacks(lrwPoll)
         adapter.onBrowserTakeOver = null
         adapter.onBrowserDone = null
         adapter.onBrowserExpand = null
@@ -792,7 +821,9 @@ class MainActivity : AppCompatActivity() {
                                 agentName = "main",
                                 depth = 0,
                                 onFileMade = { file -> offerMadeFile(file) },
-                                onSkillUsed = { }
+                                onSkillUsed = { },
+                                lrwStore = lrwStore,
+                                incognito = { store.isIncognito() }
                             )
                             val call = ToolCall(tool, ApprovalPayload.args(item.payload))
                             val res = withContext(Dispatchers.IO) {
@@ -1908,6 +1939,7 @@ class MainActivity : AppCompatActivity() {
         }
 
         menuRow(R.drawable.ic_clock, "Automations") { openMenuActivity(RoutineActivity::class.java) }
+        menuRow(R.drawable.ic_library, "Local Reach Workshop") { openMenuActivity(LrwActivity::class.java) }
         menuRow(R.drawable.ic_library, "Library") { openMenuActivity(LibraryActivity::class.java) }
         menuRow(R.drawable.ic_folder, "Projects") {
             if (store.isIncognito()) {
@@ -2068,6 +2100,24 @@ class MainActivity : AppCompatActivity() {
         browser = b
         BrowserBridge.host = b
         return b
+    }
+
+    private fun openPreviewHtml(displayUrl: String, html: String) {
+        if (isFinishing || isDestroyed) {
+            BrowserBridge.deliverInitial(PageInfo(displayUrl, "", "", "The browser is not open."))
+            return
+        }
+        val b = ensureBrowser()
+        lifecycleScope.launch {
+            val info = try {
+                b.loadHtml(displayUrl, html)
+            } catch (e: kotlinx.coroutines.CancellationException) {
+                throw e
+            } catch (e: Exception) {
+                PageInfo(displayUrl, "", "", "Could not open the demo page: ${e.message ?: "unknown error"}")
+            }
+            BrowserBridge.deliverInitial(info)
+        }
     }
 
     private fun openBrowserUrl(url: String) {
@@ -2848,7 +2898,10 @@ class MainActivity : AppCompatActivity() {
         attachments: List<Attachment>,
         defaultPrompt: String,
         extraPrompt: String = "",
-        shownOverride: String? = null
+        shownOverride: String? = null,
+        lrwRun: Boolean = false,
+        lrwTrigger: String = "manual",
+        autoLine: String? = null
     ) {
         if (busy) return
         val modelText = listOf(inputText, extraPrompt).filter { it.isNotBlank() }.joinToString("\n\n")
@@ -2874,6 +2927,7 @@ class MainActivity : AppCompatActivity() {
         val isNormal = activeMode == Mode.NORMAL
         val attachLabel = if (attachments.isEmpty()) null else attachments.joinToString(", ") { it.name }
         store.items().add(UiItem.User(shownText, attachLabel))
+        if (autoLine != null) store.items().add(UiItem.Agent(autoLine))
         notifyAndScroll()
         val userMessage = ChatMessage("user", modelText, attachments)
         store.history().add(userMessage)
@@ -2920,7 +2974,7 @@ class MainActivity : AppCompatActivity() {
         usedSkills.clear()
         cloudStepIndex = -1
         val visionNote = if (hasImages) "\n\nA picture is attached to this message. Look only at that picture and answer from what is really visible: name what is there, read text, and describe what it looks like. If it is blurry or unclear, say so plainly. If the model refuses, say it refused. Never invent details that are not in the picture." else ""
-        val system = (if (isNormal) BotPrompt.single(activeBot, memory.promptBlock(modelText), db.skills(activeBot.id)) else AgentPrompt.abliterated()) + visionNote
+        val system = (if (isNormal && lrwRun) LrwPrompt.system(lrwStore.load()) else if (isNormal) BotPrompt.single(activeBot, memory.promptBlock(modelText), db.skills(activeBot.id)) else AgentPrompt.abliterated()) + visionNote
 
         store.items().add(UiItem.Typing)
         busy = true
@@ -3101,7 +3155,9 @@ class MainActivity : AppCompatActivity() {
                     agentName = "main",
                     depth = 0,
                     onFileMade = { file -> offerMadeFile(file) },
-                    onSkillUsed = { name -> usedSkills.add(name) }
+                    onSkillUsed = { name -> usedSkills.add(name) },
+                    lrwStore = lrwStore,
+                    incognito = { store.isIncognito() }
                 )
                 val agent = Agent(client)
                 var stepThinking = ""
@@ -3171,7 +3227,11 @@ class MainActivity : AppCompatActivity() {
                         }
                     }
                 )
-                val shownAnswer = finalText + SkillRules.feedbackLine(usedSkills)
+                var lrwFinal = finalText
+                if (lrwRun && isNormal && !lrwFinal.contains("Nothing was sent", ignoreCase = true)) {
+                    lrwFinal = lrwFinal.trimEnd() + "\n\nNothing was sent."
+                }
+                val shownAnswer = lrwFinal + SkillRules.feedbackLine(usedSkills)
                 if (store.mode == activeMode) {
                     store.history().add(ChatMessage("assistant", shownAnswer))
                     store.items().add(UiItem.Agent(shownAnswer, offerSkill = isNormal && agent.lastOfferSkill))
@@ -3180,6 +3240,12 @@ class MainActivity : AppCompatActivity() {
                 if (isNormal) {
                     memory.saveMessage("assistant", shownAnswer)
                     memory.finishTask(taskId, TaskStatus.DONE, "Answered.")
+                    if (lrwRun) {
+                        try {
+                            val ws = lrwStore.load()
+                            lrwStore.markRun(lrwTrigger, lrwFinal, ws)
+                        } catch (e: Exception) { }
+                    }
                     withContext(Dispatchers.Main) { maybeSuggest() }
                 }
             } catch (e: CancellationException) {
@@ -3228,6 +3294,62 @@ class MainActivity : AppCompatActivity() {
                 }
             }
         }
+    }
+
+    /** True when the phone has a real internet connection right now. */
+    private fun hasNetwork(): Boolean {
+        return try {
+            val cm = getSystemService(Context.CONNECTIVITY_SERVICE) as? android.net.ConnectivityManager ?: return true
+            val net = cm.activeNetwork ?: return false
+            val caps = cm.getNetworkCapabilities(net) ?: return false
+            caps.hasCapability(android.net.NetworkCapabilities.NET_CAPABILITY_INTERNET)
+        } catch (e: Exception) { false }
+    }
+
+    /** Starts an LRW run by itself only when due, Normal, idle and online. Never in Abliterated. */
+    private fun maybeAutoStartLrw() {
+        if (busy || isFinishing || isDestroyed) return
+        if (store.isIncognito() || store.mode != Mode.NORMAL) return
+        if (!hasNetwork()) return
+        val ws = lrwStore.load()
+        val sched = ws.optJSONObject("schedule") ?: return
+        val now = System.currentTimeMillis()
+        if (!LrwRules.isDue(sched, now)) return
+        val line = LrwRules.autoStartLine(sched, now)
+        // Mark today before the model call so a failed run cannot loop all day.
+        sched.put("lastRunDay", LrwRules.dayKey(now))
+        sched.put("lastRunAt", now)
+        lrwStore.save(ws)
+        sendInternal(
+            inputText = "Run Local Reach Workshop",
+            attachments = emptyList(),
+            defaultPrompt = "",
+            shownOverride = "Local Reach Workshop run",
+            lrwRun = true,
+            lrwTrigger = "auto",
+            autoLine = line
+        )
+    }
+
+    /** Manual Run now button from the Local Reach Workshop screen. */
+    private fun runLrwNow() {
+        if (busy) {
+            Toast.makeText(this, "Rook is finishing another turn. Try Run now again in a moment.", Toast.LENGTH_SHORT).show()
+            return
+        }
+        if (store.isIncognito() || store.mode != Mode.NORMAL) return
+        if (!hasNetwork()) {
+            Toast.makeText(this, "No network. Local Reach Workshop needs the internet to find real leads.", Toast.LENGTH_LONG).show()
+            return
+        }
+        sendInternal(
+            inputText = "Run Local Reach Workshop",
+            attachments = emptyList(),
+            defaultPrompt = "",
+            shownOverride = "Run Local Reach Workshop now",
+            lrwRun = true,
+            lrwTrigger = "manual"
+        )
     }
 
     private fun imageFilesInFolder(): List<String> =

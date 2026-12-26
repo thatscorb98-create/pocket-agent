@@ -138,6 +138,21 @@ object StepRules {
             "read_image" -> "Looking at the picture"
             "extract_text" -> "Reading text from the picture"
             "request_payment" -> "Asking for payment approval"
+            "web_search" -> "Searching the web for: ${short(s("query", "q"), 58)}"
+            "stripe_payment_link" -> "Asking approval for a payment link: ${short(s("amount", "price"), 12)} for ${short(s("description", "what"), 36)}"
+            "stripe_list_payments" -> "Checking recent Stripe payments"
+            "stripe_get_payment" -> "Reading Stripe payment ${short(s("id", "payment_id", "payment_intent"), 28)}"
+            "stripe_refund" -> "Asking approval to refund ${short(s("amount"), 12)} on ${short(s("payment_intent", "payment_id", "id"), 28)}"
+            "mail_inbox" -> "Reading Rook's inbox"
+            "mail_read" -> "Reading an email"
+            "mail_draft" -> "Writing a mail draft to ${short(s("to", "recipient"), 30)}"
+            "mail_send" -> "Asking approval to send email to ${short(s("to", "recipient"), 30)}"
+            "lrw_workspace_read" -> "Reading Local Reach Workshop notes"
+            "lrw_save_lead" -> "Saving lead: ${short(s("name", "business"), 40)}"
+            "lrw_make_demo" -> "Building demo page: ${short(s("lead", "business", "name"), 40)}"
+            "lrw_open_demo" -> "Opening demo page in the browser card"
+            "lrw_save_draft" -> "Writing outreach draft: ${short(s("subject"), 40)}"
+            "lrw_note" -> "Updating workshop notes"
             else -> "Working on the task"
         }
     }
@@ -161,7 +176,7 @@ object StepRules {
                 web -> "That page failed to load. Trying another."
                 low.contains("no file") || low.contains("not found") -> "That file was not found."
                 low.contains("approval") || low.contains("denied") || low.contains("cancel") -> "That step was cancelled."
-                low.contains("off in abliterated") -> "That is off in Abliterated mode."
+                low.contains("off in abliterated") || low.contains("abliterated mode:") -> "That is off in Abliterated mode."
                 else -> "That step failed. Trying another."
             }
         }
@@ -206,6 +221,24 @@ object StepRules {
             "read_image", "extract_text" -> "Picture read"
             "cloud_run" -> "Cloud task finished"
             "request_payment" -> "Approval card shown"
+            "web_search" -> {
+                val n = countItems(t)
+                if (n >= 1) "Found $n results" else "Searched the web"
+            }
+            "stripe_payment_link" -> "Payment link made"
+            "stripe_list_payments" -> "Checked recent payments"
+            "stripe_get_payment" -> "Read the payment"
+            "stripe_refund" -> "Refund made"
+            "mail_inbox" -> "Inbox checked"
+            "mail_read" -> "Read the email"
+            "mail_draft" -> "Draft saved in Rook's inbox"
+            "mail_send" -> "Email sent"
+            "lrw_workspace_read" -> "Workshop notes read"
+            "lrw_save_lead" -> "Lead saved"
+            "lrw_make_demo" -> "Demo page built"
+            "lrw_open_demo" -> "Demo page opened in the browser card"
+            "lrw_save_draft" -> "Draft saved for approval"
+            "lrw_note" -> "Workshop notes updated"
             else -> {
                 val n = countItems(t)
                 if (n >= 2) "Found $n items" else "Done"

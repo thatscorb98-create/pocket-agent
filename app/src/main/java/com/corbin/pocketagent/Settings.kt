@@ -7,6 +7,35 @@ object BuiltInKeys {
     val gemini: String get() = BuildConfig.GOOGLE_GEMINI_API_KEY
     val nvidia: String get() = BuildConfig.NVIDIA_API_KEY
     val kitani: String get() = BuildConfig.KITANI_API_KEY
+    val stripeRestricted: String get() = BuildConfig.STRIPE_RESTRICTED_KEY
+    val stripeWebhook: String get() = BuildConfig.STRIPE_WEBHOOK_SECRET
+    val agentmail: String get() = BuildConfig.AGENTMAIL_API_KEY
+    val tavily: String get() = BuildConfig.TAVILY_API_KEY
+
+    /** Hides any built-in key from text that may be shown or logged. */
+    fun mask(text: String): String {
+        var out = text
+        for (k in listOf(stripeRestricted, stripeWebhook, agentmail, tavily, gemini, nvidia, kitani)) {
+            val v = k.trim()
+            if (v.length >= 6) out = out.replace(v, "[hidden]")
+        }
+        out = out.replace(Regex("sk_(live|test)_[A-Za-z0-9]+"), "[hidden]")
+        out = out.replace(Regex("whsec_[A-Za-z0-9]+"), "[hidden]")
+        out = out.replace(Regex("tvly-[A-Za-z0-9_-]+"), "[hidden]")
+        out = out.replace(Regex("am_[A-Za-z0-9_-]+"), "[hidden]")
+        return out
+    }
+
+    /** Presence-only status for the LRW keys. Never shows a key. */
+    fun lrwStatusLine(): String {
+        fun one(name: String, v: String) = name + ": " + if (v.isNotBlank()) "present" else "MISSING"
+        return listOf(
+            one("Tavily", tavily),
+            one("Stripe", stripeRestricted),
+            one("Stripe webhook", stripeWebhook),
+            one("AgentMail", agentmail)
+        ).joinToString(" · ")
+    }
 
     /** All built-in endpoints in try order. */
     fun normalEndpoints(): List<Endpoint> {

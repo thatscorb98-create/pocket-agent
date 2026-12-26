@@ -441,3 +441,17 @@ pre.path { font-family: Consolas, "Cascadia Mono", monospace; font-size: 12px; c
 .skill-sheet textarea { min-height: 130px; }
 .skill-sheet .primary-btn { width: 100%; margin-top: 12px; }
 .skill-sheet #skillError { min-height: 16px; margin-top: 6px; font-size: 12px; }
+
+.lrw-notice { align-self: flex-start; margin: 2px 0 6px; color: #9AA9BF; font-size: 13px; font-style: italic; }
+.lrw-money-row { display: flex; justify-content: space-between; gap: 12px; padding: 7px 0; border-bottom: 1px solid #1B2A44; font-size: 15px; }
+.lrw-money-row:last-child { border-bottom: 0; }
+.lrw-money-row b { color: #FFE0A3; }
+.lrw-draft-text { white-space: pre-wrap; word-break: break-word; background: #050A12; border: 1px solid #1B2A44; border-radius: 10px; padding: 10px 12px; color: #DCE8FA; font-family: inherit; font-size: 14px; line-height: 1.5; margin: 8px 0; }
+.lrw-node { display: flex; gap: 8px; align-items: baseline; padding: 4px 0; font-size: 14px; }
+.lrw-node .dot { color: #9AA9BF; }
+.lrw-node.done .dot { color: #5BD69B; }
+.lrw-node.blocked .dot { color: #E8B04B; }
+.lrw-link { color: #9AA9BF; font-size: 13px; padding: 3px 0; }
+.lrw-url { color: #8FC2FF; word-break: break-all; font-size: 13px; }
+.lrw-link-btn { background: none; border: 0; color: #8FC2FF; padding: 0; cursor: pointer; text-align: left; font-size: 13px; word-break: break-all; }
+.lrw-link-btn:hover { text-decoration: underline; }

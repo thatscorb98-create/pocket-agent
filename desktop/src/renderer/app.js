@@ -72,6 +72,9 @@ function applyMode(modeName) {
   // Abliterated never shows the update card or the What's new card.
   if (typeof renderUpdate === 'function') renderUpdate();
   if (typeof renderWhatsNew === 'function') renderWhatsNew();
+  const wtab = document.querySelector('.tab-btn[data-view="workshop"]');
+  if (wtab) wtab.classList.toggle('hidden', abl);
+  if (abl && currentView === 'workshop') showView('chat');
   $('attachStatus').classList.toggle('hidden', pendingAttachments.length === 0);
   renderAttachStatus();
 }
@@ -541,7 +544,7 @@ async function openBotChat(botId) {
   if (!r.ok) { toast(r.error || 'Could not open that bot chat.'); return; }
   botChat = r;
   currentView = 'botChat';
-  for (const v of ['chat', 'memory', 'settings', 'botChat']) {
+  for (const v of ['chat', 'memory', 'settings', 'botChat', 'timers', 'workshop']) {
     $(v + 'View').classList.toggle('hidden', v !== 'botChat');
   }
   document.querySelectorAll('.tab-btn').forEach((b) => b.classList.remove('active'));
@@ -717,6 +720,12 @@ function handleEvent(ev) {
         window.rook.botChat(botChat.bot.id).then((r) => { if (r.ok && currentView === 'botChat') { botChat = r; renderBotChat(r); } });
       }
     }
+  } else if (ev.type === 'lrwNotice') {
+    const line = el('div', 'lrw-notice', ev.text || 'Local Reach Workshop run started.');
+    $('messages').appendChild(line);
+    scrollToBottom();
+  } else if (ev.type === 'lrwUpdated') {
+    if (currentView === 'workshop') renderWorkshop();
   } else if (ev.type === 'done') {
     if (live && live.step) live = null;
     if (live && !live.t.textContent.trim()) { live.row.remove(); live = null; }
@@ -782,7 +791,7 @@ async function switchMode(target) {
 
 function showView(view) {
   currentView = view;
-  for (const v of ['chat', 'memory', 'settings', 'botChat', 'timers']) {
+  for (const v of ['chat', 'memory', 'settings', 'botChat', 'timers', 'workshop']) {
     $(v + 'View').classList.toggle('hidden', v !== view);
   }
   if (view !== 'botChat') { botChat = null; }
@@ -792,6 +801,166 @@ function showView(view) {
   if (view === 'memory') renderMemory();
   if (view === 'settings') renderSettings();
   if (view === 'timers') renderTimers();
+  if (view === 'workshop') renderWorkshop();
+}
+
+async function renderWorkshop() {
+  const body = $('workshopBody');
+  if (!body) return;
+  body.innerHTML = '';
+  body.appendChild(el('div', 'page-lead', 'Local Reach Workshop: Rook\'s Cleveland web and marketing shop. Its memory is separate from chat memory and syncs between the phone and this laptop.'));
+  const r = await window.rook.lrwGet();
+  if (!r || r.off) {
+    body.appendChild(el('div', 'card', (r && r.line) || 'Abliterated mode: Local Reach Workshop is off. Nothing is read or written.'));
+    return;
+  }
+  const ws = r.workspace;
+  const mv = r.money || {};
+  // Brief
+  const brief = el('div', 'card');
+  brief.appendChild(el('h3', null, 'What Local Reach Workshop sells'));
+  brief.appendChild(el('p', null, ws.brief.sells));
+  const priceList = el('div', 'muted');
+  priceList.textContent = ws.brief.prices.map((p) => `${p.service}: ${p.price}`).join(' · ');
+  brief.appendChild(priceList);
+  brief.appendChild(el('div', 'muted', `Target area: ${ws.brief.area}`));
+  body.appendChild(brief);
+  // Money view
+  const money = el('div', 'card');
+  money.appendChild(el('h3', null, 'Plain money view'));
+  for (const [label, val] of [['Total earned', mv.earned], ['Pending', mv.pending], ['Leads', String((ws.leads || []).length)], ['Demos', String((ws.demos || []).length)], ['Drafts', String((ws.drafts || []).length)]]) {
+    const row = el('div', 'lrw-money-row');
+    row.appendChild(el('span', null, label));
+    row.appendChild(el('b', null, val));
+    money.appendChild(row);
+  }
+  money.appendChild(el('div', 'muted', 'Real numbers only. Zeros when nothing has happened.'));
+  body.appendChild(money);
+  // Schedule
+  const sched = el('div', 'card');
+  sched.appendChild(el('h3', null, 'Auto-start schedule'));
+  const srow = el('div', 'card-actions');
+  const timeInput = document.createElement('input');
+  timeInput.type = 'time';
+  timeInput.value = (ws.schedule && ws.schedule.time) || '09:00';
+  timeInput.id = 'lrwTime';
+  timeInput.style.background = '#050A12';
+  timeInput.style.color = '#E8EEF9';
+  timeInput.style.border = '1px solid #1B2A44';
+  timeInput.style.borderRadius = '10px';
+  timeInput.style.padding = '8px 10px';
+  srow.appendChild(timeInput);
+  const saveBtn = el('button', 'mini-btn', 'Save time');
+  saveBtn.type = 'button';
+  saveBtn.onclick = async () => {
+    const res = await window.rook.lrwSetSchedule(timeInput.value);
+    if (!res.ok) { toast(res.error || 'Could not save the time.'); return; }
+    toast('Saved. Daily run at ' + timeInput.value + '.');
+    renderWorkshop();
+  };
+  srow.appendChild(saveBtn);
+  const runBtn = el('button', 'primary-btn', 'Run now');
+  runBtn.type = 'button';
+  runBtn.onclick = () => {
+    showView('chat');
+    window.rook.lrwRunNow().then((res) => {
+      if (res && !res.ok) toast(res.error || 'Could not start the run.');
+    }).catch(() => {});
+  };
+  srow.appendChild(runBtn);
+  sched.appendChild(srow);
+  const lastDay = ws.schedule && ws.schedule.lastRunDay ? `Last run day: ${ws.schedule.lastRunDay}.` : 'No run has finished yet.';
+  sched.appendChild(el('div', 'muted', `Starts by itself once a day at the chosen time when Rook is open, idle and online. Never while another turn runs, never on a cold start without network, never in Abliterated mode. ${lastDay}`));
+  body.appendChild(sched);
+  // Leads
+  body.appendChild(el('div', 'page-section-title', `Leads found (${(ws.leads || []).length})`));
+  if (!(ws.leads || []).length) body.appendChild(el('div', 'empty', 'No leads yet.'));
+  for (const l of (ws.leads || [])) {
+    const c = el('div', 'card');
+    c.appendChild(el('h3', null, l.name));
+    if (l.address) c.appendChild(el('div', 'muted', l.address));
+    if (l.phone) c.appendChild(el('div', 'muted', 'Phone: ' + l.phone));
+    if (l.gap) c.appendChild(el('div', null, 'Gap: ' + l.gap));
+    if (l.url) {
+      const u = el('button', 'lrw-link-btn', l.url);
+      u.type = 'button';
+      u.onclick = () => window.rook.openUrl(l.url);
+      c.appendChild(u);
+    }
+    body.appendChild(c);
+  }
+  // Workflow nodes + links
+  body.appendChild(el('div', 'page-section-title', 'Workflow mesh (nodes and links)'));
+  const wcard = el('div', 'card');
+  wcard.appendChild(el('div', 'muted', `${ws.workflow.name} · ${ws.workflow.nodes.length} nodes · ${ws.workflow.links.length} links · canvas drawing comes in piece 28`));
+  for (const n of ws.workflow.nodes) {
+    const row = el('div', 'lrw-node ' + n.status);
+    row.appendChild(el('span', 'dot', n.status === 'done' ? '●' : n.status === 'blocked' ? '◐' : '○'));
+    row.appendChild(el('span', null, `${n.label}${n.detail ? ' — ' + n.detail : ''}`));
+    wcard.appendChild(row);
+  }
+  for (const l of ws.workflow.links) {
+    wcard.appendChild(el('div', 'lrw-link', `${l.from} → ${l.to}`));
+  }
+  body.appendChild(wcard);
+  // Demos
+  body.appendChild(el('div', 'page-section-title', `Demos built (${(ws.demos || []).length})`));
+  if (!(ws.demos || []).length) body.appendChild(el('div', 'empty', 'No demo pages yet.'));
+  for (const d of (ws.demos || [])) {
+    const c = el('div', 'card');
+    c.appendChild(el('h3', null, d.title || d.lead));
+    c.appendChild(el('div', 'muted', `Lead: ${d.lead} · File: ${d.file}`));
+    const open = el('button', 'mini-btn', 'Open demo page');
+    open.type = 'button';
+    open.onclick = async () => {
+      const res = await window.rook.lrwOpenDemo(d.file);
+      if (!res.ok) toast(res.error || 'Could not open the demo page.');
+    };
+    c.appendChild(open);
+    body.appendChild(c);
+  }
+  // Drafts
+  body.appendChild(el('div', 'page-section-title', `Outreach drafts (${(ws.drafts || []).length})`));
+  if (!(ws.drafts || []).length) body.appendChild(el('div', 'empty', 'No drafts yet.'));
+  for (const d of (ws.drafts || [])) {
+    const c = el('div', 'card');
+    c.appendChild(el('h3', null, d.subject || '(no subject)'));
+    c.appendChild(el('div', 'muted', `To: ${d.to || '(no public email found — call instead)'} · ${d.lead || ''} · Status: ${d.status || 'pending'}`));
+    c.appendChild(el('pre', 'lrw-draft-text', d.text || ''));
+    if ((d.status || 'pending') !== 'sent') {
+      const send = el('button', 'mini-btn', 'Approve & send');
+      send.type = 'button';
+      send.onclick = async () => {
+        send.disabled = true;
+        const res = await window.rook.lrwApproveSend(d.id);
+        toast(res.ok ? 'Email sent after approval.' : (res.error || res.message || 'Nothing was sent.'));
+        renderWorkshop();
+      };
+      c.appendChild(send);
+      c.appendChild(el('span', 'muted', '  Shows the approval card first. Nothing is sent without your yes.'));
+    } else {
+      c.appendChild(el('div', 'muted', 'Sent after approval.'));
+    }
+    body.appendChild(c);
+  }
+  // Memory
+  body.appendChild(el('div', 'page-section-title', 'What worked and what failed'));
+  const mem = el('div', 'card');
+  mem.appendChild(el('div', 'muted', 'Worked: ' + ((ws.memory.worked || []).length ? ws.memory.worked.join(' | ') : '(nothing yet)')));
+  mem.appendChild(el('div', 'muted', 'Failed: ' + ((ws.memory.failed || []).length ? ws.memory.failed.join(' | ') : '(nothing yet)')));
+  if ((ws.memory.notes || []).length) mem.appendChild(el('div', 'muted', 'Notes: ' + ws.memory.notes.join(' | ')));
+  body.appendChild(mem);
+  // Runs
+  body.appendChild(el('div', 'page-section-title', `Runs (${(ws.runs || []).length})`));
+  if (!(ws.runs || []).length) body.appendChild(el('div', 'empty', 'No runs recorded yet.'));
+  for (const run of (ws.runs || []).slice(-3).reverse()) {
+    const c = el('div', 'card');
+    c.appendChild(el('div', 'muted', `${fmtDate(run.at)} · ${run.trigger} · leads ${run.leads}, demos ${run.demos}, drafts ${run.drafts}`));
+    c.appendChild(el('pre', 'lrw-draft-text', String(run.summary || '').slice(0, 1800)));
+    body.appendChild(c);
+  }
+  const fileLine = el('div', 'muted', `Workspace file: ${r.file || ''}`);
+  body.appendChild(fileLine);
 }
 
 async function renderTimers() {

@@ -25,7 +25,26 @@ function loadKeys(env = process.env, generated = readGenerated()) {
     gemini: pick('GOOGLE_GEMINI_API_KEY'),
     nvidia: pick('NVIDIA_API_KEY'),
     kitani: pick('KITANI_API_KEY'),
+    stripeRestricted: pick('STRIPE_RESTRICTED_KEY'),
+    stripeWebhook: pick('STRIPE_WEBHOOK_SECRET'),
+    agentmail: pick('AGENTMAIL_API_KEY'),
+    tavily: pick('TAVILY_API_KEY'),
   };
+}
+
+/** Replaces any baked key value and common secret patterns in error text. */
+function maskSecrets(text, keys) {
+  let out = String(text == null ? '' : text);
+  const k = keys || {};
+  const values = [k.gemini, k.nvidia, k.kitani, k.stripeRestricted, k.stripeWebhook, k.agentmail, k.tavily]
+    .map((v) => String(v || '').trim()).filter((v) => v.length >= 6);
+  for (const v of values) out = out.split(v).join('[hidden]');
+  out = out.replace(/sk_(?:live|test)_[A-Za-z0-9]+/g, '[hidden]')
+    .replace(/rk_(?:live|test)_[A-Za-z0-9]+/g, '[hidden]')
+    .replace(/re_[A-Za-z0-9]+/g, '[hidden]')
+    .replace(/tvly-[A-Za-z0-9_-]+/g, '[hidden]')
+    .replace(/Bearer\s+[A-Za-z0-9._~+\/-]+=*/gi, 'Bearer [hidden]');
+  return out;
 }
 
 /** Shared memory key: same env name and fallback as the phone build. Not shown on screen. */
@@ -60,8 +79,8 @@ function statusLines(keys, localEndpoint) {
         ? `Abliterated: Local model (${ab.model}) at ${ab.baseUrl}`
         : `Abliterated: ${ab.displayName} (${ab.model}) built in`)
       : 'Abliterated: missing built-in key in this build',
-    present: { gemini: !!keys.gemini, nvidia: !!keys.nvidia, kitani: !!keys.kitani },
+    present: { gemini: !!keys.gemini, nvidia: !!keys.nvidia, kitani: !!keys.kitani, stripeRestricted: !!keys.stripeRestricted, stripeWebhook: !!keys.stripeWebhook, agentmail: !!keys.agentmail, tavily: !!keys.tavily },
   };
 }
 
-module.exports = { loadKeys, loadSyncKey, readGenerated, normalEndpoints, abliteratedEndpoint, endpointsForMode, statusLines, GENERATED_FILE };
+module.exports = { loadKeys, loadSyncKey, readGenerated, normalEndpoints, abliteratedEndpoint, endpointsForMode, statusLines, maskSecrets, GENERATED_FILE };

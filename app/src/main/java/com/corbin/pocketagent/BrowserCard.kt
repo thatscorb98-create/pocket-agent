@@ -101,11 +101,16 @@ object BrowserRules {
  * Take over to drive it himself; Rook waits until he taps I'm done in, then carries on from
  * the same page state.
  */
+interface HtmlPreviewHost {
+    /** Shows a saved local HTML file in the browser card without sending it to the internet. */
+    suspend fun loadHtml(displayUrl: String, html: String): PageInfo
+}
+
 class InChatBrowser(
     private val activity: Activity,
     private val incognito: Boolean,
     private val palette: Palette
-) : WebHost, TakeoverHost {
+) : WebHost, TakeoverHost, HtmlPreviewHost {
     var onState: ((BrowserUiState) -> Unit)? = null
     var onClosed: (() -> Unit)? = null
 
@@ -356,6 +361,28 @@ class InChatBrowser(
     }
 
     // ---------- WebHost ----------
+
+    override suspend fun loadHtml(displayUrl: String, html: String): PageInfo {
+        if (destroyed) return PageInfo(displayUrl, "", "", "The browser is closed.")
+        currentUrl = displayUrl
+        val startFinished = pageFinished
+        val startNav = navStarted
+        lastError = null
+        publish(url = displayUrl, action = "")
+        val w = webView()
+        if (!takenOver) blockTouch(w)
+        w.loadDataWithBaseURL("https://rook.local/", html, "text/html", "utf-8", null)
+        val ok = awaitLoad(startFinished, startNav, 20_000)
+        if (!ok) {
+            val err = lastError ?: "Timed out after 20 seconds waiting for the demo page to load."
+            publish(url = displayUrl, action = "Rook could not open the demo page.")
+            return PageInfo(displayUrl, "", "", err)
+        }
+        val info = collectBrief()
+        currentUrl = displayUrl
+        publish(url = displayUrl, action = "")
+        return PageInfo(displayUrl, info.title, info.text, info.error)
+    }
 
     override suspend fun load(url: String): PageInfo {
         val full = if (url.startsWith("http://") || url.startsWith("https://")) url else "https://$url"

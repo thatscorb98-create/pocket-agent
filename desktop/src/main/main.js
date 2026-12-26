@@ -5,7 +5,7 @@
 const path = require('node:path');
 const fs = require('node:fs');
 const os = require('node:os');
-const { app, BrowserWindow, ipcMain, dialog, shell, clipboard, Notification } = require('electron');
+const { app, BrowserWindow, ipcMain, dialog, shell, clipboard, Notification, net } = require('electron');
 
 const keysLib = require('../lib/keys');
 const Endpoints = require('../lib/endpoints');
@@ -28,6 +28,8 @@ const Updates = require('../lib/updates');
 const WhatsNew = require('../lib/whats-new');
 const Fallback = require('../lib/fallback');
 const Timers = require('../lib/timers');
+const Lrw = require('../lib/lrw');
+const LrwTools = require('../lib/lrw-tools');
 
 const VERSION = require('../../package.json').version;
 const NORMAL = 'NORMAL';
@@ -110,6 +112,7 @@ function loadNormalSession() {
 loadNormalSession();
 
 // Shared memory sync (v0.2.0). Abliterated never pulls, pushes or writes sync files.
+let lrwWorkspace = null;
 const syncService = new SyncService({
   memoryFile: store,
   syncDir: path.join(appDataDir(), 'sync'),
@@ -120,12 +123,21 @@ const syncService = new SyncService({
   onPulled: () => {
     if (mode !== NORMAL) return;
     loadNormalSession();
+    if (lrwWorkspace && lrwWorkspace.pullFromSync()) sendEvent({ type: 'lrwUpdated' });
     sendEvent({ type: 'sync', chat: displayItems(), handoffs: syncService.delegationRecords(), sync: syncService.status() });
   },
   onStatus: () => {
     if (mode !== NORMAL) return;
     sendEvent({ type: 'syncStatus', sync: syncService.status() });
   },
+});
+
+// Local Reach Workshop workspace (piece 27): separate memory file + shared sync record.
+lrwWorkspace = new Lrw.LrwWorkspace({
+  dir: path.join(appDataDir(), 'lrw'),
+  files,
+  syncService,
+  incognito: () => mode === ABLITERATED,
 });
 
 // Laptop control (v0.3.0). OFF by default; Abliterated blocks every step.
@@ -348,8 +360,8 @@ function state() {
   };
 }
 
-function systemFor(text, hasImages) {
-  const base = mode === ABLITERATED ? Prompt.abliteratedSystem() : Prompt.normalSystem(memory.promptBlock(text));
+function systemFor(text, hasImages, lrw = false) {
+  const base = mode === ABLITERATED ? Prompt.abliteratedSystem() : (lrw ? Prompt.lrwSystem(lrwWorkspace ? Lrw.summaryText(lrwWorkspace.load()) : '') : Prompt.normalSystem(memory.promptBlock(text)));
   if (!hasImages) return base;
   return base + '\n\nA picture is attached to this message. Look only at that picture and answer from what is really visible: name what is there, read text, and describe what it looks like. If it is blurry or unclear, say so plainly. If the model refuses, say it refused. Never invent details that are not in the picture.';
 }
@@ -425,14 +437,17 @@ async function runDelegatedPiece(session, piece, depth, lineage, signal, parentI
   return result;
 }
 
-async function runTurn(text, attachments, retry) {
+async function runTurn(text, attachments, retry, opts = {}) {
   if (busy) return { ok: false, error: 'Wait for the current task to finish first.' };
+  const lrwMode = !!opts.lrwTrigger;
+  if (lrwMode && mode !== NORMAL) return { ok: false, error: 'Abliterated mode: Local Reach Workshop is off. Nothing is read or written.' };
   const modelText = String(text || '').trim();
   const shownText = modelText;
   if (!modelText && (!attachments || attachments.length === 0)) return { ok: true };
   const activeMode = mode;
   const isNormal = activeMode === NORMAL;
-  if (!retry) sendEvent({ type: 'user', text: String(text || ''), attachments: (attachments || []).map((a) => a.name) });
+  if (!retry && !lrwMode) sendEvent({ type: 'user', text: String(text || ''), attachments: (attachments || []).map((a) => a.name) });
+  if (lrwMode && opts.notice) sendEvent({ type: 'lrwNotice', text: opts.notice });
   const eps = endpointsFor((attachments || []).some((a) => a.base64));
   if (eps.length === 0) {
     const msg = (attachments || []).some((a) => a.base64)
@@ -481,7 +496,14 @@ async function runTurn(text, attachments, retry) {
     readers: Readers,
     timers: timerService,
     delegation: delegationSession ? makeDelegationOps(delegationSession, { id: 1, name: 'Rook' }, 0, [1], '') : null,
+    lrw: lrwMode ? lrwWorkspace : null,
+    keys,
+    approve: (details) => askApproval(details && details.action, details),
     onFileMade: (file) => sendEvent({ type: 'file', name: path.basename(file), path: file }),
+    openDemo: async (file, demo) => {
+      const err = await shell.openPath(file);
+      return err ? `Could not open demo page: ${err}` : `Demo page for ${demo && demo.lead ? demo.lead : ''} opened in the browser.`;
+    },
     openFile: async (file) => {
       const err = await shell.openPath(file);
       return err ? `Could not open ${path.basename(file)}: ${err}` : `Opened ${path.basename(file)} with the default Windows app.`;
@@ -493,10 +515,10 @@ async function runTurn(text, attachments, retry) {
   try {
     const finalText = await Agent.run({
       endpoints: eps,
-      system: systemFor(modelText, (attachments || []).some((a) => a.base64)),
+      system: systemFor(modelText, (attachments || []).some((a) => a.base64), lrwMode),
       history: historySnapshot,
       tools: runner,
-      maxSteps: 12,
+      maxSteps: lrwMode ? 24 : 12,
       chatImpl: Models.chat,
       signal: abort.signal,
       onOfferSkill: (v) => { modelOffer = v === true; },
@@ -541,10 +563,15 @@ async function runTurn(text, attachments, retry) {
       memory.saveMessage('assistant', finalText);
       memory.finishTask(taskId, Memory.TASK_STATUS.DONE, 'Answered.');
     }
+    if (lrwMode) {
+      try { await lrwWorkspace.recordRun({ trigger: opts.lrwTrigger, summary: finalText }); } catch (e) { /* workspace file is best effort here */ }
+      if (isNormal) sendEvent({ type: 'lrwUpdated' });
+    }
     return { ok: true };
   } catch (e) {
     if (e && e.name === 'AbortError') {
       if (isNormal) memory.finishTask(taskId, Memory.TASK_STATUS.FAILED, 'Cancelled.');
+      if (lrwMode && isNormal) { try { await lrwWorkspace.recordRun({ trigger: opts.lrwTrigger, summary: 'Stopped by Corbin.' }); } catch (e2) {} }
       sendEvent({ type: 'error', text: 'Stopped.' });
       return { ok: true };
     }
@@ -552,6 +579,7 @@ async function runTurn(text, attachments, retry) {
       ? String(e.message)
       : 'Model call failed: ' + (e && e.message ? e.message : 'unknown error');
     if (isNormal) memory.finishTask(taskId, Memory.TASK_STATUS.FAILED, err);
+    if (lrwMode && isNormal) { try { await lrwWorkspace.recordRun({ trigger: opts.lrwTrigger, summary: 'Run failed: ' + err }); } catch (e2) {} sendEvent({ type: 'lrwUpdated' }); }
     if (mode === activeMode) {
       const list = sessions[activeMode];
       const last = list[list.length - 1];
@@ -573,6 +601,29 @@ async function runTurn(text, attachments, retry) {
     if (isNormal) syncService.requestSync();
     schedulePendingUpdate();
   }
+}
+
+function lrwNetworkOnline() {
+  try { return typeof net.isOnline === 'function' ? net.isOnline() : true; } catch (e) { return true; }
+}
+
+/** Starts one LRW run through the same step list as any other turn. */
+async function runLrwTurn(trigger) {
+  if (mode !== NORMAL) return { ok: false, error: 'Abliterated mode: Local Reach Workshop is off. Nothing is read or written.' };
+  if (busy || updating) return { ok: false, error: 'Wait for the current task to finish first.' };
+  const ws = lrwWorkspace.load();
+  const notice = trigger === 'auto' ? Lrw.autoStartLine(ws) : 'Local Reach Workshop run started.';
+  return runTurn('Run the Local Reach Workshop money loop now.', [], false, { lrwTrigger: trigger || 'manual', notice });
+}
+
+/** Schedule check: due, Normal, idle and online only. Never on a cold start without network. */
+function maybeAutoStartLrw() {
+  if (mode !== NORMAL || busy || updating || abort) return false;
+  if (!lrwNetworkOnline()) return false;
+  const ws = lrwWorkspace.load();
+  if (!Lrw.isDue(ws)) return false;
+  runLrwTurn('auto').catch(() => {});
+  return true;
 }
 
 function registerIpc() {
@@ -839,6 +890,12 @@ function registerIpc() {
     return { ok: true, attachments, errors };
   });
 
+  ipcMain.handle('rook:openUrl', async (e, { url }) => {
+    const raw = String(url || '').trim();
+    if (!/^https?:\/\//i.test(raw)) return { ok: false, error: 'Only http and https links can open.' };
+    try { await shell.openExternal(raw); return { ok: true }; } catch (err) { return { ok: false, error: 'Could not open the link.' }; }
+  });
+
   ipcMain.handle('rook:copy', (e, { text }) => {
     clipboard.writeText(String(text || ''));
     return { ok: true };
@@ -868,6 +925,53 @@ function registerIpc() {
     return { ok: !!r.ok, message: r.message, error: r.ok ? '' : r.message };
   });
 
+  ipcMain.handle('rook:lrwGet', () => {
+    if (mode === ABLITERATED) return { ok: true, off: true, line: 'Abliterated mode: Local Reach Workshop is off. Nothing is read or written.' };
+    const ws = lrwWorkspace.load();
+    return { ok: true, off: false, workspace: ws, money: Lrw.moneyView(ws), summary: Lrw.summaryText(ws), file: lrwWorkspace.filePath };
+  });
+
+  ipcMain.handle('rook:lrwSetSchedule', async (e, { time }) => {
+    if (mode === ABLITERATED) return { ok: false, error: 'Abliterated mode: Local Reach Workshop is off. Nothing is read or written.' };
+    const r = await lrwWorkspace.setScheduleTime(time);
+    if (r.ok) sendEvent({ type: 'lrwUpdated' });
+    return r;
+  });
+
+  ipcMain.handle('rook:lrwRunNow', async () => {
+    if (mode === ABLITERATED) return { ok: false, error: 'Abliterated mode: Local Reach Workshop is off. Nothing is read or written.' };
+    return runLrwTurn('manual');
+  });
+
+  ipcMain.handle('rook:lrwApproveSend', async (e, { id }) => {
+    if (mode === ABLITERATED) return { ok: false, error: 'Abliterated mode: Mail is off. Nothing is sent or saved.' };
+    if (busy || updating) return { ok: false, error: 'Wait for the current task to finish first.' };
+    const ws = lrwWorkspace.load();
+    const draft = (ws.drafts || []).find((d) => d.id === id);
+    if (!draft) return { ok: false, error: 'That draft was not found.' };
+    const runner = new Tools.ToolRunner({
+      memory, files, readers: Readers, keys, lrw: lrwWorkspace,
+      approve: (details) => askApproval(details && details.action, details),
+    });
+    const r = await LrwTools.run(runner, 'mail_send', { to: draft.to, subject: draft.subject, text: draft.text });
+    if (r && r.ok) {
+      await lrwWorkspace.update((w) => {
+        const d = w.drafts.find((x) => x.id === id);
+        if (d) d.status = 'sent';
+      });
+      sendEvent({ type: 'lrwUpdated' });
+    }
+    return { ok: !!(r && r.ok), message: r ? r.text : 'Nothing was sent.', error: r && !r.ok ? r.text : '' };
+  });
+
+  ipcMain.handle('rook:lrwOpenDemo', async (e, { file }) => {
+    if (mode === ABLITERATED) return { ok: false, error: 'Abliterated mode: Local Reach Workshop is off. Nothing is read or written.' };
+    const target = file && path.isAbsolute(String(file)) ? String(file) : path.join(docsDir(), path.basename(String(file || '')));
+    if (!file || !files.isInside(target) || !fs.existsSync(target)) return { ok: false, error: 'That demo page was not found in Rook\'s folder.' };
+    const err = await shell.openPath(target);
+    return err ? { ok: false, error: err } : { ok: true };
+  });
+
   ipcMain.handle('rookApproval:get', (e) => {
     const item = approvalWindows.get(e.sender.id);
     return item ? item.details : null;
@@ -881,6 +985,7 @@ function registerIpc() {
 
 let syncTimer = null;
 let controlTimer = null;
+let lrwTimer = null;
 function startControlTimer() {
   if (controlTimer) return;
   // Control tick checks Abliterated and signed-in first, and does nothing when the switch is off.
@@ -902,6 +1007,15 @@ function startSyncTimer() {
 }
 function stopSyncTimer() {
   if (syncTimer) { clearInterval(syncTimer); syncTimer = null; }
+}
+
+function startLrwTimer() {
+  if (lrwTimer) return;
+  lrwTimer = setInterval(() => {
+    if (win && !win.isDestroyed()) maybeAutoStartLrw();
+  }, 60000);
+  if (lrwTimer.unref) lrwTimer.unref();
+  setTimeout(() => { maybeAutoStartLrw(); }, 1500);
 }
 
 function createWindow() {
@@ -926,6 +1040,7 @@ function createWindow() {
   win.on('focus', () => {
     leftAt = 0;
     syncService.pull();
+    maybeAutoStartLrw();
     startSyncTimer();
     maybeCheckForUpdate('focus');
   });
@@ -957,6 +1072,7 @@ if (!gotSingleLock) {
 
 // Abliterated mode deletes its temp files and history when the app exits. Nothing is saved to memory.
 app.on('before-quit', () => {
+  if (lrwTimer) { clearInterval(lrwTimer); lrwTimer = null; }
   syncService.stop();
   stopSyncTimer();
   stopControlTimer();
@@ -975,6 +1091,7 @@ app.whenReady().then(() => {
   registerIpc();
   initWhatsNew();
   createWindow();
+  startLrwTimer();
   // Re-arm saved timers on every app start so they survive restarts.
   timerService.start();
   // Check for updates on app ready (throttled, never during a turn or a download).

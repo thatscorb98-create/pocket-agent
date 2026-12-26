@@ -11,8 +11,8 @@ android {
         applicationId = "com.corbin.pocketagent"
         minSdk = 26
         targetSdk = 35
-        versionCode = 44
-        versionName = "1.25.0"
+        versionCode = 45
+        versionName = "1.26.0"
         // Real GitHub API by default; a local stub can be set for emulator proof builds only.
         manifestPlaceholders["githubApiBase"] = System.getenv("ROOK_GITHUB_API_BASE") ?: "https://api.github.com"
         // Public releases API for in-app updates. Local test builds can override; CI uses GitHub.
@@ -34,6 +34,15 @@ android {
         buildConfigField("String", "NVIDIA_API_KEY", "\"$nvidiaKey\"")
         buildConfigField("String", "KITANI_API_KEY", "\"$kitaniKey\"")
         buildConfigField("String", "SYNC_KEY", "\"$syncKey\"")
+        // LRW money and mail keys from GitHub Actions secrets at build time only.
+        val stripeRestricted = esc(System.getenv("STRIPE_RESTRICTED_KEY") ?: "")
+        val stripeWebhook = esc(System.getenv("STRIPE_WEBHOOK_SECRET") ?: "")
+        val agentmailKey = esc(System.getenv("AGENTMAIL_API_KEY") ?: "")
+        val tavilyKey = esc(System.getenv("TAVILY_API_KEY") ?: "")
+        buildConfigField("String", "STRIPE_RESTRICTED_KEY", "\"$stripeRestricted\"")
+        buildConfigField("String", "STRIPE_WEBHOOK_SECRET", "\"$stripeWebhook\"")
+        buildConfigField("String", "AGENTMAIL_API_KEY", "\"$agentmailKey\"")
+        buildConfigField("String", "TAVILY_API_KEY", "\"$tavilyKey\"")
         // Local emulator test hook only. CI never sets FIXER_MOCK_BASE_URL, so release builds have "".
         val mockBase = esc(System.getenv("FIXER_MOCK_BASE_URL") ?: "")
         buildConfigField("String", "MOCK_BASE_URL", "\"$mockBase\"")

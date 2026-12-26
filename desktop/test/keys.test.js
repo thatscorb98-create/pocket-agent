@@ -9,7 +9,7 @@ const Endpoints = require('../src/lib/endpoints');
 
 test('keys come from environment variables and are trimmed', () => {
   const k = Keys.loadKeys({ GOOGLE_GEMINI_API_KEY: '  g-key ', NVIDIA_API_KEY: 'n-key', KITANI_API_KEY: 'k-key' }, {});
-  assert.deepEqual(k, { gemini: 'g-key', nvidia: 'n-key', kitani: 'k-key' });
+  assert.deepEqual(k, { gemini: 'g-key', nvidia: 'n-key', kitani: 'k-key', stripeRestricted: '', stripeWebhook: '', agentmail: '', tavily: '' });
 });
 
 test('env keys win over build-time generated keys, generated keys fill the gaps', () => {
@@ -22,7 +22,7 @@ test('env keys win over build-time generated keys, generated keys fill the gaps'
 
 test('missing keys are empty strings, never throw', () => {
   const k = Keys.loadKeys({}, {});
-  assert.deepEqual(k, { gemini: '', nvidia: '', kitani: '' });
+  assert.deepEqual(k, { gemini: '', nvidia: '', kitani: '', stripeRestricted: '', stripeWebhook: '', agentmail: '', tavily: '' });
   assert.deepEqual(Keys.normalEndpoints(k), []);
   assert.equal(Keys.abliteratedEndpoint(k), null);
 });
@@ -59,7 +59,7 @@ test('status lines never contain a key', () => {
   assert.match(s.normal, /Gemini \(gemini-3\.5-flash-lite\)/);
   assert.match(s.abliterated, /Kitani/);
   assert.equal(JSON.stringify(s).includes('SECRET'), false);
-  assert.deepEqual(s.present, { gemini: true, nvidia: false, kitani: true });
+  assert.deepEqual(s.present, { gemini: true, nvidia: false, kitani: true, stripeRestricted: false, stripeWebhook: false, agentmail: false, tavily: false });
 });
 
 test('endpoint helpers match the phone app', () => {

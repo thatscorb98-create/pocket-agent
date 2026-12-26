@@ -539,8 +539,8 @@ class DesktopMirror {
         }
       }
     } else if (kind === 'tasks') {
-      // Reserved laptop-control and bot-delegation records live in tasks but are not user tasks.
-      if (String(rec.id || '').startsWith('ctl-') || String(rec.id || '').startsWith('dlg-')) return;
+      // Reserved laptop-control, bot-delegation and LRW workspace records live in tasks but are not user tasks.
+      if (String(rec.id || '').startsWith('ctl-') || String(rec.id || '').startsWith('dlg-') || String(rec.id || '').startsWith('lrw-')) return;
       const old = localId != null ? num(localId) : null;
       if (rec.deleted) {
         if (old != null) { const n = db.tasks.length; db.tasks = db.tasks.filter((t) => t.id !== old); changed = db.tasks.length !== n; }

@@ -9,8 +9,9 @@ const Endpoints = require('./endpoints');
 const { looksLikeImage, mimeFor } = require('./files');
 const Keys = require('./keys');
 const Models = require('./models');
+const LrwTools = require('./lrw-tools');
 
-const TOOL_NAMES = ['open_url', 'remember', 'recall', 'list_files', 'read_file', 'write_file', 'make_file', 'make_image', 'open_file', 'delegate_to_bot', 'join_delegations', 'set_timer', 'list_timers', 'cancel_timer'];
+const TOOL_NAMES = ['open_url', 'remember', 'recall', 'list_files', 'read_file', 'write_file', 'make_file', 'make_image', 'open_file', 'delegate_to_bot', 'join_delegations', 'set_timer', 'list_timers', 'cancel_timer', ...LrwTools.LRW_TOOL_NAMES];
 
 const IMAGE_EDIT_SYSTEM =
   'You prepare one clean text-to-image prompt for the free image generator. ' +
@@ -100,7 +101,7 @@ async function rewriteEditPrompt(instruction, sourceBytes, mime, { keys = null, 
 }
 
 class ToolRunner {
-  constructor({ memory, files, readers, fetchImpl = fetch, imageBytes = null, imageEditBytes = null, onFileMade = null, openFile = null, docsDir = null, tempDir = null, delegation = null, keys = null, timers = null }) {
+  constructor({ memory, files, readers, fetchImpl = fetch, imageBytes = null, imageEditBytes = null, onFileMade = null, openFile = null, openDemo = null, docsDir = null, tempDir = null, delegation = null, keys = null, timers = null, lrw = null, approve = null }) {
     this.memory = memory;
     this.files = files;
     this.readers = readers;
@@ -115,12 +116,17 @@ class ToolRunner {
     this.tempDir = tempDir;
     this.delegation = delegation;
     this.timers = timers;
+    this.lrw = lrw;
+    this.approve = approve;
+    this.openDemo = openDemo;
   }
 
   async run(call) {
     const name = String((call && call.name) || '').trim();
     const a = (call && call.args && typeof call.args === 'object') ? call.args : {};
     try {
+      const lrwOut = await LrwTools.run(this, name, a);
+      if (lrwOut) return lrwOut;
       switch (name) {
         case 'remember': {
           const r = this.memory.remember(String(a.text || ''));

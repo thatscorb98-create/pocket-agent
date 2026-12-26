@@ -47,7 +47,10 @@ object SyncRules {
     fun isControlRecord(id: String): Boolean = id.startsWith("ctl-")
     /** Reserved bot-delegation records live in the tasks kind too, never in user tasks. */
     fun isDelegationRecord(id: String): Boolean = id.startsWith("dlg-")
-    fun isReservedTaskRecord(id: String): Boolean = isControlRecord(id) || isDelegationRecord(id)
+    /** Reserved Local Reach Workshop record lives in the tasks kind, never in user tasks. */
+    const val LRW_RECORD_ID = "lrw-workspace"
+    fun isLrwRecord(id: String): Boolean = id == LRW_RECORD_ID
+    fun isReservedTaskRecord(id: String): Boolean = isControlRecord(id) || isDelegationRecord(id) || isLrwRecord(id)
     fun recordId(deviceId: String, kind: String, localId: String): String = "$deviceId-$kind-$localId"
     fun chatRecordId(botId: Long): String = "chat-bot-$botId"
     fun rookBotRecordId(): String = "bot-${BotRules.ROOK_ID}"
@@ -864,6 +867,36 @@ object SyncManager {
             return !lastFailed
         }
         return true
+    }
+
+    /** Reads the synced Local Reach Workshop record. Abliterated always sees none. */
+    fun lrwWorkspaceRecord(): SyncRecord? {
+        if (incognito()) return null
+        val st = store ?: return null
+        return st.read("tasks").firstOrNull { SyncRules.isLrwRecord(it.id) && !it.deleted }
+    }
+
+    /**
+     * Writes the Local Reach Workshop record to the local sync store, then pushes when signed in.
+     * Never writes in Abliterated. A missing token still keeps the local record for a later sync.
+     */
+    fun queueLrwWorkspace(record: SyncRecord) {
+        if (!SyncRules.isLrwRecord(record.id)) return
+        if (incognito()) return
+        val st = store ?: return
+        scope.launch {
+            val wrote = mutex.withLock {
+                if (incognito()) false else {
+                    val map = LinkedHashMap<String, SyncRecord>()
+                    for (r in st.read("tasks")) map[r.id] = r
+                    map[record.id] = record
+                    st.write("tasks", map.values.toList())
+                    true
+                }
+            }
+            if (!wrote) return@launch
+            if (!GitHubSession.token().isNullOrBlank()) runOne("lrw")
+        }
     }
 
     suspend fun submitControlRecord(record: SyncRecord): Boolean {

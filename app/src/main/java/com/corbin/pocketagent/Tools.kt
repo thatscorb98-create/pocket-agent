@@ -88,6 +88,37 @@ object BrowserBridge {
         result ?: PageInfo(url, "", "", "Timed out after 60 seconds waiting for the browser to open.")
     }
 
+    /** Opens saved local HTML in the browser card. Never requires an internet request. */
+    suspend fun openHtml(displayUrl: String, html: String): PageInfo = lock.withLock {
+        val h = host
+        if (h != null) {
+            if (h is TakeoverHost) h.awaitTurn()
+            if (h is HtmlPreviewHost) {
+                return@withLock try {
+                    withContext(Dispatchers.Main) {
+                        withTimeoutOrNull(30_000) { h.loadHtml(displayUrl, html) }
+                    } ?: PageInfo(displayUrl, "", "", "Timed out waiting for the demo page to open.")
+                } catch (e: CancellationException) {
+                    throw e
+                } catch (e: Exception) {
+                    PageInfo(displayUrl, "", "", "Could not open the demo page: ${e.message ?: "unknown error"}")
+                }
+            }
+        }
+        val launcher = previewLauncher
+            ?: return@withLock PageInfo(displayUrl, "", "", "The in-chat browser is not ready. Go back to the chat and try again.")
+        val deferred = CompletableDeferred<PageInfo>()
+        synchronized(this) { initialWaiter = deferred }
+        main.post { launcher(displayUrl, html) }
+        val result = withTimeoutOrNull(30_000) { deferred.await() }
+        synchronized(this) { if (initialWaiter === deferred) initialWaiter = null }
+        result ?: PageInfo(displayUrl, "", "", "Timed out waiting for the demo page to open.")
+    }
+
+    /** MainActivity sets this to open the chat browser card with local HTML. */
+    @Volatile
+    var previewLauncher: ((String, String) -> Unit)? = null
+
     /** BrowserActivity calls this when its WebView has loaded the first page. */
     fun deliverInitial(info: PageInfo) {
         val d = synchronized(this) { val x = initialWaiter; initialWaiter = null; x }
@@ -266,8 +297,16 @@ class ToolRunner(
     private val visionOps: VisionOps = RealVisionOps,
     private val skillOps: SkillOps = RealSkillOps,
     private val onSkillUsed: ((String) -> Unit)? = null,
-    private val cloudOps: CloudOps? = null
+    private val cloudOps: CloudOps? = null,
+    private val lrwStore: LrwStore? = null,
+    private val incognito: () -> Boolean = { false }
 ) {
+    private val lrwTools: LrwToolbox = LrwToolbox(
+        store = lrwStore ?: LrwStore(java.io.File(files.docsDir.parentFile ?: files.docsDir, "lrw"), incognito),
+        files = files,
+        incognito = incognito
+    )
+
     suspend fun run(call: ToolCall): ToolResult {
         val a = call.args
         return try {
@@ -278,6 +317,10 @@ class ToolRunner(
                     "Error: ${call.name} is not allowed in a scheduled job. A scheduled job may use web, memory and readable file tools only; it may not use screen control, the microphone or the chat."
                 }
                 return ToolResult(why, false)
+            }
+            if (lrwTools.handles(call.name)) {
+                val r = lrwTools.run(call)
+                if (r != null) return r
             }
             when (call.name) {
                 "open_url" -> openUrl(a.optString("url", ""))
@@ -1113,7 +1156,7 @@ class ToolRunner(
                     }
                 }
                 else -> ToolResult(
-                    "Error: unknown tool '${call.name}'. Available tools: open_url, read_page, click, type_into, upload_file, scroll, wait_for, go_back, describe_screen, spawn_agent, send_message, read_inbox, delegate_to_bot, join_delegations, remember, recall, make_file, make_image, write_file, list_files, share_file, attach_files, notify, ask, set_timer, list_timers, cancel_timer, schedule_job, read_screen, tap_text, tap_xy, swipe, back, home, recents, open_app, read_sheet, summarize_sheet, read_image, extract_text, gmail_search, gmail_read, gmail_send, gmail_draft, calendar_list, calendar_create, calendar_update, calendar_delete, gcal_list, gcal_create, gcal_update, gcal_delete, drive_list, drive_search, drive_read, drive_download, drive_upload, drive_create_folder, drive_share_link, search_contacts, send_sms, open_sms_draft, share_message, create_task, list_tasks, pause_task, resume_task, run_task_now, delete_task, task_history, use_skill, save_skill, list_skills, github_list_repos, github_read_file, github_list_issues, github_read_issue, github_read_pull, github_create_issue, github_comment, github_close_issue, mcp_list_tools, mcp_call, request_payment, cloud_run.",
+                    "Error: unknown tool '${call.name}'. Available tools: open_url, read_page, click, type_into, upload_file, scroll, wait_for, go_back, describe_screen, spawn_agent, send_message, read_inbox, delegate_to_bot, join_delegations, remember, recall, make_file, make_image, write_file, list_files, share_file, attach_files, notify, ask, set_timer, list_timers, cancel_timer, schedule_job, read_screen, tap_text, tap_xy, swipe, back, home, recents, open_app, read_sheet, summarize_sheet, read_image, extract_text, gmail_search, gmail_read, gmail_send, gmail_draft, calendar_list, calendar_create, calendar_update, calendar_delete, gcal_list, gcal_create, gcal_update, gcal_delete, drive_list, drive_search, drive_read, drive_download, drive_upload, drive_create_folder, drive_share_link, search_contacts, send_sms, open_sms_draft, share_message, create_task, list_tasks, pause_task, resume_task, run_task_now, delete_task, task_history, use_skill, save_skill, list_skills, github_list_repos, github_read_file, github_list_issues, github_read_issue, github_read_pull, github_create_issue, github_comment, github_close_issue, mcp_list_tools, mcp_call, request_payment, cloud_run, web_search, stripe_payment_link, stripe_list_payments, stripe_get_payment, stripe_refund, mail_inbox, mail_read, mail_draft, mail_send, lrw_workspace_read, lrw_save_lead, lrw_make_demo, lrw_open_demo, lrw_save_draft, lrw_note.",
                     false
                 )
             }

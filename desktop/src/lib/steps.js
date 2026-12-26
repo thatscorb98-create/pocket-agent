@@ -101,6 +101,21 @@ function stepLabel(call) {
     case 'github_create_issue': return 'Opening a GitHub issue';
     case 'github_comment': return 'Writing a GitHub comment';
     case 'github_close_issue': return `Closing GitHub issue #${clean(a.number, 10)}`;
+    case 'web_search': return `Searching the web for: ${clean(a.query || a.q || '', 70)}`;
+    case 'stripe_payment_link': return `Making a payment link for $${clean(a.amount || '', 12)}: ${clean(a.description || a.for || '', 50)}`;
+    case 'stripe_list_payments': return 'Checking recent payments';
+    case 'stripe_get_payment': return `Reading payment: ${clean(a.id || a.payment_intent || '', 30)}`;
+    case 'stripe_refund': return `Refunding $${clean(a.amount || '', 12)} on ${clean(a.payment_intent || a.charge || a.id || '', 30)}`;
+    case 'mail_inbox': return "Reading Rook's own inbox";
+    case 'mail_read': return `Reading email: ${clean(a.id || a.message_id || '', 30)}`;
+    case 'mail_draft': return `Drafting email: ${clean(a.subject || '', 55)}`;
+    case 'mail_send': return `Sending email to: ${clean(a.to || a.recipient || '', 55)}`;
+    case 'lrw_workspace_read': return 'Reading Local Reach Workshop memory';
+    case 'lrw_save_lead': return `Saving lead: ${clean(a.name || a.business || '', 55)}`;
+    case 'lrw_make_demo': return `Building demo page: ${clean(a.lead || a.business || a.name || '', 55)}`;
+    case 'lrw_open_demo': return `Opening demo page: ${clean(a.file || a.name || a.lead || '', 55)}`;
+    case 'lrw_save_draft': return `Writing outreach draft: ${clean(a.subject || a.lead || '', 55)}`;
+    case 'lrw_note': return 'Saving what worked and what failed';
     default: return 'Working on the next step';
   }
 }
@@ -154,6 +169,30 @@ function resultLine(toolName, ok, text) {
     case 'write_file': return 'Saved';
     case 'use_skill': return 'Skill loaded';
     case 'ask': return 'Answered';
+    case 'web_search': {
+      const n = itemCount(raw);
+      return n ? `Found ${n} web results` : 'No results found';
+    }
+    case 'stripe_payment_link': return raw.includes('Denied:') ? 'Not created: denied' : 'Payment link ready';
+    case 'stripe_refund': return raw.includes('Denied:') ? 'Not refunded: denied' : 'Refund done';
+    case 'stripe_list_payments': {
+      const n = itemCount(raw);
+      return n ? `Found ${n} payment${n === 1 ? '' : 's'}` : 'No payments found';
+    }
+    case 'stripe_get_payment': return 'Payment loaded';
+    case 'mail_inbox': {
+      const n = itemCount(raw);
+      return n ? `Found ${n} message${n === 1 ? '' : 's'}` : 'Inbox empty';
+    }
+    case 'mail_read': return 'Email loaded';
+    case 'mail_draft': return 'Draft saved (not sent)';
+    case 'mail_send': return raw.includes('Denied:') ? 'Not sent: denied' : 'Email sent';
+    case 'lrw_save_lead': return raw.match(/Leads now: (\d+)/) ? `Lead saved (${raw.match(/Leads now: (\d+)/)[1]} total)` : 'Lead saved';
+    case 'lrw_make_demo': return 'Demo page saved';
+    case 'lrw_open_demo': return 'Demo page opened';
+    case 'lrw_save_draft': return raw.includes('Nothing was sent') ? 'Draft saved (not sent)' : 'Draft saved';
+    case 'lrw_note': return 'Note saved';
+    case 'lrw_workspace_read': return 'Workshop memory loaded';
     default: {
       const n = itemCount(raw);
       if (n) return `Found ${n} items`;

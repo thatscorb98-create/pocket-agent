@@ -252,6 +252,18 @@
             android:windowSoftInputMode="adjustResize" />
 
         <activity
+            android:name=".LrwActivity"
+            android:exported="false"
+            android:label="Local Reach Workshop"
+            android:windowSoftInputMode="adjustResize" />
+
+        <activity
+            android:name=".LrwDemoActivity"
+            android:exported="false"
+            android:label="Local Reach Workshop demo"
+            android:windowSoftInputMode="adjustResize" />
+
+        <activity
             android:name=".BrowserActivity"
             android:exported="false"
             android:label="Rook Browser"
