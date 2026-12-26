@@ -1,10 +1,12 @@
 package com.corbin.pocketagent
 
 import android.content.Context
+import android.app.Dialog
 import android.content.Intent
 import android.graphics.Canvas
 import android.graphics.Color
 import android.graphics.Paint
+import android.graphics.drawable.ColorDrawable
 import android.graphics.Typeface
 import android.net.Uri
 import android.os.Bundle
@@ -19,7 +21,6 @@ import android.widget.LinearLayout
 import android.widget.ScrollView
 import android.widget.TextView
 import android.widget.Toast
-import androidx.appcompat.app.AlertDialog
 import androidx.appcompat.app.AppCompatActivity
 import org.json.JSONArray
 import org.json.JSONObject
@@ -319,17 +320,16 @@ class DashboardActivity : AppCompatActivity() {
 
     private fun showDetail(key: String) {
         val det = DashboardRules.detail(ws, key, data)
-        val ink = 0xFF111827.toInt()
-        val scroll = ScrollView(this)
         val col = LinearLayout(this).apply {
             orientation = LinearLayout.VERTICAL
-            setPadding(dp(18), dp(14), dp(18), dp(8))
+            background = Ui.cardBackground(d, palette.cardTop, palette.cardBottom, palette.cardStroke, 16f)
+            setPadding(dp(18), dp(14), dp(18), dp(10))
         }
         col.addView(TextView(this).apply {
             text = det.optString("title")
             textSize = 17f
             setTypeface(typeface, Typeface.BOLD)
-            setTextColor(ink)
+            setTextColor(palette.textOnCard)
             setPadding(0, 0, 0, dp(8))
         })
         val items = det.optJSONArray("items") ?: JSONArray()
@@ -344,14 +344,14 @@ class DashboardActivity : AppCompatActivity() {
                 text = it.optString("title")
                 textSize = 15f
                 setTypeface(typeface, Typeface.BOLD)
-                setTextColor(ink)
+                setTextColor(palette.textOnCard)
             })
             val body = it.optString("body")
             if (body.isNotBlank()) {
                 val bodyView = TextView(this).apply {
                     text = body
                     textSize = 14f
-                    setTextColor(ink)
+                    setTextColor(if (url.isNotBlank()) palette.accentTop else palette.textSecondary)
                     setLineSpacing(dp(2).toFloat(), 1f)
                     if (url.isNotBlank()) {
                         paintFlags = paintFlags or Paint.UNDERLINE_TEXT_FLAG
@@ -363,31 +363,37 @@ class DashboardActivity : AppCompatActivity() {
             }
             if (url.isNotBlank()) item.setOnClickListener { openUrl(url) }
             col.addView(item)
-            col.addView(View(this).apply { setBackgroundColor(0xFFE5E7EB.toInt()) }, LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, dp(1)))
+            col.addView(View(this).apply { setBackgroundColor(palette.divider) }, LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, dp(1)))
         }
         if (items.length() == 0) {
             col.addView(TextView(this).apply {
                 text = det.optString("emptyReason").ifBlank { "No items are stored for this number." }
                 textSize = 14.5f
-                setTextColor(ink)
+                setTextColor(palette.textSecondary)
                 setLineSpacing(dp(2).toFloat(), 1f)
             })
         }
-        scroll.addView(col)
-        val dialog = AlertDialog.Builder(this)
-            .setView(scroll)
-            .setPositiveButton("Close", null)
-            .show()
-        styleDialogText(dialog)
-    }
-
-    private fun styleDialogText(dialog: androidx.appcompat.app.AlertDialog) {
-        val ink = 0xFF111827.toInt()
-        fun walk(v: View) {
-            if (v is TextView) v.setTextColor(ink)
-            if (v is ViewGroup) for (i in 0 until v.childCount) walk(v.getChildAt(i))
+        var dialog: Dialog? = null
+        val close = TextView(this).apply {
+            text = "CLOSE"
+            textSize = 14f
+            setTypeface(typeface, Typeface.BOLD)
+            setTextColor(palette.accentTop)
+            gravity = Gravity.END
+            setPadding(dp(12), dp(14), dp(4), dp(8))
+            isClickable = true
+            setOnClickListener { dialog?.dismiss() }
         }
-        dialog.window?.decorView?.let { walk(it) }
+        col.addView(close, LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT))
+        val scroll = ScrollView(this).apply { addView(col) }
+        val dlg = Dialog(this)
+        dialog = dlg
+        dlg.setContentView(scroll)
+        dlg.window?.setBackgroundDrawable(ColorDrawable(android.graphics.Color.TRANSPARENT))
+        dlg.show()
+        val w = (resources.displayMetrics.widthPixels * 0.94f).toInt()
+        dlg.window?.setLayout(w, ViewGroup.LayoutParams.WRAP_CONTENT)
+        dlg.setCanceledOnTouchOutside(true)
     }
 
     private fun openUrl(url: String) {
