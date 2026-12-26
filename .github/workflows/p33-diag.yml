@@ -34,11 +34,10 @@ jobs:
            for i in o.get('inboxes',[]) or []:
             safe={k:i.get(k) for k in ['inbox_id','email','display_name','client_id','created_at','pod_id'] if k in i}
             print(' inbox', json.dumps(safe))
-          c2,o2=call('POST','/v0/inboxes',{'username':'rook','display_name':'Rook','client_id':'rook-own-inbox-v1'})
-          print('CREATE username status',c2)
+          c2,o2=call('POST','/v0/inboxes',{'display_name':'Rook','client_id':'rook-own-inbox-v1'})
+          print('CREATE fallback status',c2)
           if isinstance(o2,dict):
-           print('create keys', sorted(o2.keys()))
-           safe={k:o2.get(k) for k in ['inbox_id','email','display_name','client_id','created_at','pod_id','detail','message','error'] if k in o2}
+           safe={k:o2.get(k) for k in ['inbox_id','email','display_name','client_id','created_at','pod_id','detail','message','name','code'] if k in o2}
            print(' created', json.dumps(safe))
            if not any(k in o2 for k in ['inbox_id','email']): print(' body', json.dumps(o2)[:800])
           else: print(' body', str(o2)[:800])
