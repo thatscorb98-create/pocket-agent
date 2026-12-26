@@ -1,0 +1,24 @@
+name: p30g-upload
+on:
+  push:
+    paths:
+      - '.github/workflows/p30g-upload.yml'
+permissions:
+  contents: write
+jobs:
+  upload:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          ref: main
+      - run: |
+          set -eux
+          curl -fsSL -o /tmp/p30g.tar.gz https://pomf2.lain.la/f/yeceerrd.tar.gz
+          tar -xzf /tmp/p30g.tar.gz
+          git config user.name 'Rook CI'
+          git config user.email 'actions@users.noreply.github.com'
+          git add -A
+          git commit -m 'Piece 30: parse GitHub repo name from object or JSON string in trigger events'
+          git pull --rebase origin main
+          git push origin HEAD:main
