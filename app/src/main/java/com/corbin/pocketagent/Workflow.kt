@@ -393,7 +393,7 @@ data class MeshLayout(
  */
 object MeshLayoutRules {
     const val NODE_W_DP = 170f
-    const val NODE_H_DP = 62f
+    const val NODE_H_DP = 70f
     const val GAP_X_DP = 18f
     const val GAP_Y_DP = 28f
     const val PAD_DP = 12f

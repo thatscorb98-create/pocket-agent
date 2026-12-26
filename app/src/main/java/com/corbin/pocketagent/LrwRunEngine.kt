@@ -64,6 +64,25 @@ class LrwRunEngine(private val context: Context) {
         var activeNode = "study"
         var runIndex = 0
 
+        fun markEarlierDone(nodeId: String) {
+            val w = WorkflowRules.find(ws, id) ?: return
+            val nodes = w.optJSONArray("nodes") ?: return
+            var target = -1
+            for (i in 0 until nodes.length()) if (nodes.optJSONObject(i)?.optString("id") == nodeId) { target = i; break }
+            if (target <= 0) return
+            var changed = false
+            for (i in 0 until target) {
+                val n = nodes.optJSONObject(i) ?: continue
+                val t = n.optString("type")
+                if (t != "wait_yes" && t != "payment_link" && WorkflowRules.mapStatus(n.optString("status")) == "waiting") {
+                    n.put("status", "done")
+                    if (n.optString("detail").isBlank()) n.put("detail", "Done")
+                    changed = true
+                }
+            }
+            if (changed) { WorkflowRules.saveWorkflow(ws, w); store.save(ws) }
+        }
+
         fun setRunning(nodeId: String, detail: String = "Running now") {
             if (activeNode != nodeId) {
                 val prev = activeNode
@@ -124,6 +143,7 @@ class LrwRunEngine(private val context: Context) {
                     currentTool = call.name
                     val node = WorkflowRules.mapToolToNode(call.name)
                     if (node != null && node != "study") {
+                        markEarlierDone(node)
                         val prev = activeNode
                         if (nodeStartedAt > 0L && prev != node) {
                             WorkflowRules.setNode(ws, id, prev, "done", "", System.currentTimeMillis() - nodeStartedAt)

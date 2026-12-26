@@ -13,7 +13,14 @@ Built and signed in the cloud by GitHub Actions. No desktop needed.
 
 The APK contains the built-in model keys, so keep the APK link to yourself.
 
-## What is in version 1.26.0
+## What is in version 1.27.0
+
+- **Workflows**: a Workflows screen and builder for your own flows (daily time, every N hours, on open or manual trigger; plain steps with one short label; add, remove, reorder, turn off). Local Reach Workshop is the default workflow and is editable the same way. Saved, synced, never written in Abliterated.
+- **Visual mesh**: a real canvas with rounded node boxes, curved arrows, reading-order layout with no overlaps, readable at 390x844. Nodes show live states (waiting, running with a moving mark, done, failed, skipped) and one-line last detail. Tap a node for its detail card and a link into the matching chat step. The mesh lights up while a run is going and holds 20 nodes. Normal black-blue, Abliterated dark red, no pink.
+- **Auto-start while closed**: on the phone an exact system alarm starts a foreground service with a notification, even when Rook is closed: at most one automatic run a day, 20 minute cap, skips with no network, never in Abliterated, comes back after reboot; opening Rook shows what it did. On Windows Rook stays in the tray when the window closes and Settings has a Start with Windows switch. The schedule and last automatic run show in the workspace.
+- **Repo and contact routes**: `local-reach-leads` does not exist on your GitHub; Rook keeps using the public `thatscorb98-create/local-reach-workshop` repo and never invents what LRW sells. When a lead has no email, the draft and approval card show the real contact route found (contact form URL, listed phone or listing). Rook never calls or sends by itself.
+
+## What was in version 1.26.0
 
 - **Local Reach Workshop**: a workspace inside Rook with its own memory (separate from chat memory): what the business sells, prices, Cleveland area, real leads, demos, drafts, what worked, what failed, and money in so far. It survives restart and syncs between phone and Windows.
 - **Plain money view**: total earned, pending, and real counts of leads, demos and drafts. It shows `$0.00` and zeros until real money or leads happen.

@@ -292,15 +292,16 @@ class WorkflowMeshView(context: Context, private val onNodeTap: (MeshBox) -> Uni
             textPaint.color = if (b.status == "skipped") palette.textSecondary else palette.textOnCard
             textPaint.textSize = titleSize
             val lines = wrapLabel(b.label, textPaint, textWidth, 2)
-            var y = r.top + 27f * density
-            for (line in lines) canvas.drawText(line, textLeft, y, textPaint)
-            if (lines.size > 1) y += 14f * density
+            var y = r.top + 24f * density
+            for (line in lines) {
+                canvas.drawText(line, textLeft, y, textPaint)
+                y += 14f * density
+            }
             detailPaint.color = if (b.status == "waiting") palette.warningText else palette.textSecondary
             detailPaint.textSize = detailSize
             val detail = ellipsize(b.detail, detailPaint, textWidth)
-            // Keep the detail line clear of the label and inside the box.
-            val detailY = (r.bottom - 10f * density).coerceAtLeast(y)
-            canvas.drawText(detail, textLeft, detailY, detailPaint)
+            // Detail line sits at the bottom, always clear of the label.
+            canvas.drawText(detail, textLeft, r.bottom - 10f * density, detailPaint)
         }
     }
 

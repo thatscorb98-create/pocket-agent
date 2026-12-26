@@ -2,6 +2,17 @@
 
 All versions of Rook (formerly Fixer) for Android (`com.corbin.pocketagent`). Newest first.
 
+## 1.27.0 / desktop 0.12.0 - 2026-12-26
+
+Piece 28: workflows Corbin can build himself, a live visual mesh canvas, closed-app auto-start, and real lead contact routes.
+
+- **Workflows screen (phone and desktop)**: list with name, trigger, last run and result, on/off switch and Run now. New/Edit builder with a trigger (daily at a time, every N hours, on open, manual) and plain steps (search the web, open a page, read a page, ask a model, make/edit a file, open a demo, write a mail draft, wait for yes, make a payment link) each with one short label. Steps can be added, removed, reordered and turned off. Local Reach Workshop is the editable default workflow. Saved in the synced workspace file, never written in Abliterated mode.
+- **Workflow mesh**: real canvas draws every enabled step as a rounded node and every link as a curved arrow in reading order, no overlaps, 2 columns on phone (390x844) and up to 4 on wide screens. Each node shows its short label, live state (waiting, running with a moving mark, done, failed, skipped) and one short last detail. Tap a node for a detail card (what, instruction, last result, duration, Show step in chat) with jump to the matching chat row. Layout recomputes only on structure or width change; holds 20 nodes; Normal dark black-blue, Abliterated dark red, no pink.
+- **Closed-app auto-start (phone)**: exact system alarm (`USE_EXACT_ALARM`, `setExactAndAllowWhileIdle`, `setAlarmClock` fallback) wakes a receiver that starts `LrwRunService` as a foreground service with an ongoing notification. At most one automatic run a day, 20 minute cap, skip when no network, never in Abliterated mode, rescheduled after reboot and after each run. Opening Rook after an automatic run shows its summary and step rows in chat and the schedule/last automatic run in the workspace and mesh.
+- **Desktop tray**: closing the window keeps Rook in the tray and keeps the daily run timer alive. Settings has a Start with Windows switch (login item with `--hidden`), and the workspace shows the schedule and last automatic run.
+- **Piece 27 gaps fixed**: `local-reach-leads` does not exist for Corbin's GitHub account; Rook keeps using the public `thatscorb98-create/local-reach-workshop` repo (verified real README, Website $349, Review replies $99, Social $199/month, Design $149, Cleveland/northeast Ohio, no sample data). No invented pitch, prices or offerings. When a lead has no email, the run prepares the real contact route found in the results (contact form URL, listed phone or listing) and shows it in the draft and approval card; Rook never calls or sends by itself.
+- **Version**: phone 1.27.0 (versionCode 46), desktop 0.12.0. Backup branch `backup-before-p28-workflow-mesh` at `56cc98f0d6e03e04d87392d78c50e6a58918ec67`.
+
 ## 1.26.0 / desktop 0.11.0 - 2026-12-26
 
 Piece 27: Local Reach Workshop money and memory half, real keys and tools, approval cards, auto-start, and workflow stored as nodes and links.

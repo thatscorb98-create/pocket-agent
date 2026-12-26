@@ -51,7 +51,6 @@ object LrwAlarmScheduler {
     fun nextAt(ws: JSONObject, now: Long): Long {
         val sched = ws.optJSONObject("schedule") ?: return 0L
         if (!sched.optBoolean("enabled", true)) return 0L
-        if (ModePrefs.isAbliteratedPrefs(ws)) return 0L
         val mins = LrwRules.timeMinutes(sched.optString("time", LrwRules.DEFAULT_TIME)) ?: return 0L
         val cal = Calendar.getInstance().apply {
             timeInMillis = now
@@ -75,7 +74,7 @@ object LrwAlarmScheduler {
         val app = context.applicationContext
         val am = alarmManager(app) ?: return 0L
         val workspace = ws ?: try { LrwStore(File(app.filesDir, "lrw")).load() } catch (e: Exception) { JSONObject() }
-        val at = nextAt(workspace, now)
+        val at = if (ModePrefs.isAbliterated(app)) 0L else nextAt(workspace, now)
         val prefs = app.getSharedPreferences(PREFS, Context.MODE_PRIVATE)
         if (at <= 0L) {
             try { am.cancel(pending(app)) } catch (e: Exception) { }
@@ -83,10 +82,16 @@ object LrwAlarmScheduler {
             return 0L
         }
         try {
-            if (Build.VERSION.SDK_INT >= 23) am.setAndAllowWhileIdle(AlarmManager.RTC_WAKEUP, at, pending(app))
-            else am.set(AlarmManager.RTC_WAKEUP, at, pending(app))
+            armExact(app, am, at)
             prefs.edit().putLong(K_NEXT, at).apply()
-        } catch (e: Exception) { return 0L }
+        } catch (e: Exception) {
+            // Fallback: setAlarmClock is always exact and exempt from background limits.
+            try {
+                val show = PendingIntent.getActivity(app, REQUEST_CODE + 1, Intent(app, MainActivity::class.java), PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_IMMUTABLE)
+                am.setAlarmClock(AlarmManager.AlarmClockInfo(at, show), pending(app))
+                prefs.edit().putLong(K_NEXT, at).apply()
+            } catch (e2: Exception) { return 0L }
+        }
         return at
     }
 
@@ -100,7 +105,16 @@ object LrwAlarmScheduler {
     }
 }
 
-private fun ModePrefs.isAbliteratedPrefs(ws: JSONObject): Boolean = false
+/** Uses exact-and-allow-while-idle so Android 14 allows the foreground service to start. */
+fun armExact(context: Context, am: AlarmManager, at: Long) {
+    val pi = PendingIntent.getBroadcast(
+        context, LrwAlarmScheduler.REQUEST_CODE,
+        Intent(context, LrwAlarmReceiver::class.java).setAction("com.corbin.pocketagent.LRW_ALARM"),
+        PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_IMMUTABLE
+    )
+    if (Build.VERSION.SDK_INT >= 23) am.setExactAndAllowWhileIdle(AlarmManager.RTC_WAKEUP, at, pi)
+    else am.setExact(AlarmManager.RTC_WAKEUP, at, pi)
+}
 
 /** Wakes on the daily alarm, checks safety rules, and starts the foreground run service. */
 class LrwAlarmReceiver : BroadcastReceiver() {
@@ -110,11 +124,8 @@ class LrwAlarmReceiver : BroadcastReceiver() {
         if (!LrwAlarmScheduler.hasNetwork(app)) {
             // Try again in 15 minutes; still capped to one run per day by lastRunDay.
             val am = app.getSystemService(Context.ALARM_SERVICE) as? AlarmManager
-            val i = Intent(app, LrwAlarmReceiver::class.java).setAction("com.corbin.pocketagent.LRW_ALARM")
-            val flags = PendingIntent.FLAG_UPDATE_CURRENT or (if (Build.VERSION.SDK_INT >= 23) PendingIntent.FLAG_IMMUTABLE else 0)
-            val pi = PendingIntent.getBroadcast(app, LrwAlarmScheduler.REQUEST_CODE, i, flags)
             try {
-                if (Build.VERSION.SDK_INT >= 23) am?.setAndAllowWhileIdle(AlarmManager.RTC_WAKEUP, System.currentTimeMillis() + 15 * 60_000L, pi)
+                if (am != null) armExact(app, am, System.currentTimeMillis() + 15 * 60_000L)
             } catch (e: Exception) { }
             return
         }
