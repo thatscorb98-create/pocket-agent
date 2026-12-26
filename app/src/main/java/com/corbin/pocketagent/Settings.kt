@@ -14,7 +14,7 @@ object BuiltInKeys {
         // Release builds from CI leave MOCK_BASE_URL empty, so this does nothing in production.
         val mock = BuildConfig.MOCK_BASE_URL.trim()
         if (mock.isNotEmpty()) return listOfNotNull(Endpoints.custom(mock, "mock-key", "mock-model"))
-        return Endpoints.normalAll(gemini, nvidia)
+        return Endpoints.normalAll(gemini, nvidia, kitani)
     }
 
     fun normalEndpoint(): Endpoint? = normalEndpoints().firstOrNull()

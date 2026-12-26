@@ -25,6 +25,8 @@ const Delegation = require('../lib/delegation');
 const Skills = require('../lib/skills');
 const LocalModel = require('../lib/local-model');
 const Updates = require('../lib/updates');
+const WhatsNew = require('../lib/whats-new');
+const Fallback = require('../lib/fallback');
 const Timers = require('../lib/timers');
 
 const VERSION = require('../../package.json').version;
@@ -77,6 +79,25 @@ let skippedVersion = Updates.readSkipped(skippedFile);
 let pendingUpdate = false;
 let updating = false;
 let update = { available: false, version: '', size: 0, name: '', downloadUrl: '', phase: 'idle', received: 0, total: 0, error: '' };
+// Auto update check throttle (piece 26): 10 minutes since last check, or 30 s away.
+let lastUpdateCheckAt = 0;
+let leftAt = 0;
+let pendingUpdateEmit = false;
+
+// "What's new" card after an update (piece 26). Notes are bundled, so it works offline.
+const whatsNewFile = path.join(appDataDir(), 'whats-new.json');
+let whatsNew = { show: false, version: VERSION, title: `What's new in Rook ${VERSION}`, notes: [] };
+function initWhatsNew() {
+  const seen = WhatsNew.readSeen(whatsNewFile);
+  const card = WhatsNew.card(seen, VERSION, 'NORMAL');
+  whatsNew = { show: card.show, version: card.version, title: card.title, notes: card.notes };
+  // Record the version now so the card is one-time even if Rook is closed first.
+  if (seen !== VERSION) WhatsNew.writeSeen(whatsNewFile, VERSION);
+}
+function publicWhatsNew() {
+  if (mode === ABLITERATED) return { show: false, version: VERSION, title: '', notes: [] };
+  return { show: !!whatsNew.show, version: whatsNew.version, title: whatsNew.title, notes: whatsNew.notes || [] };
+}
 
 // Chat history kept in memory for the open window. Normal is also saved to memory.json.
 // Abliterated keeps nothing on disk and is wiped when you leave the mode or close the app.
@@ -199,22 +220,29 @@ function emitUpdate() {
   sendEvent({ type: 'update', update: publicUpdate() });
 }
 
+function emitUpdateQuietWhileBusy() {
+  // Never put an update card in front of a running turn: show it when the turn ends.
+  if (busy && update.available) { pendingUpdateEmit = true; return; }
+  emitUpdate();
+}
+
 async function checkForUpdate() {
   if (updating) return { ok: true, update: publicUpdate() };
+  if (mode === ABLITERATED) return { ok: true, update: publicUpdate() };
   const r = await Updates.checkForUpdate(VERSION);
   if (r.error) {
     update = { ...update, phase: 'check-error', error: r.error };
-    emitUpdate();
+    if (!busy) emitUpdate();
     return { ok: false, error: r.error, update: publicUpdate() };
   }
   if (!r.available) {
     update = { available: false, version: '', size: 0, name: '', downloadUrl: '', phase: 'idle', received: 0, total: 0, error: '' };
-    emitUpdate();
+    emitUpdateQuietWhileBusy();
     return { ok: true, upToDate: true, update: publicUpdate() };
   }
   if (skippedVersion && Updates.compareVersions(r.version, skippedVersion) <= 0) {
     update = { available: false, version: r.version, size: r.size, name: r.name, downloadUrl: r.downloadUrl, phase: 'skipped', received: 0, total: 0, error: '' };
-    emitUpdate();
+    emitUpdateQuietWhileBusy();
     return { ok: true, skipped: true, update: publicUpdate() };
   }
   update = {
@@ -228,8 +256,19 @@ async function checkForUpdate() {
     total: r.size,
     error: '',
   };
-  emitUpdate();
+  emitUpdateQuietWhileBusy();
   return { ok: true, update: publicUpdate() };
+}
+
+/** Automatic check on ready, focus, activate and second-instance, throttled and quiet. */
+function maybeCheckForUpdate(reason) {
+  if (mode === ABLITERATED) return;
+  const okay = Updates.shouldCheck({
+    lastCheckAt: lastUpdateCheckAt, leftAt, now: Date.now(), busy, updating, mode,
+  });
+  if (!okay) return;
+  lastUpdateCheckAt = Date.now();
+  checkForUpdate().catch(() => {});
 }
 
 function schedulePendingUpdate() {
@@ -302,6 +341,7 @@ function state() {
     keys: st,
     localModel: localModel.info(),
     update: publicUpdate(),
+    whatsNew: publicWhatsNew(),
     sync: syncService.status(),
     control: controlService.uiState(),
     paths: { memory: path.join(appDataDir(), 'memory.json'), rookFolder: docsDir(), incognitoFolder: path.join(appDataDir(), 'incognito_files'), syncFolder: path.join(appDataDir(), 'sync'), controlFolder: path.join(appDataDir(), 'control') },
@@ -375,8 +415,8 @@ async function runDelegatedPiece(session, piece, depth, lineage, signal, parentI
     maxSteps: 8,
     chatImpl: Models.chat,
     signal,
-    onStepStart: (label) => { if (mode === NORMAL) sendEvent({ type: 'botStep', botId: Number(bot.id), state: 'running', label }); },
-    onStepEnd: (label, ok) => { if (mode === NORMAL) sendEvent({ type: 'botStep', botId: Number(bot.id), state: ok ? 'done' : 'failed', label }); },
+        onStepStart: (label, info) => { if (mode === NORMAL) sendEvent({ type: 'botStep', botId: Number(bot.id), state: 'running', label, thinking: (info && info.thinking) || '' }); },
+    onStepEnd: (label, ok, snippet, file, info) => { if (mode === NORMAL) sendEvent({ type: 'botStep', botId: Number(bot.id), state: ok ? 'done' : 'failed', label, text: (info && info.resultLine) || '' }); },
   });
   if (mode === ABLITERATED) throw new Error('Abliterated mode never stores handed-out pieces.');
   const result = String(out || '').trim();
@@ -461,14 +501,28 @@ async function runTurn(text, attachments, retry) {
       signal: abort.signal,
       onOfferSkill: (v) => { modelOffer = v === true; },
       onDelta: (t) => sendEvent({ type: 'delta', text: t }),
-      onStepStart: (label) => {
+      onStepStart: (label, info) => {
         if (isNormal) memory.touchTask(taskId, Memory.TASK_STATUS.WORKING, label);
-        sendEvent({ type: 'step', label, state: 'running' });
+        sendEvent({
+          type: 'step', label, state: 'running',
+          thinking: (info && info.thinking) || '', raw: (info && info.raw) || '',
+        });
       },
-      onStepEnd: (label, ok, snippet) => {
+      onStepEnd: (label, ok, snippet, file, info) => {
         turnSteps.push({ label, ok: !!ok });
         if (isNormal) memory.touchTask(taskId, Memory.TASK_STATUS.WORKING, label);
-        sendEvent({ type: 'step', label, state: ok ? 'done' : 'failed', text: String(snippet || '').slice(0, 300) });
+        sendEvent({
+          type: 'step', label, state: ok ? 'done' : 'failed',
+          text: (info && info.resultLine) || '',
+          thinking: (info && info.thinking) || '',
+          raw: (info && info.raw) || '',
+          rawResult: (info && info.rawResult) || String(snippet || '').slice(0, 300),
+        });
+      },
+      onModelSwitch: (line) => {
+        // One plain step line: why the model changed. No raw error text.
+        sendEvent({ type: 'step', label: line, state: 'running', thinking: '', raw: '', modelSwitch: true });
+        sendEvent({ type: 'step', label: line, state: 'done', text: '', thinking: '', raw: '', modelSwitch: true });
       },
     });
     const offer = Skills.shouldOfferSkill({
@@ -494,7 +548,9 @@ async function runTurn(text, attachments, retry) {
       sendEvent({ type: 'error', text: 'Stopped.' });
       return { ok: true };
     }
-    const err = 'Model call failed: ' + (e && e.message ? e.message : 'unknown error');
+    const err = (e && Fallback.isPlainFinal(e))
+      ? String(e.message)
+      : 'Model call failed: ' + (e && e.message ? e.message : 'unknown error');
     if (isNormal) memory.finishTask(taskId, Memory.TASK_STATUS.FAILED, err);
     if (mode === activeMode) {
       const list = sessions[activeMode];
@@ -508,6 +564,11 @@ async function runTurn(text, attachments, retry) {
     busy = false;
     abort = null;
     sendEvent({ type: 'done' });
+    // Show an update that was found during the turn now that the turn is over.
+    if (pendingUpdateEmit && !updating && mode === NORMAL) {
+      pendingUpdateEmit = false;
+      emitUpdate();
+    }
     // Push after each finished Normal turn, the same as the phone.
     if (isNormal) syncService.requestSync();
     schedulePendingUpdate();
@@ -529,6 +590,8 @@ function registerIpc() {
       closeApprovals();
       controlService.onAbliterated();
       files.wipeTemp();
+      whatsNew = { ...whatsNew, show: false };
+      update = { ...update, available: false, phase: update.phase === 'skipped' ? 'skipped' : 'idle' };
     } else {
       mode = next;
     }
@@ -538,6 +601,7 @@ function registerIpc() {
     }
     // Abliterated never fires or arms timers; leaving it re-arms and fires anything due.
     timerService.onModeChange(next === NORMAL);
+    if (next === NORMAL) maybeCheckForUpdate('mode');
     return { ok: true, wipedTemp: hadTemp && next === NORMAL, ...state() };
   });
 
@@ -643,6 +707,11 @@ function registerIpc() {
   ipcMain.handle('rook:settings', () => ({ ...state(), memoryPath: path.join(appDataDir(), 'memory.json') }));
 
   ipcMain.handle('rook:updateCheck', async () => checkForUpdate());
+
+  ipcMain.handle('rook:whatsNewClose', () => {
+    whatsNew = { ...whatsNew, show: false };
+    return { ok: true, whatsNew: publicWhatsNew() };
+  });
 
   ipcMain.handle('rook:updateStart', async () => startUpdate());
 
@@ -854,15 +923,37 @@ function createWindow() {
   win.setMenuBarVisibility(false);
   win.loadFile(path.join(__dirname, '..', 'renderer', 'index.html'));
   // Pull on open and on a short interval while the window is in front.
-  win.on('focus', () => { syncService.pull(); startSyncTimer(); });
-  win.on('blur', () => { stopSyncTimer(); });
-  win.on('closed', () => { stopSyncTimer(); win = null; });
+  win.on('focus', () => {
+    leftAt = 0;
+    syncService.pull();
+    startSyncTimer();
+    maybeCheckForUpdate('focus');
+  });
+  win.on('blur', () => { stopSyncTimer(); leftAt = Date.now(); });
+  win.on('closed', () => { stopSyncTimer(); leftAt = Date.now(); win = null; });
   syncService.pull();
   startControlTimer();
 }
 
 app.setName('Rook');
 if (process.platform === 'win32') app.setAppUserModelId('com.corbin.rook.desktop');
+
+// One Rook window: a second launch or shortcut focuses the open window and checks updates (throttled).
+const gotSingleLock = app.requestSingleInstanceLock();
+if (!gotSingleLock) {
+  app.quit();
+} else {
+  app.on('second-instance', () => {
+    if (win && !win.isDestroyed()) {
+      if (win.isMinimized()) win.restore();
+      win.show();
+      win.focus();
+    } else if (app.isReady()) {
+      createWindow();
+    }
+    maybeCheckForUpdate('second-instance');
+  });
+}
 
 // Abliterated mode deletes its temp files and history when the app exits. Nothing is saved to memory.
 app.on('before-quit', () => {
@@ -880,11 +971,19 @@ app.on('before-quit', () => {
 });
 
 app.whenReady().then(() => {
+  if (!gotSingleLock) return;
   registerIpc();
+  initWhatsNew();
   createWindow();
   // Re-arm saved timers on every app start so they survive restarts.
   timerService.start();
-  app.on('activate', () => { if (BrowserWindow.getAllWindows().length === 0) createWindow(); });
+  // Check for updates on app ready (throttled, never during a turn or a download).
+  maybeCheckForUpdate('ready');
+  app.on('activate', () => {
+    if (BrowserWindow.getAllWindows().length === 0) createWindow();
+    if (win && !win.isDestroyed()) { win.show(); win.focus(); }
+    maybeCheckForUpdate('activate');
+  });
 });
 
 app.on('window-all-closed', () => {

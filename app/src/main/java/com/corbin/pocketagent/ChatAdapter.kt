@@ -340,11 +340,14 @@ class ChatAdapter : RecyclerView.Adapter<RecyclerView.ViewHolder>() {
                 }
             }
             is UiItem.Step -> {
-                val card = holder.itemView.findViewById<LinearLayout>(R.id.card)
-                card.background = null
-                card.elevation = 0f
-                val icon = holder.itemView.findViewById<ImageView>(R.id.stepIcon)
-                val tv = holder.itemView.findViewById<TextView>(R.id.stepText)
+                val row = holder.itemView
+                row.visibility = View.VISIBLE
+                val icon = row.findViewById<ImageView>(R.id.stepIcon)
+                val tv = row.findViewById<TextView>(R.id.stepText)
+                val thinking = row.findViewById<TextView>(R.id.stepThinking)
+                val result = row.findViewById<TextView>(R.id.stepResult)
+                val toggle = row.findViewById<TextView>(R.id.stepDetailToggle)
+                val detail = row.findViewById<TextView>(R.id.stepDetail)
                 when (item.state) {
                     StepState.RUNNING -> {
                         icon.setImageResource(R.drawable.ic_chevron_right)
@@ -362,7 +365,25 @@ class ChatAdapter : RecyclerView.Adapter<RecyclerView.ViewHolder>() {
                 tv.text = item.label
                 tv.setTextColor(palette.stepText)
                 tv.visibility = if (item.label.isBlank()) View.GONE else View.VISIBLE
-                card.visibility = if (item.label.isBlank()) View.GONE else View.VISIBLE
+                thinking.text = item.thinking
+                thinking.setTextColor(palette.textSecondary)
+                thinking.visibility = if (item.thinking.isBlank()) View.GONE else View.VISIBLE
+                result.text = item.result
+                result.setTextColor(if (item.state == StepState.FAILED) palette.errorText else palette.textSecondary)
+                result.visibility = if (item.result.isBlank()) View.GONE else View.VISIBLE
+                val rawText = item.raw.trim()
+                toggle.setTextColor(palette.textSecondary)
+                toggle.visibility = if (rawText.isBlank()) View.GONE else View.VISIBLE
+                detail.text = rawText
+                detail.setTextColor(palette.textSecondary)
+                detail.visibility = View.GONE
+                toggle.text = "Details"
+                toggle.setOnClickListener {
+                    val open = detail.visibility == View.VISIBLE
+                    detail.visibility = if (open) View.GONE else View.VISIBLE
+                    toggle.text = if (open) "Details" else "Hide details"
+                }
+                row.visibility = if (item.label.isBlank()) View.GONE else View.VISIBLE
             }
             is UiItem.Ask -> {
                 val card = holder.itemView.findViewById<LinearLayout>(R.id.card)

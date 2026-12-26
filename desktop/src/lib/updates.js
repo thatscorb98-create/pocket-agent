@@ -172,7 +172,25 @@ function writeSkipped(file, version) {
   }
 }
 
+const TEN_MINUTES = 10 * 60 * 1000;
+const AWAY_30S = 30 * 1000;
+
+/**
+ * Throttle rule for automatic update checks (piece 26): check when 10 minutes passed since
+ * the last check, or the window was away for at least 30 seconds. Never during a turn or a
+ * download. Pure, so it is easy to test.
+ */
+function shouldCheck({ lastCheckAt = 0, leftAt = 0, now = Date.now(), busy = false, updating = false, mode = 'NORMAL' } = {}) {
+  if (busy || updating) return false;
+  if (String(mode).toUpperCase() === 'ABLITERATED') return false;
+  if (!lastCheckAt) return true;
+  if (now - lastCheckAt >= TEN_MINUTES) return true;
+  if (leftAt && now - leftAt >= AWAY_30S) return true;
+  return false;
+}
+
 module.exports = {
   REPO, ASSET_PREFIX, apiBase, describeError, parseVersion, compareVersions, pickUpdate,
   checkForUpdate, downloadUpdate, installerScript, runInstaller, readSkipped, writeSkipped,
+  shouldCheck, TEN_MINUTES, AWAY_30S,
 };

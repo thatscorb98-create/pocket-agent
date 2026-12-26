@@ -4,7 +4,7 @@ import android.util.Log
 import kotlinx.coroutines.delay
 import org.json.JSONObject
 
-data class ToolCall(val name: String, val args: JSONObject)
+data class ToolCall(val name: String, val args: JSONObject, val thinking: String = "")
 
 sealed class ParsedReply {
     data class Final(val text: String, val offerSkill: Boolean = false) : ParsedReply()
@@ -101,6 +101,7 @@ Other tools:
 
 How to reply:
 - To call a tool, reply with ONLY one JSON object and nothing else: {"tool": "type_into", "args": {"field": "Customer name", "text": "Corbin"}}
+- When you call a tool, you may add one short "thinking" line in your own words saying why you are doing this step, for example {"thinking": "I need the shop menu", "tool": "open_url", "args": {"url": "https://..."}}. Keep it under 12 words. It is shown to Corbin above the step.
 - One tool call per reply. You will then get a message that starts with TOOL RESULT.
 - For a web job: open_url, then read_page to see the real field and button names, then type_into or click one at a time, then read_page again to check the result.
 - If open_url fails or the page shows an error or a rejected request, do not blame the site: try another URL or the next search result, and keep going until you reach the right page.
@@ -184,7 +185,11 @@ class Agent(private val client: ModelClient) {
         onStepStart: (String) -> Unit,
         onStepEnd: (String, Boolean, String) -> Unit,
         requireWeb: Boolean = false,
-        hardStopMs: Long = 0L
+        hardStopMs: Long = 0L,
+        onModelSwitch: (String) -> Unit = {},
+        onStepDetail: (String, String, String) -> Unit = { _, _, _ -> },
+        onStepResult: (String, String, Boolean) -> Unit = { _, _, _ -> },
+        retryDelayMs: Long = 900L
     ): String {
         val startedAt = System.currentTimeMillis()
         val messages = history.toMutableList()
@@ -201,18 +206,20 @@ class Agent(private val client: ModelClient) {
         val navigationTools = setOf("open_url", "click", "go_back", "type_into", "upload_file")
         val webTools = setOf("open_url", "read_page", "click", "type_into", "scroll", "go_back", "describe_screen")
 
-        fun isRetryable(e: ModelException): Boolean {
-            val m = (e.message ?: "").lowercase()
-            return m.contains("429") || m.contains("quota") || m.contains("rate limit") || m.contains("rate-limit") ||
-                m.contains("503") || m.contains("500") || m.contains("502") || m.contains("504") ||
-                m.contains("high demand") || m.contains("overloaded") || m.contains("timeout") || m.contains("temporar")
-        }
+        // Failed providers are skipped for the rest of this turn, so they can never loop.
+        val failedThisTurn = mutableSetOf<String>()
+        var lastProvider: String? = null
+        var lastMessage: String? = null
 
         suspend fun askModel(): String {
-            val first = active
-            val order = if (first != null) listOf(first) + endpoints.filter { it != first } else endpoints
-            var last: ModelException? = null
-            for (ep in order) {
+            val ordered = FallbackRules.order(active, endpoints)
+            while (true) {
+                val candidates = FallbackRules.remaining(ordered, failedThisTurn)
+                if (candidates.isEmpty()) {
+                    throw ModelException(lastMessage ?: "No model endpoint is configured.")
+                }
+                val ep = candidates.first()
+                lastProvider = ep.displayName
                 for (attempt in 0..1) {
                     try {
                         val reply = client.chat(ep, system, messages)
@@ -220,17 +227,21 @@ class Agent(private val client: ModelClient) {
                         safeLog("using provider=${ep.provider} model=${ep.model}")
                         return reply
                     } catch (e: ModelException) {
-                        last = e
-                        safeLog("provider=${ep.provider} failed attempt=${attempt + 1}: ${e.message?.take(160)}")
-                        if (attempt == 0 && isRetryable(e)) {
-                            delay(1800L * (attempt + 1))
+                        lastMessage = e.message ?: "unknown error"
+                        safeLog("provider=${ep.provider} failed attempt=${attempt + 1}: ${lastMessage?.take(160)}")
+                        if (attempt == 0 && FallbackRules.isRetryable(lastMessage)) {
+                            if (retryDelayMs > 0L) delay(retryDelayMs)
                             continue
                         }
                         break
                     }
                 }
+                failedThisTurn.add(FallbackRules.key(ep))
+                val next = FallbackRules.remaining(FallbackRules.order(active, endpoints), failedThisTurn).firstOrNull()
+                if (next == null) throw ModelException(lastMessage ?: "unknown error")
+                onModelSwitch(FallbackRules.switchLine(ep.displayName, lastMessage, next.displayName))
             }
-            throw last ?: ModelException("No model endpoint is configured.")
+            throw ModelException(lastMessage ?: "No model endpoint is configured.")
         }
 
         fun lookupRealUrl(raw: String): Pair<String, String>? {
@@ -281,11 +292,12 @@ class Agent(private val client: ModelClient) {
                 askModel()
             } catch (e: ModelException) {
                 if (requireWeb) throw e
+                val plainLine = FallbackRules.finalLine(lastProvider, lastMessage ?: e.message)
                 val helperFacts = messages.lastOrNull { it.content.startsWith("TOOL RESULT") && it.content.contains("Helper '") }
                 if (helperFacts != null) {
-                    return "I could not reach the model at the end (${e.message ?: "unknown error"}).\nHere is what the team already returned:\n" + plainAnswer(helperFacts.content.removePrefix("TOOL RESULT").take(1800)) + "\n\nNot covered: the final comparison because every model endpoint was busy or rate limited."
+                    return "$plainLine\nHere is what the team already returned:\n" + plainAnswer(helperFacts.content.removePrefix("TOOL RESULT").take(1800)) + "\n\nNot covered: the final comparison because no model could answer."
                 }
-                return "I could not reach the model: ${e.message ?: "unknown error"}"
+                return plainLine
             }
             when (val parsed = parseReply(reply)) {
                 is ParsedReply.Final -> {
@@ -316,7 +328,8 @@ class Agent(private val client: ModelClient) {
                     return out
                 }
                 is ParsedReply.Tool -> {
-                    val label = describe(parsed.call)
+                    val label = describe(parsed.call, parsed.call.thinking)
+                    val rawDetail = parsed.call.name + " " + parsed.call.args.toString()
                     val isMainWait = parsed.call.name == "read_inbox" && !requireWeb
                     val repeatedMainWait = isMainWait && teamWaitUsed
                     val freeWait = parsed.call.name == "read_inbox" && (!isMainWait || teamWaitUsed)
@@ -347,10 +360,16 @@ class Agent(private val client: ModelClient) {
                     val result = if (skipReason.isNotBlank()) {
                         if (cached != null) ToolResult(cached, true) else ToolResult(skipReason, true)
                     } else {
-                        if (!freeWait) onStepStart(label)
+                        if (!freeWait) {
+                            onStepDetail(label, parsed.call.thinking, rawDetail)
+                            onStepStart(label)
+                        }
                         if (parsed.call.name in webTools) usedWeb = true
                         val r = tools.run(parsed.call)
-                        if (!freeWait) onStepEnd(label, r.ok, r.text)
+                        if (!freeWait) {
+                            onStepResult(label, StepRules.resultLine(parsed.call.name, r.ok, r.text), r.ok)
+                            onStepEnd(label, r.ok, r.text)
+                        }
                         if (parsed.call.name == "read_page") seen[actionKey] = r.text
                         if (parsed.call.name == "scroll") lastScroll = parsed.call.args.optString("direction", "down").trim().lowercase().ifBlank { "down" }
                         if (isMainWait) teamWaitUsed = true
@@ -385,15 +404,8 @@ class Agent(private val client: ModelClient) {
         }
     }
 
-    private fun describe(call: ToolCall): String {
-        if (call.name == "make_image") {
-            val source = call.args.optString("source", call.args.optString("image", "")).trim()
-            val prompt = call.args.optString("prompt", call.args.optString("text", "")).trim().replace(Regex("\\s+"), " ").take(80)
-            return if (source.isNotEmpty()) "Editing the picture: $prompt" else "Making the picture: $prompt"
-        }
-        val args = call.args.toString().take(160)
-        return if (call.args.length() == 0) call.name else "${call.name} $args"
-    }
+    /** Plain human step title. The tool name and raw JSON are never shown here. */
+    private fun describe(call: ToolCall, thinking: String = ""): String = StepRules.label(call)
 
     companion object {
         /** Removes markdown stars and heading hashes so chat answers stay plain text. */
@@ -449,7 +461,8 @@ class Agent(private val client: ModelClient) {
                 val args = obj.optJSONObject("args")
                     ?: obj.optJSONObject("arguments")
                     ?: obj  // allows flat form: {"tool":"open_url","url":"..."}
-                return ParsedReply.Tool(ToolCall(tool, args))
+                val thinking = obj.optString("thinking", obj.optString("reason", "")).trim().take(140)
+                return ParsedReply.Tool(ToolCall(tool, args, thinking))
             }
             if (obj.has("final")) {
                 val f = obj.optString("final", "").trim()

@@ -34,7 +34,8 @@ function loadSyncKey(env = process.env, generated = readGenerated()) {
 }
 
 function normalEndpoints(keys) {
-  return Endpoints.normalAll(keys.gemini, keys.nvidia);
+  // Gemini first, then NVIDIA, then Kitani as the last free fallback (piece 26).
+  return Endpoints.normalAll(keys.gemini, keys.nvidia, keys.kitani);
 }
 
 function abliteratedEndpoint(keys, localEndpoint) {

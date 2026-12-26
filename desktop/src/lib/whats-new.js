@@ -1,0 +1,70 @@
+'use strict';
+// "What's new" after an update (piece 26). Notes are bundled with the app, so the card
+// works with no network. It is shown once per version, Normal mode only.
+
+const fs = require('node:fs');
+const path = require('node:path');
+
+const NOTES = {
+  '0.10.1': [
+    'If a model does not answer, Rook retries once, then switches to another model (Gemini, then NVIDIA, then Kitani) and keeps going.',
+    'Steps now show in plain words, with the model\'s own short thinking above them and a short result line after.',
+    'Tap Details on a step to see the technical text for debugging. It stays closed by default.',
+    'Rook checks for updates when you open the window or come back to it, and never during a job or a download.',
+    'This What\'s new card shows once after an update.',
+  ],
+  '0.10.0': [
+    'Timers and reminders on Windows: set one-shot or repeating timers in chat.',
+    'New Timers tab with Pause, Resume, Test now and Delete.',
+    'Rook shows a Windows notification when a timer fires.',
+  ],
+};
+
+const DEFAULT_NOTES = ['Small fixes and improvements.'];
+
+function notesFor(version) {
+  const v = String(version || '').trim();
+  const list = NOTES[v];
+  return Array.isArray(list) && list.length ? list.slice() : DEFAULT_NOTES.slice();
+}
+
+/** Only show when an older version was seen before, the version changed, and mode is Normal. */
+function shouldShow(seenVersion, currentVersion, mode) {
+  const seen = String(seenVersion || '').trim();
+  const cur = String(currentVersion || '').trim();
+  if (!seen || !cur) return false;
+  if (seen === cur) return false;
+  if (String(mode || '').toUpperCase() === 'ABLITERATED') return false;
+  return true;
+}
+
+function card(seenVersion, currentVersion, mode) {
+  const cur = String(currentVersion || '').trim();
+  const show = shouldShow(seenVersion, cur, mode);
+  return {
+    show,
+    version: cur,
+    title: `What's new in Rook ${cur}`,
+    notes: show ? notesFor(cur) : [],
+  };
+}
+
+function readSeen(file) {
+  try {
+    const o = JSON.parse(fs.readFileSync(file, 'utf8'));
+    return o && typeof o.version === 'string' ? o.version : '';
+  } catch (e) {
+    return '';
+  }
+}
+
+function writeSeen(file, version) {
+  try {
+    fs.mkdirSync(path.dirname(file), { recursive: true });
+    fs.writeFileSync(file, JSON.stringify({ version: String(version || '') }) + '\n', 'utf8');
+  } catch (e) {
+    // The card still works for this run.
+  }
+}
+
+module.exports = { NOTES, DEFAULT_NOTES, notesFor, shouldShow, card, readSeen, writeSeen };

@@ -98,6 +98,18 @@ test('installerScript waits for the silent installer then starts Rook again', ()
   assert.match(s, /start "" "C:\\Users\\Corbin\\AppData\\Local\\Programs\\Rook\\Rook\.exe"/);
 });
 
+test('auto check throttle: 10 minutes since last check or 30 seconds away, never during busy or update', () => {
+  const T0 = 1000000;
+  assert.equal(Updates.shouldCheck({ lastCheckAt: 0, leftAt: 0, now: T0, busy: false, updating: false }), true);
+  assert.equal(Updates.shouldCheck({ lastCheckAt: T0, leftAt: 0, now: T0 + 60 * 1000 }), false);
+  assert.equal(Updates.shouldCheck({ lastCheckAt: T0, leftAt: 0, now: T0 + 10 * 60 * 1000 }), true);
+  assert.equal(Updates.shouldCheck({ lastCheckAt: T0, leftAt: T0 + 20 * 1000, now: T0 + 45 * 1000 }), false);
+  assert.equal(Updates.shouldCheck({ lastCheckAt: T0, leftAt: T0 + 20 * 1000, now: T0 + 50 * 1000 }), true);
+  assert.equal(Updates.shouldCheck({ lastCheckAt: 0, busy: true, now: T0 }), false);
+  assert.equal(Updates.shouldCheck({ lastCheckAt: 0, updating: true, now: T0 }), false);
+  assert.equal(Updates.shouldCheck({ lastCheckAt: 0, mode: 'ABLITERATED', now: T0 }), false);
+});
+
 test('Skip remembers one version until a newer one appears', () => {
   const root = fs.mkdtempSync(path.join(os.tmpdir(), 'rook-skip-'));
   try {

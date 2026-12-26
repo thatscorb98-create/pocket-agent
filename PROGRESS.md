@@ -2,6 +2,20 @@
 
 Newest first. Each entry says what changed, what passed, and what is open.
 
+## 2026-12-26 - Piece 26: model fallback, readable steps, update check on return, What's new card (phone v1.25.0, desktop v0.10.1)
+
+Status: built, phone unit tests green; CI and releases pending at time of writing.
+
+Done:
+1. Backup branch `backup-before-p26-update-fallback` created at live main `030565f36a3f252d1830885cd4cce739e431b2ed` before any edit.
+2. Phone fallback: `FallbackRules.kt` (chosen, then Gemini, NVIDIA, Kitani; skip failed this turn; plain switch and final lines), `Endpoints.normalAll` adds Kitani to Normal fallback order, `Agent.askModel` retries once then switches, adds one plain step line per switch, never loops, Abliterated keeps its own single endpoint only.
+3. Phone readable steps: `StepRules.kt` plain labels and result lines for all tools; `UiItem.Step` gains `thinking`, `result`, `raw`; `item_step.xml` shows thinking above the row, short result below, and a closed-by-default `Details` toggle; `ChatAdapter` binds and toggles it; `Agent.parseReply` reads optional `thinking`/`reason`; prompt asks for a short thinking line.
+4. Phone update check and What's new: `UpdateRules.kt` throttle (10 minutes or 30 seconds away), Skip rule, one-time rule, CHANGELOG parser; `ReleaseNotes.kt` bundled offline notes for 1.25.0; `MainActivity` checks on create and resume, pauses without interrupting turns or downloads, logs `RookUpdate`, adds Skip, shows no update or What's new card in Abliterated, and shows the What's new card once per version with Close.
+5. Desktop 0.10.1: `fallback.js`, `steps.js`, `whats-new.js`; `agent.js` retry/switch/skip and thinking; `endpoints.js`/`keys.js` add Kitani to Normal fallback; `updates.js` and `main.js` check on ready, focus, activate/second-instance, defer during work, honour Skip, single instance; renderer plain steps with thinking, result line and closed Details toggle; What's new card; tests.
+6. Tests: phone `Piece26Test.kt` (12 tests) and full `testDebugUnitTest` 324 tests pass; desktop full `node --test` 117 tests (114 pass, 3 existing smoke skipped, 0 fail).
+
+Open: CI, release assets, emulator proofs and PROOF-v1250.md.
+
 ## 2026-12-26 - Piece 25: Grok Bot parity audit, timers, team reliability (phone v1.24.0, desktop v0.10.0)
 
 Status: built, tests pass, phone timer proof on emulator at 390x844; CI and release pending at time of writing.

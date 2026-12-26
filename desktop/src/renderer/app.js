@@ -34,6 +34,7 @@ let sheetInfo = null;
 let updateState = null;
 let updateDismissed = false;
 let updateDismissedVersion = '';
+let whatsNewState = { show: false, version: '', title: '', notes: [] };
 
 function el(tag, cls, text) {
   const n = document.createElement(tag);
@@ -68,6 +69,9 @@ function applyMode(modeName) {
   } else {
     notice.classList.add('hidden');
   }
+  // Abliterated never shows the update card or the What's new card.
+  if (typeof renderUpdate === 'function') renderUpdate();
+  if (typeof renderWhatsNew === 'function') renderWhatsNew();
   $('attachStatus').classList.toggle('hidden', pendingAttachments.length === 0);
   renderAttachStatus();
 }
@@ -79,11 +83,24 @@ function fmtBytes(n) {
   return v + ' bytes';
 }
 
+function renderWhatsNew() {
+  const wrap = $('whatsNewWrap');
+  if (!wrap) return;
+  const w = whatsNewState || {};
+  const visible = mode === 'NORMAL' && !!w.show;
+  wrap.classList.toggle('hidden', !visible);
+  if (!visible) return;
+  $('whatsNewTitle').textContent = w.title || `What's new in Rook ${w.version || ''}`.trim();
+  const list = $('whatsNewList');
+  list.innerHTML = '';
+  for (const line of (w.notes || [])) list.appendChild(el('li', null, line));
+}
+
 function renderUpdate() {
   const wrap = $('updateWrap');
   if (!wrap) return;
   const u = updateState;
-  const visible = !!(u && u.available && !updateDismissed);
+  const visible = !!(mode !== 'ABLITERATED' && u && u.available && !updateDismissed);
   wrap.classList.toggle('hidden', !visible);
   if (!visible) return;
   $('updateTitle').textContent = `Rook ${u.version} is ready`;
@@ -301,17 +318,33 @@ function addSkillOffer(info) {
   scrollToBottom();
 }
 
-function addStep(label, state, snippet) {
+function addStep(label, state, opts) {
+  const o = opts || {};
   const row = el('div', 'step-row ' + state);
   const icon = el('span', 'step-icon');
   icon.innerHTML = state === 'done' ? ICONS.check : state === 'failed' ? ICONS.close : ICONS.chevron;
-  const txt = el('span', 'step-label', label + (state === 'running' ? '' : state === 'done' ? '' : ' (failed)'));
+  const body = el('div', 'step-body');
+  if (o.thinking) body.appendChild(el('div', 'step-thinking', o.thinking));
+  const main = el('div', 'step-main');
+  const txt = el('span', 'step-label', label + (state === 'failed' ? ' (failed)' : ''));
+  main.appendChild(txt);
+  const rawText = [o.raw, o.rawResult].filter(Boolean).join('\n');
+  let rawEl = null;
+  if (rawText) {
+    const toggle = el('button', 'step-toggle', 'Details');
+    toggle.type = 'button';
+    rawEl = el('pre', 'step-raw hidden', rawText);
+    toggle.onclick = () => rawEl.classList.toggle('hidden');
+    main.appendChild(toggle);
+  }
+  body.appendChild(main);
+  if (state !== 'running' && o.text) body.appendChild(el('div', 'step-result', o.text));
+  if (rawEl) body.appendChild(rawEl);
   row.appendChild(icon);
-  row.appendChild(txt);
-  if (state !== 'running' && snippet && state === 'failed') row.appendChild(el('span', 'muted', ' — ' + snippet));
+  row.appendChild(body);
   $('messages').appendChild(row);
   scrollToBottom();
-  return { row, txt, label };
+  return { row, txt, label, body, rawEl };
 }
 
 const viewerState = { zoom: 1, x: 0, y: 0, img: null, dragging: false, sx: 0, sy: 0 };
@@ -603,18 +636,48 @@ function handleEvent(ev) {
     if (ev.state === 'running') {
       if (live && !live.t.textContent.trim()) { live.row.remove(); live = null; }
       live = null;
-      const s = addStep(ev.label, 'running');
+      const s = addStep(ev.label, 'running', { thinking: ev.thinking || '', raw: ev.raw || '' });
       live = { row: s.row, t: { textContent: '' }, step: s };
     } else if (ev.state === 'done' || ev.state === 'failed') {
-      // Update the matching running step row.
+      // Update the first matching running step row.
       const all = [...$('messages').querySelectorAll('.step-row.running')];
       for (const r of all) {
         const labelEl = r.querySelector('.step-label');
-        if (labelEl && labelEl.textContent === ev.label) {
+        const plainLabel = labelEl ? labelEl.textContent.replace(/ \(failed\)$/, '') : '';
+        if (labelEl && plainLabel === ev.label) {
           r.classList.remove('running');
           r.classList.add(ev.state);
           r.querySelector('.step-icon').innerHTML = ev.state === 'done' ? ICONS.check : ICONS.close;
-          if (ev.state === 'failed' && ev.text) r.appendChild(el('span', 'muted', ' — ' + ev.text.replace(/\s+/g, ' ').slice(0, 180)));
+          if (ev.state === 'failed') labelEl.textContent = ev.label + ' (failed)';
+          const body = r.querySelector('.step-body');
+          if (body) {
+            if (ev.thinking && !body.querySelector('.step-thinking')) {
+              body.insertBefore(el('div', 'step-thinking', ev.thinking), body.firstChild);
+            }
+            let resultEl = body.querySelector('.step-result');
+            if (ev.text) {
+              if (!resultEl) {
+                resultEl = el('div', 'step-result', ev.text);
+                const mainEl = body.querySelector('.step-main');
+                if (mainEl && mainEl.nextSibling) body.insertBefore(resultEl, mainEl.nextSibling);
+                else body.appendChild(resultEl);
+              } else {
+                resultEl.textContent = ev.text;
+              }
+            }
+            const rawText = [ev.raw, ev.rawResult].filter(Boolean).join('\n');
+            if (rawText && !body.querySelector('.step-raw')) {
+              const mainEl = body.querySelector('.step-main');
+              if (mainEl && !mainEl.querySelector('.step-toggle')) {
+                const toggle = el('button', 'step-toggle', 'Details');
+                toggle.type = 'button';
+                const rawEl = el('pre', 'step-raw hidden', rawText);
+                toggle.onclick = () => rawEl.classList.toggle('hidden');
+                mainEl.appendChild(toggle);
+                body.appendChild(rawEl);
+              }
+            }
+          }
           break;
         }
       }
@@ -694,7 +757,11 @@ async function switchMode(target) {
   hideBubbleMenu(); hideSkillSheet();
   const r = await window.rook.setMode(target);
   if (!r.ok) { toast(r.error || 'Could not switch mode.'); return; }
+  if (r.update) updateState = r.update;
+  if (r.whatsNew) whatsNewState = r.whatsNew;
   applyMode(r.mode);
+  renderUpdate();
+  renderWhatsNew();
   currentHandoffs = r.handoffs || [];
   pendingBotChat = null;
   botChat = null;
@@ -1185,9 +1252,18 @@ async function init() {
   syncState = s.sync || null;
   currentHandoffs = s.handoffs || [];
   updateState = s.update || null;
+  whatsNewState = s.whatsNew || whatsNewState;
   applyMode(s.mode);
   renderChat(s.chat);
   renderUpdate();
+  renderWhatsNew();
+
+  $('whatsNewClose').onclick = async () => {
+    const r = await window.rook.closeWhatsNew();
+    if (r && r.whatsNew) whatsNewState = r.whatsNew;
+    else whatsNewState = { ...whatsNewState, show: false };
+    renderWhatsNew();
+  };
 
   $('updateBtn').onclick = async () => {
     const r = await window.rook.startUpdate();
@@ -1205,14 +1281,7 @@ async function init() {
     updateDismissed = false;
     renderUpdate();
   };
-  // Check once on start. Errors stay quiet here; Settings shows them on a press.
-  window.rook.checkUpdate().then((r) => {
-    if (r && r.update) {
-      updateState = r.update;
-      if (r.update.available && r.update.version !== updateDismissedVersion) updateDismissed = false;
-      renderUpdate();
-    }
-  }).catch(() => {});
+  // Update checks run from the main process on app ready, focus and activate (throttled).
 
   $('normalBtn').onclick = () => switchMode('NORMAL');
   $('abliBtn').onclick = () => switchMode('ABLITERATED');

@@ -58,7 +58,7 @@ test('the agent loop streams, runs a tool and feeds the result back', async () =
     assert.match(seen[0].system, /Desktop rules \(Rook for Windows/);
     assert.equal(deltas.length, 2);
     assert.equal(steps[0][0], 'start');
-    assert.match(steps[0][1], /^remember /);
+    assert.equal(steps[0][1], 'Saving a note');
     assert.equal(steps[1][2], true);
     assert.match(steps[1][3], /^Remembered: Corbin uses Windows 11$/);
     assert.equal(memory.facts()[0].text, 'Corbin uses Windows 11');
@@ -81,10 +81,11 @@ test('the agent loop tries the fallback endpoint and caps steps', async () => {
   };
   const out = await Agent.run({
     endpoints: [Endpoints.gemini('k'), Endpoints.nvidia('k')], system: 's', history: [{ role: 'user', content: 'hi' }],
-    tools: { run: async () => ({ text: 'x', ok: true }) }, chatImpl,
+    tools: { run: async () => ({ text: 'x', ok: true }) }, chatImpl, retryDelayMs: 0,
   });
   assert.equal(out, 'Fallback answer.');
-  assert.deepEqual(calls, ['gemini', 'nvidia']);
+  // One retry on Gemini, then NVIDIA answers (piece 26 fallback).
+  assert.deepEqual(calls, ['gemini', 'gemini', 'nvidia']);
 
   const cap = await Agent.run({
     endpoints: [Endpoints.gemini('k')], system: 's', history: [{ role: 'user', content: 'loop' }],
@@ -92,5 +93,5 @@ test('the agent loop tries the fallback endpoint and caps steps', async () => {
     chatImpl: async () => '{"tool":"recall","args":{}}', maxSteps: 12,
   });
   assert.equal(stepCount, 12);
-  assert.match(cap, /^I stopped after 12 steps so I would not run forever\. Last step: recall$/);
+  assert.match(cap, /^I stopped after 12 steps so I would not run forever\. Last step: Searching saved notes$/);
 });

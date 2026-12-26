@@ -103,8 +103,16 @@ class MainActivity : AppCompatActivity() {
     private lateinit var updateTitle: TextView
     private lateinit var updateStatus: TextView
     private lateinit var updateButton: Button
+    private lateinit var updateSkipButton: Button
+    private lateinit var whatsNewCard: LinearLayout
+    private lateinit var whatsNewTitle: TextView
+    private lateinit var whatsNewBody: TextView
+    private lateinit var whatsNewClose: Button
     private var pendingUpdate: Updater.Release? = null
+    private var deferredUpdate: Updater.Release? = null
     private var updateBusy = false
+    private var updateCheckRunning = false
+    private var leftAtMs = 0L
 
     private val store = SessionStore()
     private val client = ModelClient()
@@ -286,6 +294,13 @@ class MainActivity : AppCompatActivity() {
         updateTitle = findViewById(R.id.updateTitle)
         updateStatus = findViewById(R.id.updateStatus)
         updateButton = findViewById(R.id.updateButton)
+        updateSkipButton = findViewById(R.id.updateSkipButton)
+        whatsNewCard = findViewById(R.id.whatsNewCard)
+        whatsNewTitle = findViewById(R.id.whatsNewTitle)
+        whatsNewBody = findViewById(R.id.whatsNewBody)
+        whatsNewClose = findViewById(R.id.whatsNewClose)
+        updateSkipButton.stateListAnimator = null
+        whatsNewClose.stateListAnimator = null
 
         normalButton.stateListAnimator = null
         abliteratedButton.stateListAnimator = null
@@ -462,6 +477,8 @@ class MainActivity : AppCompatActivity() {
 
         settingsButton.setOnClickListener { openSettings() }
         updateButton.setOnClickListener { startUpdate() }
+        updateSkipButton.setOnClickListener { skipPendingUpdate() }
+        whatsNewClose.setOnClickListener { whatsNewCard.visibility = View.GONE }
         titleText.setOnClickListener { openSideMenu() }
         titleText.contentDescription = "Menu. Tap for bots, past chats, Automations and Library."
         scheduledButton.setOnClickListener { openTools() }
@@ -583,7 +600,8 @@ class MainActivity : AppCompatActivity() {
         applyMode(animate = false)
         refreshOpenTasks()
         handleIntent(intent)
-        checkForUpdateOnStart()
+        maybeShowWhatsNewCard()
+        maybeCheckForUpdate("open")
     }
 
     override fun onNewIntent(intent: Intent) {
@@ -600,6 +618,13 @@ class MainActivity : AppCompatActivity() {
         // A chat task may have finished while Settings or the browser was open.
         syncActiveBot()
         applyMode(animate = false)
+        maybeShowWhatsNewCard()
+        val nowResume = System.currentTimeMillis()
+        if (UpdateRules.shouldCheck(nowResume, UpdatePrefs.lastCheck(this), leftAtMs, busy, updateBusy || updateCheckRunning)) {
+            maybeCheckForUpdate(if (leftAtMs > 0L && nowResume - leftAtMs >= UpdateRules.AWAY_MS) "return" else "resume")
+        } else {
+            maybeShowPendingUpdate()
+        }
         if (!store.isIncognito() && store.mode == Mode.NORMAL && !busy) {
             // Pick up routine turns and trigger lines that ran in the background.
             loadActiveChat()
@@ -619,6 +644,7 @@ class MainActivity : AppCompatActivity() {
     }
 
     override fun onPause() {
+        leftAtMs = System.currentTimeMillis()
         mainHandler.removeCallbacks(resultPoll)
         mainHandler.removeCallbacks(syncPoll)
         browser?.flushCookies()
@@ -815,23 +841,82 @@ class MainActivity : AppCompatActivity() {
         }
     }
 
-    /** Reads the public releases API once on start. Quiet on failure; download errors show on the card. */
-    private fun checkForUpdateOnStart() {
+    /** Checks the public releases API on open and on return. Quiet on failure; never during work or in Abliterated. */
+    private fun maybeCheckForUpdate(reason: String) {
+        if (updateCheckRunning || updateBusy || busy) return
+        if (store.isIncognito()) return
+        updateCheckRunning = true
+        val startedAt = System.currentTimeMillis()
+        UpdatePrefs.setLastCheck(this, startedAt)
         lifecycleScope.launch {
             val result = withContext(Dispatchers.IO) { Updater.checkForUpdate() }
-            if (result is Updater.Check.Available && !updateBusy) showUpdateCard(result.release)
+            updateCheckRunning = false
+            val line = when (result) {
+                is Updater.Check.Available -> "v${result.release.version} ready"
+                is Updater.Check.None -> "up to date"
+                is Updater.Check.Failed -> "failed"
+            }
+            try { Log.i("RookUpdate", "check ($reason) at $startedAt: $line") } catch (e: Exception) { }
+            if (result is Updater.Check.Available) {
+                if (UpdateRules.isSkipped(result.release.version, UpdatePrefs.skipped(this@MainActivity))) {
+                    deferredUpdate = null
+                } else {
+                    deferredUpdate = result.release
+                    maybeShowPendingUpdate()
+                }
+            }
         }
     }
 
+    private fun maybeShowPendingUpdate() {
+        val release = deferredUpdate ?: return
+        if (busy || updateBusy || store.isIncognito()) return
+        if (UpdateRules.isSkipped(release.version, UpdatePrefs.skipped(this))) { deferredUpdate = null; return }
+        if (pendingUpdate?.version == release.version && updateCard.visibility == View.VISIBLE) return
+        showUpdateCard(release)
+    }
+
     private fun showUpdateCard(release: Updater.Release) {
+        if (store.isIncognito()) return
         pendingUpdate = release
+        deferredUpdate = null
         val p = Palettes.forMode(store.mode)
         updateTitle.text = "Rook ${release.version} is ready"
         updateStatus.setTextColor(p.textSecondary)
         updateStatus.text = "Download size ${Updater.formatSize(release.size)}. Tap Update to install in place and keep your chats."
         updateButton.text = "Update"
         updateButton.isEnabled = true
+        updateSkipButton.isEnabled = true
         updateCard.visibility = View.VISIBLE
+    }
+
+    private fun skipPendingUpdate() {
+        val release = pendingUpdate ?: return
+        UpdatePrefs.setSkipped(this, release.version)
+        deferredUpdate = null
+        pendingUpdate = null
+        updateCard.visibility = View.GONE
+    }
+
+    /** One-time What's new card after an update. Bundled notes work offline. Normal mode only. */
+    private fun maybeShowWhatsNewCard() {
+        if (store.isIncognito()) {
+            whatsNewCard.visibility = View.GONE
+            return
+        }
+        val current = BuildConfig.VERSION_NAME
+        val seen = UpdatePrefs.seen(this)
+        if (!UpdateRules.shouldShowWhatsNew(seen, current, false)) {
+            if (seen.isBlank()) UpdatePrefs.setSeen(this, current)
+            return
+        }
+        if (whatsNewCard.visibility == View.VISIBLE) return
+        // Notes come from the CHANGELOG.md copied into assets when present; bundled notes cover a cold start offline.
+        val changelog = try { assets.open("CHANGELOG.md").bufferedReader().use { it.readText() } } catch (e: Exception) { "" }
+        whatsNewTitle.text = "What's new in Rook $current"
+        whatsNewBody.text = ReleaseNotes.body(current, changelog)
+        whatsNewCard.visibility = View.VISIBLE
+        UpdatePrefs.setSeen(this, current)
     }
 
     /** Downloads the APK into app cache, then opens the Android installer. */
@@ -1001,6 +1086,8 @@ class MainActivity : AppCompatActivity() {
         updateAttachStatus()
         applyMode(animate = true)
         refreshOpenTasks()
+        maybeShowWhatsNewCard()
+        maybeShowPendingUpdate()
     }
 
     /** Short confirm before the Abliterated chat is restarted, so a stray tap cannot wipe it. */
@@ -1186,6 +1273,15 @@ class MainActivity : AppCompatActivity() {
         updateTitle.setTextColor(p.textPrimary)
         updateStatus.setTextColor(p.textSecondary)
         Ui.primaryButton(updateButton, p, d, 12f)
+        Ui.quietButton(updateSkipButton, p, d, 12f)
+        whatsNewCard.background = Ui.cardBackground(d, p.cardTop, p.cardBottom, p.cardStroke, 18f)
+        whatsNewTitle.setTextColor(p.textPrimary)
+        whatsNewBody.setTextColor(p.textSecondary)
+        Ui.quietButton(whatsNewClose, p, d, 12f)
+        if (store.isIncognito()) {
+            updateCard.visibility = View.GONE
+            whatsNewCard.visibility = View.GONE
+        }
 
         openTaskText.setTextColor(p.textSecondary)
         Ui.quietButton(openTaskContinue, p, d, 10f)
@@ -3008,17 +3104,42 @@ class MainActivity : AppCompatActivity() {
                     onSkillUsed = { name -> usedSkills.add(name) }
                 )
                 val agent = Agent(client)
+                var stepThinking = ""
+                var stepRaw = ""
+                var stepResult = ""
                 val finalText = agent.run(
                     endpoints = endpoints,
                     maxSteps = if (isNormal) 30 else 12,
                     history = historySnapshot,
                     tools = mainTools,
                     system = system,
+                    onModelSwitch = { line ->
+                        safeLog("SWITCH: $line")
+                        if (store.mode == activeMode) {
+                            store.items().add(UiItem.Step(line, StepState.DONE, result = "", raw = ""))
+                            notifyAndScroll()
+                        }
+                    },
+                    onStepDetail = { _, thinking, raw ->
+                        stepThinking = thinking
+                        stepRaw = raw
+                        stepResult = ""
+                    },
+                    onStepResult = { _, result, ok ->
+                        stepResult = result
+                        if (store.mode == activeMode && currentStepIndex >= 0 && currentStepIndex < store.items().size) {
+                            val cur = store.items()[currentStepIndex]
+                            if (cur is UiItem.Step) {
+                                store.items()[currentStepIndex] = cur.copy(result = result, raw = stepRaw, thinking = stepThinking)
+                                adapter.notifyItemChanged(currentStepIndex)
+                            }
+                        }
+                    },
                     onStepStart = { label ->
                         safeLog("CALL: $label")
                         if (isNormal) memory.touchTask(taskId, TaskStatus.WORKING, label)
                         if (store.mode == activeMode) {
-                            store.items().add(UiItem.Step(label, StepState.RUNNING))
+                            store.items().add(UiItem.Step(label, StepState.RUNNING, thinking = stepThinking, raw = stepRaw))
                             currentStepIndex = adapter.lastIndex()
                             notifyAndScroll()
                         }
@@ -3030,8 +3151,13 @@ class MainActivity : AppCompatActivity() {
                         }
                         if (isNormal) memory.touchTask(taskId, TaskStatus.WORKING, label)
                         if (store.mode == activeMode && currentStepIndex >= 0 && currentStepIndex < store.items().size) {
-                            store.items()[currentStepIndex] =
-                                UiItem.Step(label, if (ok) StepState.DONE else StepState.FAILED)
+                            store.items()[currentStepIndex] = UiItem.Step(
+                                label,
+                                if (ok) StepState.DONE else StepState.FAILED,
+                                thinking = stepThinking,
+                                result = stepResult,
+                                raw = stepRaw
+                            )
                             adapter.notifyItemChanged(currentStepIndex)
                         }
                         if (snippet.contains("Screen control is off") && !phoneSetupAdded && store.mode == activeMode) {
@@ -3068,7 +3194,7 @@ class MainActivity : AppCompatActivity() {
                     val what = if (isPdf) "PDF" else "image"
                     "I could not read that $what. ${e.message ?: "The model failed."} No image-capable fallback is available."
                 } else {
-                    "Model call failed: ${e.message ?: "unknown error"}"
+                    FallbackRules.finalLine(null, e.message)
                 }
                 if (isNormal) memory.finishTask(taskId, TaskStatus.FAILED, err)
                 if (store.mode == activeMode) {
@@ -3094,6 +3220,7 @@ class MainActivity : AppCompatActivity() {
                 refreshSendState()
                 notifyAndScroll()
                 refreshOpenTasks()
+                maybeShowPendingUpdate()
                 val pending = pendingHandoffBotId
                 if (pending != null && isNormal && store.mode == activeMode && !store.isIncognito()) {
                     pendingHandoffBotId = null

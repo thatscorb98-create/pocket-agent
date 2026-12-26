@@ -36,10 +36,10 @@ test('readGenerated reads keys.generated.js from a folder and returns {} when mi
   fs.rmSync(dir, { recursive: true, force: true });
 });
 
-test('normal routing is Gemini first then NVIDIA; Abliterated is Kitani only', () => {
+test('normal routing is Gemini, then NVIDIA, then Kitani as fallback; Abliterated is Kitani only', () => {
   const k = { gemini: 'g', nvidia: 'n', kitani: 'k' };
   const normal = Keys.normalEndpoints(k);
-  assert.deepEqual(normal.map((e) => e.provider), ['gemini', 'nvidia']);
+  assert.deepEqual(normal.map((e) => e.provider), ['gemini', 'nvidia', 'kitani']);
   assert.equal(normal[0].model, 'gemini-3.5-flash-lite');
   assert.equal(normal[0].baseUrl, 'https://generativelanguage.googleapis.com/v1beta');
   assert.equal(normal[1].model, 'qwen/qwen4-35b-a3b');
@@ -49,7 +49,7 @@ test('normal routing is Gemini first then NVIDIA; Abliterated is Kitani only', (
   assert.equal(abl.model, 'qwen/qwen4-35b-a3b-abliterated');
   assert.equal(abl.baseUrl, 'https://api.kitani.ai/v1');
   assert.equal(abl.supportsImages, false);
-  assert.deepEqual(Keys.endpointsForMode('NORMAL', k).map((e) => e.provider), ['gemini', 'nvidia']);
+  assert.deepEqual(Keys.endpointsForMode('NORMAL', k).map((e) => e.provider), ['gemini', 'nvidia', 'kitani']);
   assert.deepEqual(Keys.endpointsForMode('ABLITERATED', k).map((e) => e.provider), ['kitani']);
   assert.deepEqual(Keys.endpointsForMode('ABLITERATED', { kitani: '' }), []);
 });

@@ -13,7 +13,14 @@ Built and signed in the cloud by GitHub Actions. No desktop needed.
 
 The APK contains the built-in model keys, so keep the APK link to yourself.
 
-## What is in version 1.24.0
+## What is in version 1.25.0
+
+- **Automatic model fallback**: if a model is busy (503, 429), times out, sends an empty reply or cannot connect, Rook retries it once and then switches to the next model (chosen first, then Gemini, then NVIDIA, then Kitani) and finishes the task. It shows one plain line when it switches. Abliterated mode stays on its own endpoint only.
+- **Readable steps**: tool calls show as plain rows like "Opening page: insa.com menu", with the model's short thinking above and a short result line after. A **Details** toggle shows the raw call for debugging.
+- **Update check on return**: Rook checks for updates when you come back to the app (at most every 10 minutes, or after 30 seconds away) and does not interrupt a turn or a download. **Skip** hides that version.
+- **What's new card**: after an update, Rook shows a one-time What's new card with the release notes in plain words. It works offline and does not show again for the same version.
+
+## What was in version 1.24.0
 
 - **Timers and reminders**: ask Rook in chat for "remind me at 3pm to call the lawyer", "in 20 minutes check the oven", "every weekday at 8am check my mail" or "every 30 minutes stretch". Rook sets a real saved timer and confirms what and when in plain words. One-shot reminders and repeats (daily, weekdays, weekly, every N minutes with a minimum of 15) work on the phone and on Windows. The phone shows a notification on the **Rook timers** channel; tapping it opens Rook chat with the message ready to send. The **Routines** screen has a **Timers** list with the next fire time, Pause/Resume, Test now and Delete. Timers survive an app restart and a phone reboot.
 - **Team helpers**: helpers skip search-result pages, read one real article, stop by 50 seconds and return what they found, and a failed helper gets one retry with a smaller one-page brief.
@@ -27,7 +34,7 @@ Switch with the **Normal / Abliterated** buttons at the top of the chat screen. 
 ### Normal mode
 
 - Dark black-blue iMessage feel: near-black blue background, blue sent bubbles, lifted dark assistant bubbles with hairline blue-grey borders, white text, hairline dividers, a small electric-blue glare on the top pill.
-- Uses the built-in model. Keys are injected at build time from repo secrets (`GOOGLE_GEMINI_API_KEY`, `NVIDIA_API_KEY`). Gemini goes first (default `gemini-3.5-flash-lite`), then NVIDIA (default `qwen/qwen4-35b-a3b`) if Gemini fails.
+- Uses the built-in model. Keys are injected at build time from repo secrets (`GOOGLE_GEMINI_API_KEY`, `NVIDIA_API_KEY`, `KITANI_API_KEY`). Gemini goes first (default `gemini-3.5-flash-lite`), then NVIDIA (default `qwen/qwen4-35b-a3b`), then Kitani, if a model fails to answer.
 - If a build has no key, the chat screen says so plainly. It does not fail silently.
 
 ### Abliterated mode (incognito)

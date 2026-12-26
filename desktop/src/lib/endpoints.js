@@ -45,8 +45,8 @@ function local(baseUrl, model) {
   return { provider: 'local', displayName: 'Local model', baseUrl: u, key: 'local', model: m, supportsImages: false };
 }
 
-function normalAll(geminiKey, nvidiaKey) {
-  return [gemini(geminiKey), nvidia(nvidiaKey)].filter(Boolean);
+function normalAll(geminiKey, nvidiaKey, kitaniKey) {
+  return [gemini(geminiKey), nvidia(nvidiaKey), kitani(kitaniKey)].filter(Boolean);
 }
 
 function forAttachments(endpoints, hasImages) {

@@ -63,7 +63,7 @@ class Piece22Test {
             onStepStart = { seen.add(it) }, onStepEnd = { _, _, _ -> }
         )
         assertEquals("Final answer from all helpers", out)
-        assertEquals(1, seen.count { it.startsWith("read_inbox") })
+        assertEquals(1, seen.count { it == "Waiting for the team" })
         val allText = clientLog.joinToString("\n") { it.content }
         assertTrue(allText.contains("finding from h1"))
         assertTrue(allText.contains("finding from h2"))

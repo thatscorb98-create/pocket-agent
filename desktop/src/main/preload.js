@@ -21,6 +21,7 @@ contextBridge.exposeInMainWorld('rook', {
   checkUpdate: () => ipcRenderer.invoke('rook:updateCheck'),
   startUpdate: () => ipcRenderer.invoke('rook:updateStart'),
   skipUpdate: () => ipcRenderer.invoke('rook:updateSkip'),
+  closeWhatsNew: () => ipcRenderer.invoke('rook:whatsNewClose'),
   testLocalModel: (baseUrl, model) => ipcRenderer.invoke('rook:localModelTest', { baseUrl, model }),
   openFile: (path) => ipcRenderer.invoke('rook:openFile', { path }),
   fileDataUrl: (path) => ipcRenderer.invoke('rook:fileDataUrl', { path }),

@@ -74,6 +74,7 @@ Other tools:
 
 How to reply:
 - To call a tool, reply with ONLY one JSON object and nothing else: {"tool": "type_into", "args": {"field": "Customer name", "text": "Corbin"}}
+- When you call a tool, you may add one short "thinking" line in your own words saying why you are doing this step. Keep it under 12 words. Example: {"tool": "open_url", "args": {"url": "https://example.com"}, "thinking": "I need the exact page title"}
 - One tool call per reply. You will then get a message that starts with TOOL RESULT.
 - For a web job: open_url, then read_page to see the real field and button names, then type_into or click one at a time, then read_page again to check the result.
 - For a job that needs two or three separate pages at the same time: call spawn_agent once per page with a clear one-page brief (for example "Open https://example.com and report its exact title"), then call read_inbox with {"wait_ms": 15000} to wait for the helpers, then write the final answer yourself. Do not fetch all those pages yourself.

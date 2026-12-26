@@ -2,6 +2,16 @@
 
 All versions of Rook (formerly Fixer) for Android (`com.corbin.pocketagent`). Newest first.
 
+## 1.25.0 / desktop 0.10.1 - 2026-12-26
+
+Piece 26: automatic model fallback, readable steps with the model's thinking, update checks on return, and a one-time What's new card.
+
+- **Fallback (phone and desktop)**: when a model fails with 503, 429, a timeout, an empty reply or a connection error, Rook retries the same model once after a short wait, then switches to the next model and continues the same task. Order: the chosen model first, then Gemini, then NVIDIA, then Kitani. A provider that failed this turn is skipped for the rest of the turn, so it cannot loop. One plain step line says it switched and why, for example "Gemini did not answer (busy right now). Switching to NVIDIA and trying again." If every model fails, one plain line gives the reason, never a raw error dump. Abliterated mode stays on its own endpoint only (Kitani or a custom override) and still saves nothing.
+- **Readable steps (phone and desktop)**: every tool call is a plain row such as "Opening page: insa.com menu", "Reading the page", "Searching the web for: ...", "Saving a note", "Asking the team". Tool names and raw JSON are never shown. The model's own short thinking appears above the step when it gives one, and a short result line follows ("Found 3 items", "That page failed to load. Trying another."). A small **Details** toggle shows the raw call for debugging, closed by default.
+- **Update check on return (phone and desktop)**: phone checks on `onCreate` and `onResume` when 10 minutes passed since the last check or the app was away 30 seconds or more. Desktop checks on app ready, window focus and activate/second-instance. Checks are throttled, never interrupt a running turn or download, honour **Skip** for that version, and show no card in Abliterated mode.
+- **What's new card**: after the new version starts, a one-time card shows that release's notes in plain words, with a Close button. Notes come from the repo CHANGELOG or the notes bundled in the app, so the card works offline. It is not shown again for the same version and never in Abliterated mode. Phone `1.25.0` (versionCode 44), desktop `0.10.1` (tags `v1.25.0`, `desktop-v0.10.1`).
+- **Backup**: branch `backup-before-p26-update-fallback` at `030565f36a3f252d1830885cd4cce739e431b2ed`.
+
 ## 1.24.0 / desktop 0.10.0 - 2026-12-26
 
 Piece 25: Grok Bot gap audit, alarms/timers/reminders on phone and Windows, and team-helper reliability.

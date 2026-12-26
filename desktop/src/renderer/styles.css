@@ -206,17 +206,36 @@ button { font-family: inherit; }
 }
 .mini-btn:hover { color: var(--text-primary); border-color: var(--accent-top); }
 
-/* Steps */
+/* Steps (piece 26: plain labels, model thinking above, short result below, Details toggle) */
 .step-row {
-  display: flex; align-items: flex-start; gap: 8px; margin: 6px 0 0 2px;
+  display: flex; align-items: flex-start; gap: 8px; margin: 5px 0 0 2px;
   font-size: 12px; color: var(--step-text); max-width: 88%;
 }
-.step-row .step-icon { width: 16px; height: 16px; flex: 0 0 16px; margin-top: 1px; }
+.step-row .step-icon { width: 16px; height: 16px; flex: 0 0 16px; margin-top: 2px; }
 .step-row .step-icon svg { width: 16px; height: 16px; }
 .step-row.done .step-icon { color: var(--success-text); }
 .step-row.failed .step-icon { color: var(--error-text); }
 .step-row.running .step-icon { color: var(--text-secondary); }
-.step-label { word-break: break-word; }
+.step-body { min-width: 0; flex: 1; }
+.step-thinking {
+  font-size: 11.5px; font-style: italic; color: var(--text-secondary);
+  margin-bottom: 2px; line-height: 1.35; word-break: break-word;
+}
+.step-main { display: flex; align-items: baseline; gap: 8px; flex-wrap: wrap; }
+.step-label { word-break: break-word; line-height: 1.35; }
+.step-row.failed .step-label { color: var(--error-text); }
+.step-result { font-size: 11.5px; color: var(--text-secondary); line-height: 1.35; margin-top: 1px; word-break: break-word; }
+.step-toggle {
+  border: none; background: transparent; padding: 0; cursor: pointer;
+  font-size: 10.5px; color: var(--text-secondary); text-decoration: underline;
+}
+.step-toggle:hover { color: var(--text-primary); }
+.step-raw {
+  margin: 4px 0 0; padding: 6px 8px; border-radius: 8px; max-height: 140px; overflow: auto;
+  font-family: var(--mono); font-size: 10.5px; line-height: 1.4; color: var(--text-secondary);
+  background: var(--step-fill); border: 1px solid var(--step-stroke); white-space: pre-wrap; word-break: break-all;
+  user-select: text;
+}
 
 /* Welcome */
 .welcome { margin-top: 26px; }
@@ -352,6 +371,13 @@ pre.path { font-family: Consolas, "Cascadia Mono", monospace; font-size: 12px; c
 .update-progress { height: 8px; margin-top: 10px; border-radius: 999px; overflow: hidden; background: var(--track-fill); border: 1px solid var(--card-stroke); }
 .update-progress-bar { height: 100%; width: 0; background: linear-gradient(90deg, var(--accent-top), var(--accent-bottom)); transition: width 0.15s linear; }
 #updateError { margin-top: 8px; }
+/* What's new card (piece 26): one-time notes after an update, works offline */
+.whats-new-wrap { top: 148px; }
+.whats-new-card { border-color: var(--step-stroke); }
+.whats-new-list { margin: 8px 0 0; padding-left: 18px; color: var(--text-on-card); font-size: 13px; line-height: 1.5; }
+.whats-new-list li { margin-top: 4px; }
+.whats-new-card .card-actions { justify-content: flex-end; }
+.whats-new-card .primary-btn { padding: 8px 18px; font-size: 13px; }
 .local-model label { display: block; font-size: 12.5px; color: var(--text-secondary); margin: 12px 0 4px; }
 .local-model input {
   width: 100%; border: 1px solid var(--input-stroke); border-radius: 10px;

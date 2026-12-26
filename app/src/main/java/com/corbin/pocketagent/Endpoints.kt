@@ -59,9 +59,9 @@ object Endpoints {
     /** Built-in model for normal mode: Gemini first, then NVIDIA. Null if this build has no key. */
     fun normal(geminiKey: String, nvidiaKey: String): Endpoint? = normalAll(geminiKey, nvidiaKey).firstOrNull()
 
-    /** All built-in endpoints to try in order: Gemini first, then NVIDIA. */
-    fun normalAll(geminiKey: String, nvidiaKey: String): List<Endpoint> =
-        listOfNotNull(gemini(geminiKey), nvidia(nvidiaKey))
+    /** All built-in endpoints to try in order: Gemini first, then NVIDIA, then Kitani. */
+    fun normalAll(geminiKey: String, nvidiaKey: String, kitaniKey: String = ""): List<Endpoint> =
+        listOfNotNull(gemini(geminiKey), nvidia(nvidiaKey), kitani(kitaniKey))
 
     /**
      * Custom OpenAI-compatible endpoint for abliterated mode.
