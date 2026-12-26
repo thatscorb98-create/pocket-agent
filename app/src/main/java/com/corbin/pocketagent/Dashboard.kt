@@ -50,11 +50,14 @@ object DashboardRules {
     fun runFailed(r: JSONObject): Boolean {
         val st = r.optString("status").trim().lowercase(Locale.US)
         if (st == "failed" || st == "stopped" || st == "error") return true
-        if (st == "done" || st == "ok" || st == "success") return false
         val s = r.optString("summary").trim().lowercase(Locale.US)
-        if (s.isEmpty()) return false
-        return s.startsWith("run failed") || s.startsWith("run stopped") || s.startsWith("stopped by corbin") ||
-            s.contains("run stopped:") || s.contains("could not run") || s.contains("off. nothing was read or written")
+        if (s.isNotEmpty()) {
+            val failedText = s.startsWith("run failed") || s.startsWith("run stopped") || s.startsWith("stopped by corbin") ||
+                s.contains("run stopped:") || s.contains("could not run") || s.contains("off. nothing was read or written") ||
+                s.contains("status: stopped early") || s.contains("stopped early. no money loop")
+            if (failedText) return true
+        }
+        return false
     }
 
     private fun runIsAuto(r: JSONObject): Boolean {

@@ -3174,6 +3174,7 @@ class MainActivity : AppCompatActivity() {
                     lrwStore = lrwStore,
                     incognito = { store.isIncognito() }
                 )
+                val lrwStartedAt = System.currentTimeMillis()
                 val agent = Agent(client)
                 var stepThinking = ""
                 var stepRaw = ""
@@ -3258,7 +3259,11 @@ class MainActivity : AppCompatActivity() {
                     if (lrwRun) {
                         try {
                             val ws = lrwStore.load()
-                            lrwStore.markRun(lrwTrigger, lrwFinal, ws)
+                            val lrwEndedAt = System.currentTimeMillis()
+                            val lrwFailed = lrwFinal.contains("stopped early", ignoreCase = true) ||
+                                lrwFinal.startsWith("Run failed", ignoreCase = true) ||
+                                lrwFinal.contains("could not run", ignoreCase = true)
+                            lrwStore.markRun(lrwTrigger, lrwFinal, ws, lrwEndedAt, lrwEndedAt - lrwStartedAt, if (lrwFailed) "failed" else "done")
                         } catch (e: Exception) { }
                     }
                     withContext(Dispatchers.Main) { maybeSuggest() }

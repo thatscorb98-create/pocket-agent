@@ -257,7 +257,7 @@ class LrwRunService : Service() {
                 // If the cap hit before the engine could record it, record the stop now.
                 val runs = ws.optJSONArray("runs")
                 if (summary.startsWith("Local Reach Workshop stopped after") && (runs == null || runs.length() == 0 || runs.optJSONObject(runs.length() - 1)?.optString("summary") != summary)) {
-                    store.markRun(trigger, summary, ws, System.currentTimeMillis())
+                    store.markRun(trigger, summary, ws, System.currentTimeMillis(), 20 * 60_000L, "failed")
                 }
                 LrwAlarmScheduler.schedule(applicationContext, ws)
             } catch (e: Exception) { }
@@ -271,7 +271,7 @@ class LrwRunService : Service() {
         try {
             val store = LrwStore(File(filesDir, "lrw"))
             val ws = store.load()
-            store.markRun("manual", "Local Reach Workshop was stopped by Corbin. Nothing was sent.", ws, System.currentTimeMillis())
+            store.markRun("manual", "Local Reach Workshop was stopped by Corbin. Nothing was sent.", ws, System.currentTimeMillis(), 0L, "failed")
             LrwAlarmScheduler.schedule(applicationContext, ws)
         } catch (e: Exception) { }
         notifyResult("Local Reach Workshop stopped", "Stopped by Corbin. Nothing was sent.")

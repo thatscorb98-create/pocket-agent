@@ -193,7 +193,10 @@ class LrwRunEngine(private val context: Context) {
                 WorkflowRules.saveWorkflow(ws, wfNow)
             }
             val endedAt = System.currentTimeMillis()
-            store.markRun(trigger, finalSummary, ws, endedAt, endedAt - runStartedAt, "done")
+            val runFailed = finalSummary.contains("stopped early", ignoreCase = true) ||
+                finalSummary.startsWith("Run failed", ignoreCase = true) ||
+                finalSummary.contains("could not run", ignoreCase = true)
+            store.markRun(trigger, finalSummary, ws, endedAt, endedAt - runStartedAt, if (runFailed) "failed" else "done")
             val runs = ws.optJSONArray("runs")
             val lastRun = runs?.optJSONObject((runs.length() ?: 1) - 1)
             if (lastRun != null) {

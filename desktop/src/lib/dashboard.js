@@ -32,11 +32,11 @@ function moneyText(cents) { return cents == null ? '—' : dollars(cents); }
 function runFailed(r) {
   const st = String((r && r.status) || '').trim().toLowerCase();
   if (st === 'failed' || st === 'stopped' || st === 'error') return true;
-  if (st === 'done' || st === 'ok' || st === 'success') return false;
   const s = String((r && r.summary) || '').trim().toLowerCase();
   if (!s) return false;
   return s.startsWith('run failed') || s.startsWith('run stopped') || s.startsWith('stopped by corbin') ||
-    s.includes('run stopped:') || s.includes('could not run') || s.includes('off. nothing was read or written');
+    s.includes('run stopped:') || s.includes('could not run') || s.includes('off. nothing was read or written') ||
+    s.includes('status: stopped early') || s.includes('stopped early. no money loop');
 }
 function runAuto(r) {
   if (r && r.auto) return true;

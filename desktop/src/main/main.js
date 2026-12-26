@@ -568,7 +568,7 @@ async function runTurn(text, attachments, retry, opts = {}) {
       memory.finishTask(taskId, Memory.TASK_STATUS.DONE, 'Answered.');
     }
     if (lrwMode) {
-      try { await lrwWorkspace.recordRun({ trigger: opts.lrwTrigger, summary: finalText, durationMs: Date.now() - lrwStartedAt, status: 'done' }); } catch (e) { /* workspace file is best effort here */ }
+      try { const low = String(finalText || '').toLowerCase(); const failedRun = low.includes('stopped early') || low.startsWith('run failed') || low.includes('could not run'); await lrwWorkspace.recordRun({ trigger: opts.lrwTrigger, summary: finalText, durationMs: Date.now() - lrwStartedAt, status: failedRun ? 'failed' : 'done' }); } catch (e) { /* workspace file is best effort here */ }
       if (isNormal) sendEvent({ type: 'lrwUpdated' });
     }
     return { ok: true };
