@@ -18,7 +18,7 @@ jobs:
           tar -xzf /tmp/p30b.tar.gz
           git config user.name 'Rook CI'
           git config user.email 'actions@users.noreply.github.com'
-          git pull --rebase origin main
           git add -A
           git commit -m 'Piece 30: working team jobs with real sources and GitHub/webhook triggers (phone 1.29.0, desktop 0.14.0)'
+          git pull --rebase origin main
           git push origin HEAD:main
