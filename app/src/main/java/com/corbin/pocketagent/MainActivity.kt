@@ -3890,7 +3890,7 @@ class MainActivity : AppCompatActivity() {
                     .setMessage("The page file was deleted. The public link no longer works.")
                     .setPositiveButton("OK", null)
                     .setNeutralButton("Open link") { _, _ ->
-                        try { startActivity(Intent(Intent.ACTION_VIEW, Uri.parse(page.url))) }
+                        try { startActivity(Intent(Intent.ACTION_VIEW, Uri.parse(PageRules.afterRemoveUrl(page.url)))) }
                         catch (e: Exception) { Toast.makeText(this@MainActivity, "Could not open the browser.", Toast.LENGTH_SHORT).show() }
                     }
                     .create()

@@ -69,4 +69,13 @@ class Piece32Test {
             disk.delete()
         }
     }
+
+    @Test
+    fun openLinkAfterRemoveUsesFreshQueryOnSamePagePath() {
+        val url = PageRules.publicUrl("abcdefgh")
+        val again = PageRules.afterRemoveUrl(url)
+        assertEquals("https://thatscorb98-create.github.io/rook-pages/share/abcdefgh.html?removed=1", again)
+        assertEquals("https://example.test/share/abcdefgh.html?x=1&removed=1", PageRules.afterRemoveUrl("https://example.test/share/abcdefgh.html?x=1"))
+        assertEquals("", PageRules.afterRemoveUrl("  "))
+    }
 }

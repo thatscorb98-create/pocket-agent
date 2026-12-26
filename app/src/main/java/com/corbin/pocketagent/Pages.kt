@@ -104,6 +104,13 @@ object PageRules {
 
     fun publicUrl(slug: String): String = BASE_URL + "share/$slug.html"
 
+    /** Same page path with a small query, so Open link after Remove page asks the server fresh instead of browser cache. */
+    fun afterRemoveUrl(url: String): String {
+        val clean = url.trim()
+        if (clean.isEmpty()) return clean
+        return clean + (if (clean.contains("?")) "&" else "?") + "removed=1"
+    }
+
     fun canShare(isNormal: Boolean, abliterated: Boolean = false): Boolean = isNormal && !abliterated
 
     /** Escapes every HTML special character, so model text can never inject markup. */
