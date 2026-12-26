@@ -3110,7 +3110,7 @@ class MainActivity : AppCompatActivity() {
                             if (isNormal) memory.promptBlock(brief) else "",
                             if (isNormal) BotPrompt.single(activeBot, "", db.skills(activeBot.id)) else AgentPrompt.abliterated()
                         )
-                        Agent(client).run(
+                        var out = Agent(client).run(
                             endpoints = orderedEndpoints,
                             maxSteps = 10,
                             history = listOf(ChatMessage("user", brief)),
@@ -3127,6 +3127,33 @@ class MainActivity : AppCompatActivity() {
                             requireWeb = true,
                             hardStopMs = 50_000L
                         )
+                        // Guaranteed working route: if the helper model did not return a real page URL,
+                        // run its search query and fetch the first readable result directly.
+                        if (isNormal && !TeamRules.hasRealSource(out)) {
+                            val baseQuery = TeamResearchRules.queryOf(brief)
+                            val tried = linkedSetOf<String>()
+                            var found = ""
+                            for (qq in TeamResearchRules.fallbackQueries(baseQuery)) {
+                                if (found.isNotBlank()) break
+                                val sr = try { helperTools.run(ToolCall("web_search", org.json.JSONObject().put("query", qq).put("max_results", 5))) } catch (e: Exception) { null } ?: continue
+                                if (!sr.ok) continue
+                                val urls = Regex("Link:\\s*(https?://[^\\s]+)").findAll(sr.text).map { it.groupValues[1].trimEnd('.', ',', ')') }
+                                    .distinct().filter { !TeamRules.isSearchUrl(it) }.take(6).toList()
+                                for (u in urls) {
+                                    if (found.isNotBlank()) break
+                                    if (!tried.add(u)) continue
+                                    val info = try { withContext(Dispatchers.IO) { BackgroundWeb.fetchPage(u) } } catch (e: Exception) { continue }
+                                    if (info.error != null || info.text.length < 120) continue
+                                    val line = TeamResearchRules.pickFinding(info.text, baseQuery)
+                                    if (line.isNotBlank()) found = line + "\nLink: " + u
+                                }
+                            }
+                            if (found.isNotBlank()) {
+                                safeLog("HELPER $helperName FALLBACK SOURCE: " + found.take(300).replace("\n", " | "))
+                                out = found
+                            }
+                        }
+                        out
                     },
                     onStart = { helperName, brief ->
                         safeLog("HELPER $helperName STARTED: ${brief.take(120)}")
@@ -3179,6 +3206,19 @@ class MainActivity : AppCompatActivity() {
                     incognito = { store.isIncognito() }
                 )
                 val lrwStartedAt = System.currentTimeMillis()
+                // A research or price question always runs as a real three-helper team.
+                var teamPreInbox = ""
+                if (isNormal && newTeam.helperCount() == 0 && TeamResearchRules.isResearchJob(shownText)) {
+                    for ((hn, hb) in TeamResearchRules.briefs(shownText)) {
+                        newTeam.spawn("main", 0, hn, hb)
+                    }
+                    teamPreInbox = newTeam.readInbox("main", 15_000L)
+                }
+                val mainSystem = if (teamPreInbox.isNotBlank()) {
+                    system + "\n\nThe three team helpers already ran for this question and finished. Do not call spawn_agent or web_search yourself unless a helper gave no source. Here are their inbox results:\n" +
+                        teamPreInbox.take(9000) +
+                        "\n\nWrite the final answer from these helper findings. Name each helper's real link. If fewer than three helpers have a real source, say that plainly."
+                } else system
                 val agent = Agent(client)
                 var stepThinking = ""
                 var stepRaw = ""
@@ -3188,7 +3228,7 @@ class MainActivity : AppCompatActivity() {
                     maxSteps = if (isNormal) 30 else 12,
                     history = historySnapshot,
                     tools = mainTools,
-                    system = system,
+                    system = mainSystem,
                     onModelSwitch = { line ->
                         safeLog("SWITCH: $line")
                         if (store.mode == activeMode) {

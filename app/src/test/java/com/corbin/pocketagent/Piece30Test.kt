@@ -130,6 +130,22 @@ class Piece30Test {
         assertTrue(block.contains("slow: no real source"))
     }
 
+    @Test
+    fun researchJobGetsThreeDistinctBriefsAndQueries() {
+        assertTrue(TeamResearchRules.isResearchJob("find the best Cleveland auto repair shop pricing pages and what they charge for an oil change"))
+        assertFalse(TeamResearchRules.isResearchJob("hello"))
+        assertFalse(TeamResearchRules.isResearchJob("Run Local Reach Workshop"))
+        val briefs = TeamResearchRules.briefs("find the best Cleveland auto repair shop pricing pages and what they charge for an oil change")
+        assertEquals(3, briefs.size)
+        assertEquals(listOf("helper1", "helper2", "helper3"), briefs.map { it.first })
+        val queries = briefs.map { TeamResearchRules.queryOf(it.second) }
+        assertEquals(3, queries.distinct().size)
+        assertTrue(briefs.all { it.second.contains("web_search first") && it.second.contains("Stop early") && it.second.contains("skip it at once") })
+        val page = "Menu\nOur Cleveland shop charges \$59.99 for a standard oil change with up to 5 quarts of oil.\nCall today."
+        val line = TeamResearchRules.pickFinding(page, "Cleveland oil change prices")
+        assertTrue(line.contains("59.99"))
+    }
+
     // ---- Trigger rules ----
 
     private fun gh(id: String, name: String = "t", event: String = TriggerRules.EVENT_ISSUE, branch: String = "main") = TriggerItem(

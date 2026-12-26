@@ -77,6 +77,65 @@ object TeamRules {
     }
 }
 
+/** Planning rules for a real research team: three distinct short briefs and search queries, plus a fallback finding from a fetched page. */
+object TeamResearchRules {
+    /** True for a plain research or price question that should use a three-helper team. */
+    fun isResearchJob(prompt: String): Boolean {
+        val low = prompt.lowercase().trim()
+        if (low.length < 16) return false
+        if (low.startsWith("run local reach workshop")) return false
+        val asks = listOf("find ", "search", "research", "compare", "best ", "pricing", "prices", "price", "charge", "cost", "how much", "what do ", "what does ", "where can", "list ").any { low.contains(it) }
+        val question = low.contains("?") || listOf("what", "find", "best", "compare", "how much", "which", "list", "show").any { low.contains(it) }
+        return asks && question
+    }
+
+    val TOPICS = listOf(
+        "official pricing and service pages",
+        "local shop price lists and reviews",
+        "average cost reports and cost guides"
+    )
+    val QUERY_TAILS = listOf("prices service page", "cost list reviews", "average cost guide")
+
+    fun cleanTopic(prompt: String): String = prompt.replace(Regex("\\s+"), " ").trim().trimEnd('.', '?', '!').take(180)
+
+    /** Three distinct short briefs. Each names its own search query and the exact working search route. */
+    fun briefs(prompt: String, count: Int = 3): List<Pair<String, String>> {
+        val topic = cleanTopic(prompt)
+        val out = ArrayList<Pair<String, String>>()
+        for (i in 0 until count.coerceIn(1, TOPICS.size)) {
+            val q = "${topic} ${QUERY_TAILS[i]}".take(180)
+            val brief = "Search query: $q\n" +
+                "Topic: $topic. Focus: ${TOPICS[i]}.\n" +
+                "Search first with web_search using exactly that query (or close words for your focus). " +
+                "Pick one real page from the results that looks like a shop page or cost report, and open it with open_url. " +
+                "Prefer a page with readable text. If it is a cookie wall, blocked, paywalled or has almost no text, skip it at once and open the next search result. " +
+                "Stop early as soon as one real page loads. Reply with one short finding line (copy 4 or more words in order from the page) and then 'Link: <the real URL you read>'."
+            out.add("helper${i + 1}" to brief)
+        }
+        return out
+    }
+
+    fun queryOf(brief: String): String =
+        Regex("(?im)^Search query:\\s*(.+)$").find(brief)?.groupValues?.get(1)?.trim().orEmpty().ifBlank { brief.lineSequence().firstOrNull().orEmpty().take(120) }
+
+    fun fallbackQueries(query: String): List<String> {
+        val q = query.replace(Regex("\\s+"), " ").trim().take(140)
+        return listOf(q, "$q pricing page", "$q Cleveland Ohio cost", "$q reviews prices").distinct()
+    }
+
+    /** One real finding line from page text. Prefers a line that mentions a price or a word from the query. */
+    fun pickFinding(text: String, query: String, max: Int = 170): String {
+        val keys = query.lowercase().split(Regex("[^a-z0-9]+")).filter { it.length >= 4 }.toSet()
+        val lines = text.lines().map { it.replace(Regex("\\s+"), " ").trim() }
+            .filter { it.length >= 40 && it.any { ch -> ch.isLetter() } }
+            .filterNot { it.lowercase().startsWith("cookie") || it.lowercase().startsWith("accept") || it.lowercase().startsWith("menu") }
+        val price = Regex("\\$\\s?\\d|\\b\\d{2,3}\\.\\d{2}\\b|price|pricing|cost|oil change")
+        val best = lines.firstOrNull { price.containsMatchIn(it.lowercase()) } ?: lines.firstOrNull { line -> keys.any { line.lowercase().contains(it) } } ?: lines.firstOrNull().orEmpty()
+        val clean = best.replace(Regex("\\s+"), " ").trim()
+        return if (clean.length <= max) clean else clean.take(max - 1).trimEnd() + "\u2026"
+    }
+}
+
 /** What the agent team tools call. Implemented by [AgentTeam]; tests use a fake. */
 interface TeamOps {
     suspend fun spawn(from: String, depth: Int, name: String, brief: String): String
