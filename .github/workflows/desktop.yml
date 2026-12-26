@@ -31,9 +31,13 @@ jobs:
           NVIDIA_API_KEY: ${{ secrets.NVIDIA_API_KEY }}
           KITANI_API_KEY: ${{ secrets.KITANI_API_KEY }}
           ROOK_SYNC_KEY: ${{ secrets.ROOK_SYNC_KEY }}
+          STRIPE_RESTRICTED_KEY: ${{ secrets.STRIPE_RESTRICTED_KEY }}
+          STRIPE_WEBHOOK_SECRET: ${{ secrets.STRIPE_WEBHOOK_SECRET }}
+          AGENTMAIL_API_KEY: ${{ secrets.AGENTMAIL_API_KEY }}
+          TAVILY_API_KEY: ${{ secrets.TAVILY_API_KEY }}
         run: |
           function Js([string]$v) { if ($null -eq $v) { return '""' } else { return ($v | ConvertTo-Json -Compress) } }
-          $content = "module.exports = { GOOGLE_GEMINI_API_KEY: " + (Js $env:GOOGLE_GEMINI_API_KEY) + ", NVIDIA_API_KEY: " + (Js $env:NVIDIA_API_KEY) + ", KITANI_API_KEY: " + (Js $env:KITANI_API_KEY) + ", ROOK_SYNC_KEY: " + (Js $env:ROOK_SYNC_KEY) + " };`n"
+          $content = "module.exports = { GOOGLE_GEMINI_API_KEY: " + (Js $env:GOOGLE_GEMINI_API_KEY) + ", NVIDIA_API_KEY: " + (Js $env:NVIDIA_API_KEY) + ", KITANI_API_KEY: " + (Js $env:KITANI_API_KEY) + ", ROOK_SYNC_KEY: " + (Js $env:ROOK_SYNC_KEY) + ", STRIPE_RESTRICTED_KEY: " + (Js $env:STRIPE_RESTRICTED_KEY) + ", STRIPE_WEBHOOK_SECRET: " + (Js $env:STRIPE_WEBHOOK_SECRET) + ", AGENTMAIL_API_KEY: " + (Js $env:AGENTMAIL_API_KEY) + ", TAVILY_API_KEY: " + (Js $env:TAVILY_API_KEY) + " };`n"
           Set-Content -Path "src/lib/keys.generated.js" -Value $content -Encoding utf8 -NoNewline
           $g = if ($env:GOOGLE_GEMINI_API_KEY) { 'present' } else { 'MISSING' }
           $n = if ($env:NVIDIA_API_KEY) { 'present' } else { 'MISSING' }
@@ -43,6 +47,14 @@ jobs:
           Write-Host "KITANI_API_KEY: $k"
           $r = if ($env:ROOK_SYNC_KEY) { 'present' } else { 'absent (stable build fallback key used, same as the phone)' }
           Write-Host "ROOK_SYNC_KEY: $r"
+          $sr = if ($env:STRIPE_RESTRICTED_KEY) { 'present' } else { 'MISSING' }
+          $sw = if ($env:STRIPE_WEBHOOK_SECRET) { 'present' } else { 'MISSING' }
+          $am = if ($env:AGENTMAIL_API_KEY) { 'present' } else { 'MISSING' }
+          $tv = if ($env:TAVILY_API_KEY) { 'present' } else { 'MISSING' }
+          Write-Host "STRIPE_RESTRICTED_KEY: $sr"
+          Write-Host "STRIPE_WEBHOOK_SECRET: $sw"
+          Write-Host "AGENTMAIL_API_KEY: $am"
+          Write-Host "TAVILY_API_KEY: $tv"
 
       - name: Install dependencies
         run: npm ci --no-audit --no-fund
@@ -53,6 +65,10 @@ jobs:
           NVIDIA_API_KEY: ${{ secrets.NVIDIA_API_KEY }}
           KITANI_API_KEY: ${{ secrets.KITANI_API_KEY }}
           ROOK_SYNC_KEY: ${{ secrets.ROOK_SYNC_KEY }}
+          STRIPE_RESTRICTED_KEY: ${{ secrets.STRIPE_RESTRICTED_KEY }}
+          STRIPE_WEBHOOK_SECRET: ${{ secrets.STRIPE_WEBHOOK_SECRET }}
+          AGENTMAIL_API_KEY: ${{ secrets.AGENTMAIL_API_KEY }}
+          TAVILY_API_KEY: ${{ secrets.TAVILY_API_KEY }}
         run: npm test
 
       - name: Live image generate proof (laptop code path)
@@ -92,7 +108,7 @@ jobs:
         env:
           GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
         run: |
-          $tag = "desktop-v0.10.1"
+          $tag = "desktop-v0.11.0"
           $exe = @(Get-ChildItem dist -Filter *.exe -File | ForEach-Object { $_.FullName })
           $zip = @(Get-ChildItem dist -Filter *.zip -File | ForEach-Object { $_.FullName })
           if ($exe.Count -lt 1 -or $zip.Count -lt 1) { Write-Error "Missing installer or zip in dist"; exit 1 }
@@ -101,6 +117,6 @@ jobs:
           if ($LASTEXITCODE -eq 0) {
             gh release upload $tag @files --clobber --repo "$env:GITHUB_REPOSITORY"
           } else {
-            gh release create $tag @files --repo "$env:GITHUB_REPOSITORY" --target "$env:GITHUB_SHA" --title "Rook desktop 0.10.1" --notes "Rook for Windows 0.10.1 (x64): automatic model fallback (retry once, then Gemini, NVIDIA, Kitani), readable plain-language steps with short thinking and a Details toggle, update checks on app ready, focus and a second launch without interrupting a running job, a one-time Whats new card after updates, plus timers, in-app update card, local model box, skills, agent delegation, shared encrypted memory, pictures and optional laptop control. Portable zip and NSIS installer built by GitHub Actions from commit $env:GITHUB_SHA. See desktop/README.md."
+            gh release create $tag @files --repo "$env:GITHUB_REPOSITORY" --target "$env:GITHUB_SHA" --title "Rook desktop 0.11.0" --notes "Rook for Windows 0.11.0 (x64): Local Reach Workshop workspace with separate memory, plain money view, daily auto-start with Run now, workflow stored as nodes and links for the canvas in piece 28, real Tavily search, Stripe payment links/payments/refunds with approval card first, AgentMail inbox/drafts/approval-gated sends, baked and masked keys, all off in Abliterated mode, plus model fallback from 0.10.1. Portable zip and NSIS installer built by GitHub Actions from commit $env:GITHUB_SHA. See desktop/README.md."
           }
           gh release view $tag --repo "$env:GITHUB_REPOSITORY" --json assets --jq '.assets[].name'
