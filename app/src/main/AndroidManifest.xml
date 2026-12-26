@@ -271,6 +271,12 @@
             android:windowSoftInputMode="adjustResize" />
 
         <activity
+            android:name=".DashboardActivity"
+            android:exported="false"
+            android:label="Local Reach Workshop dashboard"
+            android:windowSoftInputMode="adjustResize" />
+
+        <activity
             android:name=".WorkflowsActivity"
             android:exported="false"
             android:label="Workflows"
