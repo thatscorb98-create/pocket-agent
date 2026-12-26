@@ -18,15 +18,15 @@ data class SkillDraft(
 /** Pure rules for the bubble menu and the automatic skill offer, so they can be unit tested. */
 object BubbleRules {
     /**
-     * Finished replies get Save as skill, Copy and Delete in Normal mode.
-     * Abliterated mode never offers Save as skill; failed replies never save a skill either.
+     * Finished replies get Save as skill, Share, Copy and Delete in Normal mode.
+     * Abliterated mode never offers Save as skill or Share; failed replies never save a skill or share.
      * User bubbles keep Copy, Share and Delete. Other cards have no long-press menu.
      */
     fun actionsFor(item: UiItem, isNormal: Boolean = true): List<BubbleAction> = when (item) {
         is UiItem.User -> listOf(BubbleAction.COPY, BubbleAction.SHARE, BubbleAction.DELETE)
         is UiItem.Agent -> {
             if (item.isError || item.text.isBlank()) listOf(BubbleAction.COPY, BubbleAction.DELETE)
-            else if (isNormal) listOf(BubbleAction.SAVE_SKILL, BubbleAction.COPY, BubbleAction.DELETE)
+            else if (isNormal) listOf(BubbleAction.SAVE_SKILL, BubbleAction.SHARE, BubbleAction.COPY, BubbleAction.DELETE)
             else listOf(BubbleAction.COPY, BubbleAction.DELETE)
         }
         else -> emptyList()

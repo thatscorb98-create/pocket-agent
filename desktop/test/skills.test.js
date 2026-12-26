@@ -45,7 +45,7 @@ function hashFile(file) {
 }
 
 test('finished Normal reply menu is Save as skill, Copy, Delete; Abliterated and error have no save', () => {
-  assert.deepEqual(Skills.actionsFor({ role: 'agent', text: '1. Open Settings.\n2. Tap Apps.\n3. Tap Rook.', isNormal: true }), ['save_skill', 'copy', 'delete']);
+  assert.deepEqual(Skills.actionsFor({ role: 'agent', text: '1. Open Settings.\n2. Tap Apps.\n3. Tap Rook.', isNormal: true }), ['save_skill', 'share', 'copy', 'delete']);
   assert.deepEqual(Skills.actionsFor({ role: 'agent', text: '1. Open Settings.\n2. Tap Apps.\n3. Tap Rook.', isNormal: false }), ['copy', 'delete']);
   assert.deepEqual(Skills.actionsFor({ role: 'agent', text: 'Model call failed', isError: true, isNormal: true }), ['copy', 'delete']);
   assert.deepEqual(Skills.actionsFor({ role: 'agent', text: '   ', isNormal: true }), ['copy', 'delete']);

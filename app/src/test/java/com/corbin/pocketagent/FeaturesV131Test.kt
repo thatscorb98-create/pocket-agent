@@ -78,7 +78,7 @@ class FeaturesV131Test {
         assertTrue(BubbleRules.hasMenu(bot))
         assertTrue(BubbleRules.hasMenu(error))
         assertEquals(listOf(BubbleAction.COPY, BubbleAction.SHARE, BubbleAction.DELETE), mineActions)
-        assertEquals(listOf(BubbleAction.SAVE_SKILL, BubbleAction.COPY, BubbleAction.DELETE), botActions)
+        assertEquals(listOf(BubbleAction.SAVE_SKILL, BubbleAction.SHARE, BubbleAction.COPY, BubbleAction.DELETE), botActions)
         assertEquals(listOf(BubbleAction.COPY, BubbleAction.DELETE), BubbleRules.actionsFor(error))
         assertEquals(listOf(BubbleAction.COPY, BubbleAction.DELETE), BubbleRules.actionsFor(bot, isNormal = false))
         assertFalse(mineActions.contains(BubbleAction.SAVE_SKILL))

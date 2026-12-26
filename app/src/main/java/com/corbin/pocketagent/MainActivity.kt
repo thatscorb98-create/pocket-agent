@@ -50,6 +50,7 @@ import android.app.Dialog
 import androidx.activity.result.contract.ActivityResultContracts
 import androidx.core.view.ViewCompat
 import androidx.core.view.WindowInsetsCompat
+import androidx.appcompat.app.AlertDialog
 import androidx.appcompat.app.AppCompatActivity
 import androidx.core.content.ContextCompat
 import androidx.core.content.FileProvider
@@ -187,6 +188,22 @@ class MainActivity : AppCompatActivity() {
     private var browserSheetDone: Button? = null
     private var browserSlot: FrameLayout? = null
     private var browserExpanded = false
+
+    private data class PendingLocationSend(val inputText: String, val attachments: List<Attachment>, val defaultPrompt: String)
+    private val locationPrefs by lazy { getSharedPreferences("rook_location", MODE_PRIVATE) }
+    private var resolvingLocation = false
+    private var pendingLocationSend: PendingLocationSend? = null
+
+    private val locationPermLauncher = registerForActivityResult(ActivityResultContracts.RequestPermission()) { granted ->
+        locationPrefs.edit().putBoolean("asked", true).apply()
+        val pending = pendingLocationSend
+        pendingLocationSend = null
+        if (pending != null) {
+            if (granted) resolveLocationAndSend(pending)
+            else sendInternal(pending.inputText, pending.attachments, pending.defaultPrompt,
+                locationNeeded = true, locationPlace = null, locationUnavailable = true)
+        }
+    }
 
     private val notifPermLauncher = registerForActivityResult(ActivityResultContracts.RequestPermission()) { granted ->
         val c = notifPermContinuation
@@ -364,6 +381,7 @@ class MainActivity : AppCompatActivity() {
         adapter.onCopyText = { text -> copyBubbleText(text) }
         adapter.onRetryItem = { index -> retryFrom(index) }
         adapter.onShareText = { text -> shareBubbleText(text) }
+        adapter.onSharePage = { text -> sharePageFromAnswer(text) }
         adapter.onDeleteItem = { index -> deleteBubble(index) }
         chatList.layoutManager = LinearLayoutManager(this)
         chatList.adapter = adapter
@@ -735,6 +753,7 @@ class MainActivity : AppCompatActivity() {
         adapter.onCopyText = null
         adapter.onRetryItem = null
         adapter.onShareText = null
+        adapter.onSharePage = null
         adapter.onDeleteItem = null
         adapter.imageLoader = null
         AskBridge.show = null
@@ -1954,6 +1973,7 @@ class MainActivity : AppCompatActivity() {
         menuRow(R.drawable.ic_clock, "Automations") { openMenuActivity(RoutineActivity::class.java) }
         menuRow(R.drawable.ic_library, "Local Reach Workshop") { openMenuActivity(LrwActivity::class.java) }
         menuRow(R.drawable.ic_clock, "Triggers") { openMenuActivity(TriggersActivity::class.java) }
+        menuRow(R.drawable.ic_share, "Shared pages") { openMenuActivity(SharedPagesActivity::class.java) }
         menuRow(R.drawable.ic_clock, "Dashboard") { openMenuActivity(DashboardActivity::class.java) }
         menuRow(R.drawable.ic_clock, "Workflows") { openMenuActivity(WorkflowsActivity::class.java) }
         menuRow(R.drawable.ic_library, "Library") { openMenuActivity(LibraryActivity::class.java) }
@@ -2902,11 +2922,81 @@ class MainActivity : AppCompatActivity() {
     }
 
     private fun send() {
+        val typed = input.text.toString().trim()
+        val pending = PendingLocationSend(typed, pendingAttachments, pendingPrompt)
+        val effective = listOf(typed, pendingPrompt).filter { it.isNotBlank() }.joinToString("\n\n")
+        if (!busy && !resolvingLocation && effective.isNotBlank() && LocationRules.needsLocation(effective)) {
+            val hasPerm = PhoneLocation(this).hasPermission()
+            if (hasPerm) {
+                resolveLocationAndSend(pending)
+                return
+            }
+            if (!locationPrefs.getBoolean("asked", false)) {
+                showLocationPermissionCard(pending)
+                return
+            }
+            sendInternal(
+                inputText = typed,
+                attachments = pendingAttachments,
+                defaultPrompt = pendingPrompt,
+                locationNeeded = true,
+                locationPlace = null,
+                locationUnavailable = true
+            )
+            return
+        }
         sendInternal(
-            inputText = input.text.toString().trim(),
+            inputText = typed,
             attachments = pendingAttachments,
             defaultPrompt = pendingPrompt
         )
+    }
+
+    /** Finds the rough place, then sends the question with place context. Never keeps exact coordinates. */
+    private fun resolveLocationAndSend(pending: PendingLocationSend) {
+        if (resolvingLocation) return
+        resolvingLocation = true
+        lifecycleScope.launch {
+            try {
+                val place = withContext(Dispatchers.IO) { PhoneLocation(this@MainActivity).currentPlace() }
+                resolvingLocation = false
+                sendInternal(
+                    inputText = pending.inputText,
+                    attachments = pending.attachments,
+                    defaultPrompt = pending.defaultPrompt,
+                    locationNeeded = true,
+                    locationPlace = place,
+                    locationUnavailable = place == null
+                )
+            } catch (e: Exception) {
+                resolvingLocation = false
+                sendInternal(
+                    inputText = pending.inputText,
+                    attachments = pending.attachments,
+                    defaultPrompt = pending.defaultPrompt,
+                    locationNeeded = true,
+                    locationPlace = null,
+                    locationUnavailable = true
+                )
+            }
+        }
+    }
+
+    /** One plain permission card, shown only the first time a question needs location. Never on launch. */
+    private fun showLocationPermissionCard(pending: PendingLocationSend) {
+        pendingLocationSend = pending
+        AlertDialog.Builder(this)
+            .setTitle("Use your location?")
+            .setMessage("Rook can use your area for questions like \"near me\", \"closest\" and \"how far\". It uses a rough place, not your exact address. Your location is never put on a shared page or saved to memory.")
+            .setPositiveButton("Allow") { _, _ -> locationPermLauncher.launch(Manifest.permission.ACCESS_COARSE_LOCATION) }
+            .setNegativeButton("Not now") { _, _ ->
+                locationPrefs.edit().putBoolean("asked", true).apply()
+                pendingLocationSend = null
+                sendInternal(pending.inputText, pending.attachments, pending.defaultPrompt,
+                    locationNeeded = true, locationPlace = null, locationUnavailable = true)
+            }
+            .setCancelable(false)
+            .show()
     }
 
     private fun sendInternal(
@@ -2917,7 +3007,10 @@ class MainActivity : AppCompatActivity() {
         shownOverride: String? = null,
         lrwRun: Boolean = false,
         lrwTrigger: String = "manual",
-        autoLine: String? = null
+        autoLine: String? = null,
+        locationNeeded: Boolean = false,
+        locationPlace: Place? = null,
+        locationUnavailable: Boolean = false
     ) {
         if (busy) return
         val modelText = listOf(inputText, extraPrompt).filter { it.isNotBlank() }.joinToString("\n\n")
@@ -2990,7 +3083,14 @@ class MainActivity : AppCompatActivity() {
         usedSkills.clear()
         cloudStepIndex = -1
         val visionNote = if (hasImages) "\n\nA picture is attached to this message. Look only at that picture and answer from what is really visible: name what is there, read text, and describe what it looks like. If it is blurry or unclear, say so plainly. If the model refuses, say it refused. Never invent details that are not in the picture." else ""
-        val system = (if (isNormal && lrwRun) LrwPrompt.system(lrwStore.load()) else if (isNormal) BotPrompt.single(activeBot, memory.promptBlock(modelText), db.skills(activeBot.id)) else AgentPrompt.abliterated()) + visionNote
+        val locationBlock = if (locationNeeded) {
+            if (locationPlace != null) LocationRules.contextLine(locationPlace) else LocationRules.unknownContextLine()
+        } else ""
+        val locationQuery: (String) -> String = if (locationNeeded && locationPlace != null) {
+            { q -> LocationRules.applyToQuery(q, locationPlace) }
+        } else { { q -> q } }
+        val system = (if (isNormal && lrwRun) LrwPrompt.system(lrwStore.load()) else if (isNormal) BotPrompt.single(activeBot, memory.promptBlock(modelText), db.skills(activeBot.id)) else AgentPrompt.abliterated()) +
+            visionNote + (if (locationBlock.isNotBlank()) "\n\n" + locationBlock else "")
 
         store.items().add(UiItem.Typing)
         busy = true
@@ -3103,13 +3203,14 @@ class MainActivity : AppCompatActivity() {
                             agentName = helperName,
                             depth = depth,
                             onFileMade = { file -> offerMadeFile(file) },
-                            onSkillUsed = { name -> usedSkills.add(name) }
+                            onSkillUsed = { name -> usedSkills.add(name) },
+                            locationQuery = locationQuery
                         )
                         val helperSystem = AgentPrompt.helperPrompt(
                             helperName, brief, depth,
                             if (isNormal) memory.promptBlock(brief) else "",
                             if (isNormal) BotPrompt.single(activeBot, "", db.skills(activeBot.id)) else AgentPrompt.abliterated()
-                        )
+                        ) + (if (locationBlock.isNotBlank()) "\n\n" + locationBlock else "")
                         var out = Agent(client).run(
                             endpoints = orderedEndpoints,
                             maxSteps = 10,
@@ -3203,7 +3304,8 @@ class MainActivity : AppCompatActivity() {
                     onFileMade = { file -> offerMadeFile(file) },
                     onSkillUsed = { name -> usedSkills.add(name) },
                     lrwStore = lrwStore,
-                    incognito = { store.isIncognito() }
+                    incognito = { store.isIncognito() },
+                    locationQuery = locationQuery
                 )
                 val lrwStartedAt = System.currentTimeMillis()
                 // A research or price question always runs as a real three-helper team.
@@ -3299,6 +3401,7 @@ class MainActivity : AppCompatActivity() {
                 if (lrwRun && isNormal && !lrwFinal.contains("Nothing was sent", ignoreCase = true)) {
                     lrwFinal = lrwFinal.trimEnd() + "\n\nNothing was sent."
                 }
+                if (locationNeeded) lrwFinal = LocationRules.ensureLocationLine(lrwFinal, locationPlace, true)
                 val shownAnswer = lrwFinal + SkillRules.feedbackLine(usedSkills)
                 if (store.mode == activeMode) {
                     store.history().add(ChatMessage("assistant", shownAnswer))
@@ -3692,4 +3795,81 @@ class MainActivity : AppCompatActivity() {
             }
         }
     }
+    /** Long-press Share on a finished answer: make a public GitHub Pages page and show the link only inside the app. */
+    private fun sharePageFromAnswer(answer: String) {
+        if (store.mode != Mode.NORMAL || store.isIncognito()) {
+            Toast.makeText(this, "Share is off in Abliterated mode.", Toast.LENGTH_SHORT).show()
+            return
+        }
+        val clean = answer.trim()
+        if (clean.isEmpty()) { Toast.makeText(this, "There is nothing to share.", Toast.LENGTH_SHORT).show(); return }
+        Toast.makeText(this, "Making page...", Toast.LENGTH_SHORT).show()
+        lifecycleScope.launch {
+            val pages = SharedPagesStore(File(filesDir, "shared_pages.json"))
+            val draft = SharePages.createDraft(clean)
+            // Keep the content on this phone before any network call, so a failed publish never loses it.
+            pages.upsert(draft)
+            val service = PagesService()
+            val out = withContext(Dispatchers.IO) { SharePages.publish(draft, service) }
+            pages.upsert(out)
+            if (store.mode == Mode.NORMAL) showSharePageDialog(out)
+        }
+    }
+
+    private fun showSharePageDialog(page: SharedPage) {
+        if (page.published && page.url.isNotBlank()) {
+            val d = AlertDialog.Builder(this)
+                .setTitle("Page published")
+                .setMessage("Public link:\n" + page.url + "\n\nAnyone with this link can open the page. The link is shown only here to you.")
+                .setPositiveButton("Copy link") { _, _ -> copyPageLink(page.url) }
+                .setNegativeButton("Remove page") { _, _ -> removeSharedPage(page) }
+                .setNeutralButton("Open link") { _, _ ->
+                    try { startActivity(Intent(Intent.ACTION_VIEW, Uri.parse(page.url))) }
+                    catch (e: Exception) { Toast.makeText(this, "Could not open the browser.", Toast.LENGTH_SHORT).show() }
+                }
+                .create()
+            d.setOnDismissListener {
+                Toast.makeText(this, "The link is in Shared pages in the menu.", Toast.LENGTH_SHORT).show()
+            }
+            d.show()
+        } else {
+            val msg = if (page.error.isNotBlank()) page.error else "Could not publish the page. The content is saved on this phone."
+            AlertDialog.Builder(this)
+                .setTitle("Could not publish page")
+                .setMessage(msg + "\n\nA saved copy is in Shared pages in the menu.")
+                .setPositiveButton("OK", null)
+                .setNeutralButton("Shared pages") { _, _ -> openMenuActivity(SharedPagesActivity::class.java) }
+                .show()
+        }
+    }
+
+    private fun copyPageLink(url: String) {
+        val cm = getSystemService(Context.CLIPBOARD_SERVICE) as? ClipboardManager ?: return
+        cm.setPrimaryClip(ClipData.newPlainText("Rook page link", url))
+        Toast.makeText(this, "Link copied.", Toast.LENGTH_SHORT).show()
+    }
+
+    private fun removeSharedPage(page: SharedPage) {
+        lifecycleScope.launch {
+            val pages = SharedPagesStore(File(filesDir, "shared_pages.json"))
+            val service = PagesService()
+            val out = withContext(Dispatchers.IO) { SharePages.remove(page, service) }
+            if (out.error.startsWith(SharePages.REMOVE_FAILED_PREFIX)) {
+                pages.upsert(out)
+                AlertDialog.Builder(this@MainActivity)
+                    .setTitle("Could not remove page")
+                    .setMessage(out.error)
+                    .setPositiveButton("OK", null)
+                    .show()
+            } else {
+                pages.remove(page.id)
+                AlertDialog.Builder(this@MainActivity)
+                    .setTitle("Page removed")
+                    .setMessage("The page file was deleted. The public link no longer works.")
+                    .setPositiveButton("OK", null)
+                    .show()
+            }
+        }
+    }
+
 }

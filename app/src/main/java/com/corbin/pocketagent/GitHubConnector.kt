@@ -501,6 +501,34 @@ class GitHubClient(
         return "Posted a comment on #$number in $owner/$repo."
     }
 
+    /** Creates or replaces one file on a branch. Returns "" on success, or a plain error line. */
+    fun putFile(owner: String, repo: String, path: String, content: String, message: String, branch: String = "main"): String {
+        val url = "$base/repos/" + encPath(owner) + "/" + encPath(repo) + "/contents/" + encPath(path.trimStart('/'))
+        val body = JSONObject()
+            .put("message", message)
+            .put("content", Base64.getEncoder().encodeToString(content.toByteArray(Charsets.UTF_8)))
+            .put("branch", branch)
+            .toString()
+        val r = httpCall("PUT", url, body)
+        if (r.code !in 200..299) return err(r)
+        return ""
+    }
+
+    /** Deletes one file on a branch. Returns "" on success, "GONE" when it was already missing, or a plain error line. */
+    fun deleteFile(owner: String, repo: String, path: String, message: String, branch: String = "main"): String {
+        val url = "$base/repos/" + encPath(owner) + "/" + encPath(repo) + "/contents/" + encPath(path.trimStart('/'))
+        val get = httpCall("GET", url + "?ref=" + URLEncoder.encode(branch, "UTF-8"), null)
+        if (get.code == 404) return "GONE"
+        if (get.code !in 200..299) return err(get)
+        val sha = try { JSONObject(get.body).optString("sha") } catch (e: Exception) { "" }
+        if (sha.isBlank()) return "GitHub did not send the file id needed to remove the page."
+        val body = JSONObject().put("message", message).put("sha", sha).put("branch", branch).toString()
+        val r = httpCall("DELETE", url, body)
+        if (r.code == 404) return "GONE"
+        if (r.code !in 200..299) return err(r)
+        return ""
+    }
+
     fun closeIssue(owner: String, repo: String, number: Int): String {
         val r = httpCall("PATCH", "$base/repos/" + encPath(owner) + "/" + encPath(repo) + "/issues/$number", JSONObject().put("state", "closed").toString())
         if (r.code !in 200..299) return err(r)

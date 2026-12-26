@@ -66,6 +66,8 @@ class ChatAdapter : RecyclerView.Adapter<RecyclerView.ViewHolder>() {
     var onCopyText: ((String) -> Unit)? = null
     var onRetryItem: ((Int) -> Unit)? = null
     var onShareText: ((String) -> Unit)? = null
+    /** Called when Corbin picks Share on a finished answer to make a public page. */
+    var onSharePage: ((String) -> Unit)? = null
     var onDeleteItem: ((Int) -> Unit)? = null
 
     /** Finds a file so picture cards can show their picture. */
@@ -202,7 +204,7 @@ class ChatAdapter : RecyclerView.Adapter<RecyclerView.ViewHolder>() {
                     BubbleAction.COPY -> onCopyText?.invoke(text)
                     BubbleAction.SAVE_SKILL -> BubbleRules.skillDraft(items, position)?.let { onSaveSkill?.invoke(it) }
                     BubbleAction.RETRY -> onRetryItem?.invoke(position)
-                    BubbleAction.SHARE -> onShareText?.invoke(text)
+                    BubbleAction.SHARE -> if (item is UiItem.Agent) onSharePage?.invoke(text) else onShareText?.invoke(text)
                     BubbleAction.DELETE -> onDeleteItem?.invoke(position)
                 }
             }

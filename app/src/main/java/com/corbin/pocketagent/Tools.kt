@@ -299,12 +299,14 @@ class ToolRunner(
     private val onSkillUsed: ((String) -> Unit)? = null,
     private val cloudOps: CloudOps? = null,
     private val lrwStore: LrwStore? = null,
-    private val incognito: () -> Boolean = { false }
+    private val incognito: () -> Boolean = { false },
+    private val locationQuery: (String) -> String = { it }
 ) {
     private val lrwTools: LrwToolbox = LrwToolbox(
         store = lrwStore ?: LrwStore(java.io.File(files.docsDir.parentFile ?: files.docsDir, "lrw"), incognito),
         files = files,
-        incognito = incognito
+        incognito = incognito,
+        locationQuery = locationQuery
     )
 
     suspend fun run(call: ToolCall): ToolResult {

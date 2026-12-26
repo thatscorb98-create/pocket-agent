@@ -197,11 +197,24 @@ function addUserBubble(text, attachments) {
   scrollToBottom();
 }
 
+async function shareAnswerPage(text) {
+  const r = await window.rook.pagesShare(text);
+  if (!r || !r.ok) { toast((r && r.error) || 'Could not publish the page. The content is saved on this laptop.'); return; }
+  if (r.copied) toast('Link copied.');
+  else if (r.removed) toast('Page removed. The link no longer works.');
+  else toast('Page published.');
+}
+
 function addActions(bubble, text, isLastAgent) {
   const row = el('div', 'bubble-actions');
   const copy = el('button', 'mini-btn', 'Copy');
   copy.onclick = () => { window.rook.copy(text); toast('Copied.'); };
   row.appendChild(copy);
+  if (mode !== 'ABLITERATED') {
+    const share = el('button', 'mini-btn', 'Share');
+    share.onclick = () => { shareAnswerPage(text); };
+    row.appendChild(share);
+  }
   if (isLastAgent) {
     const retry = el('button', 'mini-btn', 'Retry');
     retry.onclick = () => retryLast(text);
@@ -241,6 +254,7 @@ function hideSkillSheet() {
 
 function skillActionLabel(action) {
   if (action === 'save_skill') return 'Save as skill';
+  if (action === 'share') return 'Share';
   if (action === 'copy') return 'Copy';
   if (action === 'delete') return 'Delete';
   return '';
@@ -271,6 +285,7 @@ function openBubbleMenu(x, y, info) {
     btn.onclick = () => {
       hideBubbleMenu();
       if (action === 'save_skill') openSkillSheet(info);
+      else if (action === 'share') shareAnswerPage(info.reply);
       else if (action === 'copy') { window.rook.copy(info.reply); toast('Copied.'); }
       else if (action === 'delete') {
         if (info.offerEl) info.offerEl.remove();
@@ -2047,6 +2062,30 @@ async function renderSettings() {
   sc.appendChild(actions);
   sc.appendChild(hint);
   body.appendChild(sc);
+
+  // Typed city for location-aware answers (piece 31). No GPS on desktop.
+  let locCity = '';
+  try { const loc = await window.rook.locationGet(); locCity = (loc && loc.city) || ''; } catch (e) { locCity = ''; }
+  const locCard = el('div', 'card');
+  locCard.appendChild(el('h3', null, 'Location'));
+  locCard.appendChild(el('p', 'muted', 'Type your city for near-me answers. Rook desktop has no GPS. Example: Parma, Ohio. Rook never puts exact coordinates on a shared page.'));
+  const cityInput = document.createElement('input');
+  cityInput.type = 'text';
+  cityInput.id = 'locationCity';
+  cityInput.placeholder = 'City, region';
+  cityInput.value = locCity;
+  cityInput.style.width = '100%';
+  cityInput.style.marginBottom = '8px';
+  locCard.appendChild(cityInput);
+  const citySave = el('button', 'mini-btn', 'Save city');
+  citySave.type = 'button';
+  citySave.onclick = async () => {
+    const r = await window.rook.locationSet(cityInput.value || '');
+    if (r && r.ok) { cityInput.value = r.city || ''; toast(r.city ? `Location set to ${r.city}.` : 'Location cleared.'); }
+    else toast('Could not save the city.');
+  };
+  locCard.appendChild(citySave);
+  body.appendChild(locCard);
 
   // Laptop control (v0.3.0). OFF by default; Abliterated blocks every step.
   const ctl = s.control || { abliterated: mode === 'ABLITERATED', enabled: false, stopped: false, laptopName: '', entries: [], line: 'Control is OFF.' };

@@ -20,7 +20,7 @@ const SkillRules = {
     if (role !== 'agent') return [];
     if (isError || !String(text || '').trim()) return ['copy', 'delete'];
     if (!isNormal) return ['copy', 'delete'];
-    return ['save_skill', 'copy', 'delete'];
+    return ['save_skill', 'share', 'copy', 'delete'];
   },
 
   label(action) {

@@ -25,7 +25,8 @@ class LrwToolbox(
     private val http: (String, String, Map<String, String>, String?, Int) -> HttpX.Res = { m, u, h, b, t -> HttpX.call(m, u, h, b, t) },
     private val approve: suspend (ApprovalRequest) -> Boolean? = { ApprovalBridge.request(it) },
     private val preview: suspend (String, String) -> PageInfo = { display, html -> BrowserBridge.openHtml(display, html) },
-    private val clock: () -> Long = { System.currentTimeMillis() }
+    private val clock: () -> Long = { System.currentTimeMillis() },
+    private val locationQuery: (String) -> String = { it }
 ) {
     private fun mask(s: String): String = BuiltInKeys.mask(s)
 
@@ -67,8 +68,9 @@ class LrwToolbox(
     // ---------- web search (Tavily) ----------
 
     private suspend fun webSearch(a: JSONObject): ToolResult {
-        val q = a.optString("query", a.optString("q", "")).trim()
-        if (q.isEmpty()) return fail("web_search needs a query.")
+        val rawQ = a.optString("query", a.optString("q", "")).trim()
+        if (rawQ.isEmpty()) return fail("web_search needs a query.")
+        val q = locationQuery(rawQ).take(240)
         val key = keys.tavily
         if (key.isEmpty()) return fail("Web search is not set in this build.")
         val n = a.optInt("max_results", 6).coerceIn(1, 10)

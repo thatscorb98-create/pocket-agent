@@ -32,6 +32,8 @@ const Triggers = require('../lib/triggers');
 const Lrw = require('../lib/lrw');
 const LrwTools = require('../lib/lrw-tools');
 const Dashboard = require('../lib/dashboard');
+const Pages = require('../lib/pages');
+const { LocationRules, PageRules } = Pages;
 
 const VERSION = require('../../package.json').version;
 const NORMAL = 'NORMAL';
@@ -62,6 +64,22 @@ const files = new Files.FileStore({
 const memory = new Memory.MemoryService(store, { incognito: () => mode === ABLITERATED });
 const auth = new GitHub.GitHubAuth(path.join(appDataDir(), 'github.json'));
 const localModel = new LocalModel.LocalModelStore(path.join(appDataDir(), 'local-model.json'));
+const locationFile = path.join(appDataDir(), 'location.json');
+const pageStore = new Pages.PageStore(path.join(appDataDir(), 'pages.json'));
+function loadLocation() {
+  try {
+    const j = JSON.parse(fs.readFileSync(locationFile, 'utf8'));
+    return { city: LocationRules.cleanCity(j && j.city) };
+  } catch (e) { return { city: '' }; }
+}
+function saveLocation(city) {
+  const clean = LocationRules.cleanCity(city);
+  try {
+    fs.mkdirSync(path.dirname(locationFile), { recursive: true });
+    fs.writeFileSync(locationFile, JSON.stringify({ city: clean }), 'utf8');
+  } catch (e) { /* a setting write failure never breaks the chat */ }
+  return clean;
+}
 
 // Timers / reminders (piece 25). Saved in memory.json, fire only while Normal mode is on.
 const timerService = new Timers.TimerService({
@@ -419,10 +437,11 @@ function state() {
   };
 }
 
-function systemFor(text, hasImages, lrw = false) {
-  const base = mode === ABLITERATED ? Prompt.abliteratedSystem() : (lrw ? Prompt.lrwSystem(lrwWorkspace ? Lrw.summaryText(lrwWorkspace.load()) : '') : Prompt.normalSystem(memory.promptBlock(text)));
-  if (!hasImages) return base;
-  return base + '\n\nA picture is attached to this message. Look only at that picture and answer from what is really visible: name what is there, read text, and describe what it looks like. If it is blurry or unclear, say so plainly. If the model refuses, say it refused. Never invent details that are not in the picture.';
+function systemFor(text, hasImages, lrw = false, locationBlock = '') {
+  let base = mode === ABLITERATED ? Prompt.abliteratedSystem() : (lrw ? Prompt.lrwSystem(lrwWorkspace ? Lrw.summaryText(lrwWorkspace.load()) : '') : Prompt.normalSystem(memory.promptBlock(text)));
+  if (hasImages) base += '\n\nA picture is attached to this message. Look only at that picture and answer from what is really visible: name what is there, read text, and describe what it looks like. If it is blurry or unclear, say so plainly. If the model refuses, say it refused. Never invent details that are not in the picture.';
+  if (locationBlock) base += '\n\n' + locationBlock;
+  return base;
 }
 
 function endpointsFor(hasImages) {
@@ -550,11 +569,15 @@ async function runTurn(text, attachments, retry, opts = {}) {
       isIncognito: () => mode === ABLITERATED,
     });
   }
+  const locNeeded = LocationRules.needsLocation(modelText || shownText);
+  const locCity = loadLocation().city || '';
+  const locBlock = locNeeded ? (locCity ? LocationRules.contextLine(locCity) : LocationRules.unknownContextLine()) : '';
   const runner = new Tools.ToolRunner({
     memory,
     files,
     readers: Readers,
     timers: timerService,
+    locationQuery: (q) => (locNeeded && locCity ? LocationRules.applyToQuery(q, locCity) : q),
     delegation: delegationSession ? makeDelegationOps(delegationSession, { id: 1, name: 'Rook' }, 0, [1], '') : null,
     lrw: lrwMode ? lrwWorkspace : null,
     keys,
@@ -573,9 +596,9 @@ async function runTurn(text, attachments, retry, opts = {}) {
   const turnSteps = [];
   let modelOffer = false;
   try {
-    const finalText = await Agent.run({
+    let finalText = await Agent.run({
       endpoints: eps,
-      system: systemFor(modelText, (attachments || []).some((a) => a.base64), lrwMode),
+      system: systemFor(modelText, (attachments || []).some((a) => a.base64), lrwMode, locBlock),
       history: historySnapshot,
       tools: runner,
       maxSteps: lrwMode ? 24 : 12,
@@ -607,6 +630,7 @@ async function runTurn(text, attachments, retry, opts = {}) {
         sendEvent({ type: 'step', label: line, state: 'done', text: '', thinking: '', raw: '', modelSwitch: true });
       },
     });
+    if (locNeeded) finalText = LocationRules.ensureLocationLine(finalText, locCity, true);
     const offer = Skills.shouldOfferSkill({
       isNormal,
       isError: false,
@@ -1176,6 +1200,55 @@ function registerIpc() {
     if (!wf.enabled) return { ok: false, error: 'Turn this workflow on first.' };
     if (id === 'money-loop') return runLrwTurn('manual');
     return runCustomWorkflow(id);
+  });
+
+  ipcMain.handle('rook:locationGet', () => ({ ok: true, city: loadLocation().city || '' }));
+  ipcMain.handle('rook:locationSet', (e, { city } = {}) => ({ ok: true, city: saveLocation(city) }));
+  ipcMain.handle('rook:pagesList', () => (mode === ABLITERATED ? { ok: true, pages: [] } : { ok: true, pages: pageStore.all() }));
+  ipcMain.handle('rook:pagesRemove', async (e, { id } = {}) => {
+    if (mode === ABLITERATED) return { ok: false, error: 'Share is off in Abliterated mode.' };
+    const page = pageStore.all().find((p) => p.id === id);
+    if (!page) return { ok: false, error: 'That page is not in the saved list.' };
+    const service = new Pages.PagesService({ token: auth.token(), base: process.env.ROOK_GITHUB_API_BASE || 'https://api.github.com' });
+    const out = await Pages.removePage(page, service);
+    if (out.error) { pageStore.upsert(out); return { ok: false, error: out.error, page: out }; }
+    pageStore.remove(page.id);
+    return { ok: true, removed: true, page: out };
+  });
+  ipcMain.handle('rook:pagesShare', async (e, { text } = {}) => {
+    if (mode === ABLITERATED) return { ok: false, error: 'Share is off in Abliterated mode. No page is made or published.' };
+    const clean = String(text || '').trim();
+    if (!clean) return { ok: false, error: 'There is nothing to share.' };
+    const draft = Pages.makeDraft(clean, Date.now(), keys);
+    pageStore.upsert(draft);
+    const service = new Pages.PagesService({ token: auth.token(), base: process.env.ROOK_GITHUB_API_BASE || 'https://api.github.com' });
+    const out = await Pages.publishDraft(draft, service, Date.now(), keys);
+    pageStore.upsert(out);
+    if (!out.published) return { ok: false, error: out.error || 'Could not publish the page. The content is saved on this laptop.', page: out };
+    const opts = {
+      type: 'info',
+      title: 'Page published',
+      message: 'Public link:\n' + out.url + '\n\nAnyone with this link can open the page.',
+      detail: 'The link is shown only here to you. A saved copy is in %APPDATA%/Rook/pages.json.',
+      buttons: ['Copy link', 'Remove page', 'Close'],
+      defaultId: 0,
+      cancelId: 2,
+      noLink: true,
+    };
+    let choice;
+    try { choice = win && !win.isDestroyed() ? await dialog.showMessageBox(win, opts) : await dialog.showMessageBox(opts); }
+    catch (err) { return { ok: true, page: out }; }
+    if (choice.response === 0) {
+      clipboard.writeText(out.url);
+      return { ok: true, page: out, copied: true };
+    }
+    if (choice.response === 1) {
+      const removed = await Pages.removePage(out, service);
+      if (removed.error) { pageStore.upsert(removed); return { ok: false, error: removed.error, page: removed }; }
+      pageStore.remove(out.id);
+      return { ok: true, removed: true, page: removed };
+    }
+    return { ok: true, page: out };
   });
 
   ipcMain.handle('rook:appSettingsGet', () => {

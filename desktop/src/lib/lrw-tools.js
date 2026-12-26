@@ -51,8 +51,9 @@ async function fetchJson(runner, url, options, keyName, label) {
 }
 
 async function tavilySearch(runner, a, keys) {
-  const q = clean(a.query || a.q || a.text, 300);
-  if (!q) return result('Error: web_search needs a query.', false);
+  const rawQ = clean(a.query || a.q || a.text, 300);
+  if (!rawQ) return result('Error: web_search needs a query.', false);
+  const q = clean(runner.locationQuery ? runner.locationQuery(rawQ) : rawQ, 300);
   if (!keys.tavily) return result('Error: Tavily is not set in this build.', false);
   const n = Math.min(10, Math.max(1, Number(a.max_results) || 5));
   const data = await fetchJson(runner, 'https://api.tavily.com/search', {
