@@ -451,8 +451,7 @@ class LrwActivity : AppCompatActivity() {
             val routeText = if (route.isBlank()) "No real email, phone or contact form was found in the results. Rook will not guess one." else "Real contact route found: $routeType — $route"
             val msg = "To: no email yet\n$routeText\nSubject: ${dr.optString("subject")}\n\n${dr.optString("text")}\n\nNothing has been sent or called. Corbin can use the real route himself or approve it later."
             val b = AlertDialog.Builder(this)
-                .setTitle("Draft waits for your yes (no email yet)")
-                .setMessage(msg)
+                .setMessage("Draft waits for your yes (no email yet)\n\n$msg")
                 .setPositiveButton("Close", null)
             if (route.startsWith("http://") || route.startsWith("https://")) {
                 b.setNeutralButton("Open contact form") { _, _ ->
