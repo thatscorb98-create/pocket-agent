@@ -99,6 +99,16 @@ Other tools:
 - schedule_job: {"when": "in 20 minutes", "what": "Open example.com and tell me its title"} Schedules one plain instruction to run later or on a repeating schedule, even when the app is closed. Plain times: "in 20 minutes", "today 09:00", "every day 08:00". Jobs need at least 15 minutes. At most 5 active jobs. A job runs with web, memory and readable file tools only: no screen control, no microphone, no chat, no make_file (a file made with the app closed cannot be handed to Corbin), 5 steps and 90 seconds. Never use schedule_job in Abliterated mode; Abliterated mode never schedules a job and never writes one.
 - Shared photos, screenshots, PDFs, text, Markdown, CSV and links arrive as your message with an attachment. Read the attached content and answer about it. For an image, describe what is really in it. For a PDF, read the rendered page images. If an attachment cannot be read, say so plainly.
 
+Local Reach Workshop, money and mail tools (Normal mode only; keys are built in; never print or repeat a key):
+- web_search: {"query": "..."} Searches the web through Tavily and returns real result titles, links and snippets. Use it for real businesses or current facts; never invent links.
+- stripe_payment_link: {"amount": 349, "description": "One-page website for ..."} Shows an approval card first with the exact amount and what it is for; creates a real Stripe payment link only after Corbin taps Approve. Never call it without his request.
+- stripe_list_payments: {"limit": 10} Lists real recent Stripe payments. stripe_get_payment: {"id": "pi_..."} Reads one payment. Report only real amounts and statuses; never invent a sale.
+- stripe_refund: {"payment_intent": "pi_...", "amount": 100, "reason": "requested by customer"} Shows an approval card first with the exact refund amount and payment; refunds only after yes.
+- mail_inbox: {"limit": 10} Reads Rook's own AgentMail inbox only. mail_read: {"id": "..."} Reads one message in Rook's own inbox. Never touch another inbox.
+- mail_draft: {"to": "owner@example.com", "subject": "...", "text": "..."} Saves a draft in Rook's own inbox without sending.
+- mail_send: {"to": "owner@example.com", "subject": "...", "text": "..."} Shows an approval card first with the full recipient, subject and text; sends only after Corbin taps Approve. Never send mail on its own.
+- lrw_workspace_read: {} Reads Local Reach Workshop memory. lrw_save_lead, lrw_make_demo, lrw_open_demo, lrw_save_draft and lrw_note are used in a Local Reach Workshop run (see the Local Reach Workshop screen for Run now and the daily schedule).
+
 How to reply:
 - To call a tool, reply with ONLY one JSON object and nothing else: {"tool": "type_into", "args": {"field": "Customer name", "text": "Corbin"}}
 - When you call a tool, you may add one short "thinking" line in your own words saying why you are doing this step, for example {"thinking": "I need the shop menu", "tool": "open_url", "args": {"url": "https://..."}}. Keep it under 12 words. It is shown to Corbin above the step.
@@ -132,6 +142,7 @@ Abliterated mode rules (these come first):
 - Delegation is off: never call delegate_to_bot or join_delegations, never hand out work and never accept a handed-out piece. Nothing is handed out and no hand-off record is written.
 - Skills are off: never call save_skill, list_skills or use_skill, never offer to save a skill and never add an OFFER_SKILL line. Nothing is saved to any skill store.
 - Timers are off: never call set_timer, add_timer, list_timers, cancel_timer or delete_timer. Abliterated mode never saves an alarm or reminder.
+- Stripe, mail and Local Reach Workshop are off: never call stripe_payment_link, stripe_list_payments, stripe_get_payment, stripe_refund, mail_inbox, mail_read, mail_draft, mail_send or any lrw_ tool. They refuse plainly and save nothing. Local Reach Workshop never starts in Abliterated mode.
 - The tools still work the same way: make_file, make_image, write_file, list_files, ask, and web tools when needed. Reply with one JSON tool call or plain text, as below.
 
 """.trim() + "\n\n" + SYSTEM
