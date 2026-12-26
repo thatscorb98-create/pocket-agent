@@ -253,6 +253,7 @@ class ToolRunner(
     private val depth: Int = 0,
     private val phone: PhoneOps = PhoneBridge,
     private val jobs: JobOps = JobBridge,
+    private val timers: TimerOps = TimerBridge,
     private val background: Boolean = false,
     private val onFileMade: ((File) -> Unit)? = null,
     private val imageBytes: (suspend (String) -> ByteArray)? = null,
@@ -567,6 +568,33 @@ class ToolRunner(
                     } else {
                         val r = jobs.schedule(whenText, what)
                         ToolResult(r, r.startsWith("Scheduled ") || r.startsWith("Not scheduled") == false && !r.startsWith("Error") && !r.startsWith("You already"))
+                    }
+                }
+                "set_timer", "add_timer" -> {
+                    val whenText = a.optString("when", a.optString("time", "")).trim()
+                    val what = a.optString("what", a.optString("text", a.optString("message", ""))).trim()
+                    if (whenText.isEmpty() || what.isEmpty()) {
+                        ToolResult("Error: set_timer needs when (for example \"at 3pm\" or \"in 20 minutes\") and what (the reminder text).", false)
+                    } else if (memory.isIncognito()) {
+                        ToolResult("Not saved: Abliterated mode never sets timers. Switch to Normal to set one.", false)
+                    } else {
+                        val r = timers.add(whenText, what)
+                        ToolResult(r, !r.startsWith("Error") && !r.startsWith("Not saved"))
+                    }
+                }
+                "list_timers" -> {
+                    val r = timers.list()
+                    ToolResult(r, !r.startsWith("Error"))
+                }
+                "cancel_timer", "delete_timer" -> {
+                    val arg = a.optString("id", a.optString("name", a.optString("text", a.optString("timer", "")))).trim()
+                    if (arg.isEmpty()) {
+                        ToolResult("Error: cancel_timer needs the timer id, for example 3.", false)
+                    } else if (memory.isIncognito()) {
+                        ToolResult("Abliterated mode: nothing changed. Timers are off in Abliterated mode.", false)
+                    } else {
+                        val r = timers.cancel(arg)
+                        ToolResult(r, !r.startsWith("Error"))
                     }
                 }
                 "read_sheet" -> {
@@ -1085,7 +1113,7 @@ class ToolRunner(
                     }
                 }
                 else -> ToolResult(
-                    "Error: unknown tool '${call.name}'. Available tools: open_url, read_page, click, type_into, upload_file, scroll, wait_for, go_back, describe_screen, spawn_agent, send_message, read_inbox, delegate_to_bot, join_delegations, remember, recall, make_file, make_image, write_file, list_files, share_file, attach_files, notify, ask, schedule_job, read_screen, tap_text, tap_xy, swipe, back, home, recents, open_app, read_sheet, summarize_sheet, read_image, extract_text, gmail_search, gmail_read, gmail_send, gmail_draft, calendar_list, calendar_create, calendar_update, calendar_delete, gcal_list, gcal_create, gcal_update, gcal_delete, drive_list, drive_search, drive_read, drive_download, drive_upload, drive_create_folder, drive_share_link, search_contacts, send_sms, open_sms_draft, share_message, create_task, list_tasks, pause_task, resume_task, run_task_now, delete_task, task_history, use_skill, save_skill, list_skills, github_list_repos, github_read_file, github_list_issues, github_read_issue, github_read_pull, github_create_issue, github_comment, github_close_issue, mcp_list_tools, mcp_call, request_payment, cloud_run.",
+                    "Error: unknown tool '${call.name}'. Available tools: open_url, read_page, click, type_into, upload_file, scroll, wait_for, go_back, describe_screen, spawn_agent, send_message, read_inbox, delegate_to_bot, join_delegations, remember, recall, make_file, make_image, write_file, list_files, share_file, attach_files, notify, ask, set_timer, list_timers, cancel_timer, schedule_job, read_screen, tap_text, tap_xy, swipe, back, home, recents, open_app, read_sheet, summarize_sheet, read_image, extract_text, gmail_search, gmail_read, gmail_send, gmail_draft, calendar_list, calendar_create, calendar_update, calendar_delete, gcal_list, gcal_create, gcal_update, gcal_delete, drive_list, drive_search, drive_read, drive_download, drive_upload, drive_create_folder, drive_share_link, search_contacts, send_sms, open_sms_draft, share_message, create_task, list_tasks, pause_task, resume_task, run_task_now, delete_task, task_history, use_skill, save_skill, list_skills, github_list_repos, github_read_file, github_list_issues, github_read_issue, github_read_pull, github_create_issue, github_comment, github_close_issue, mcp_list_tools, mcp_call, request_payment, cloud_run.",
                     false
                 )
             }
@@ -1165,7 +1193,7 @@ class ToolRunner(
     companion object {
         val BACKGROUND_BLOCKED = setOf(
             "read_screen", "tap_text", "tap_xy", "swipe", "back", "home", "recents", "open_app",
-            "schedule_job", "ask", "attach_files", "share_file", "notify", "make_file", "make_image",
+            "schedule_job", "set_timer", "add_timer", "cancel_timer", "delete_timer", "ask", "attach_files", "share_file", "notify", "make_file", "make_image",
             "spawn_agent", "send_message", "read_inbox", "delegate_to_bot", "join_delegations",
             "gmail_send", "gmail_draft", "send_sms", "open_sms_draft", "share_message",
             "calendar_create", "calendar_update", "calendar_delete",

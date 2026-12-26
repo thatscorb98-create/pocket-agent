@@ -13,6 +13,13 @@ Built and signed in the cloud by GitHub Actions. No desktop needed.
 
 The APK contains the built-in model keys, so keep the APK link to yourself.
 
+## What is in version 1.24.0
+
+- **Timers and reminders**: ask Rook in chat for "remind me at 3pm to call the lawyer", "in 20 minutes check the oven", "every weekday at 8am check my mail" or "every 30 minutes stretch". Rook sets a real saved timer and confirms what and when in plain words. One-shot reminders and repeats (daily, weekdays, weekly, every N minutes with a minimum of 15) work on the phone and on Windows. The phone shows a notification on the **Rook timers** channel; tapping it opens Rook chat with the message ready to send. The **Routines** screen has a **Timers** list with the next fire time, Pause/Resume, Test now and Delete. Timers survive an app restart and a phone reboot.
+- **Team helpers**: helpers skip search-result pages, read one real article, stop by 50 seconds and return what they found, and a failed helper gets one retry with a smaller one-page brief.
+- **Grok Bot gap audit**: see `docs/GROK-PARITY.md` for what Rook matches and what is still missing.
+- Abliterated mode never sets, changes or saves a timer.
+
 ## The two modes
 
 Switch with the **Normal / Abliterated** buttons at the top of the chat screen. The colours fade from one mode to the other.

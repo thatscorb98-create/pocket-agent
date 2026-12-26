@@ -2,6 +2,17 @@
 
 All versions of Rook (formerly Fixer) for Android (`com.corbin.pocketagent`). Newest first.
 
+## 1.24.0 / desktop 0.10.0 - 2026-12-26
+
+Piece 25: Grok Bot gap audit, alarms/timers/reminders on phone and Windows, and team-helper reliability.
+
+- **Audit**: `docs/GROK-PARITY.md` compares Grok Bot's official feature pages with Rook (have / partial / missing) with source URLs and a numbered list of what is still missing.
+- **Timers (phone)**: new `Timers.kt` adds one-shot reminders at an exact local time (`in 20 minutes`, `at 3pm`, `today 15:30`, `tomorrow 09:00`, `2026-12-26 15:30`) and repeats (`daily at 8am`, `weekdays at 8am`, `every monday at 9:00`, `every 30 minutes`, minimum 15). Agent tools `set_timer`, `list_timers`, `cancel_timer`; the agent confirms in plain words what it set and when. Delivery is an Android notification on its own `Rook timers` channel; tapping it opens Rook chat with the message in the box. One-shot uses AlarmManager when exact alarms are allowed, else WorkManager with a plain late note; repeats use WorkManager. SQLite version 7 adds the `timers` table; `BootReceiver` re-arms active timers after reboot or app update. The Routines screen now has a Timers list with next fire time, Pause/Resume, Test now and Delete. Abliterated mode refuses to set or change timers and saves nothing.
+- **Timers (Windows 0.10.0)**: `desktop/src/lib/timers.js` with the same phrase rules and `set_timer` / `list_timers` / `cancel_timer` tools, saved in `memory.json`, armed on app start, delivered as a system notification while Rook is open, with a new Timers tab (Pause/Resume, Test now, Delete). Abliterated turns timers off and saves nothing.
+- **Team helpers**: helper prompt now forbids search-result pages as sources and asks for one real article; a 50 s hard stop returns what the helper already read; the team retries one failed helper once with a smaller one-page brief (`TeamRules`).
+- **Versions**: Android `1.24.0` (versionCode 43), desktop `0.10.0` (tags `v1.24.0`, `desktop-v0.10.0`).
+- **Backup**: branch `backup-before-p25-grok-parity` at `19c45fc7758afb7618ffb94f2135b8ad8c762978`.
+
 ## 1.23.0 / desktop 0.9.0 - 2026-12-25
 
 Piece 24: terminal-style prompt box and send button in Normal and Abliterated colours.

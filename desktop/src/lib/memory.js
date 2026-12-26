@@ -22,6 +22,7 @@ function emptyStore(now = Date.now()) {
     notes: [],
     skills: [],
     files: [],
+    timers: [],
     nextIds: {},
   };
 }
@@ -38,6 +39,7 @@ function normalize(store, now = Date.now()) {
     notes: Array.isArray(out.notes) ? out.notes : [],
     skills: Array.isArray(out.skills) ? out.skills : [],
     files: Array.isArray(out.files) ? out.files : [],
+    timers: Array.isArray(out.timers) ? out.timers : [],
     nextIds: out.nextIds && typeof out.nextIds === 'object' ? out.nextIds : {},
   };
   if (!merged.bots.some((b) => b.id === ROOK_ID)) merged.bots.unshift({ ...ROOK_BOT, createdAt: now });
@@ -65,6 +67,37 @@ class MemoryFile {
     const tmp = this.file + '.tmp';
     fs.writeFileSync(tmp, JSON.stringify(this.data, null, 2), 'utf8');
     fs.renameSync(tmp, this.file);
+  }
+  // ---- Timers (piece 25). Local only; Abliterated never reaches these helpers. ----
+  timers() {
+    return [...this.load().timers];
+  }
+  timer(id) {
+    return this.load().timers.find((t) => Number(t.id) === Number(id)) || null;
+  }
+  addTimer(timer) {
+    const db = this.load();
+    const id = this.nextId(db.timers, 'timers');
+    const saved = { ...timer, id };
+    db.timers.push(saved);
+    this.save();
+    return saved;
+  }
+  updateTimer(timer) {
+    const db = this.load();
+    const i = db.timers.findIndex((t) => Number(t.id) === Number(timer.id));
+    if (i < 0) return null;
+    db.timers[i] = { ...db.timers[i], ...timer };
+    this.save();
+    return db.timers[i];
+  }
+  deleteTimer(id) {
+    const db = this.load();
+    const n = db.timers.length;
+    db.timers = db.timers.filter((t) => Number(t.id) !== Number(id));
+    if (db.timers.length === n) return false;
+    this.save();
+    return true;
   }
   nextId(list, kind = null) {
     const max = list.reduce((m, x) => Math.max(m, Number(x.id) || 0), 0);

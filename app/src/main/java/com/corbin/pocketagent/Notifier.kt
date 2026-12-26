@@ -22,6 +22,42 @@ object Notifier {
     const val ACTION_OPEN_RESULT = "com.corbin.pocketagent.OPEN_RESULT"
     const val EXTRA_RESULT_ID = "open_result_id"
 
+    const val CHANNEL_TIMERS = "rook_timers"
+    const val CHANNEL_TIMERS_NAME = "Rook timers"
+    const val ACTION_OPEN_TIMER = "com.corbin.pocketagent.OPEN_TIMER"
+    const val EXTRA_TIMER_TEXT = "timer_text"
+
+    /** Posts one timer or reminder on its own channel. Tapping it opens Rook chat with the message ready. */
+    fun postTimer(context: Context, timerId: Long, text: String, repeating: Boolean): Boolean {
+        if (!canNotify(context)) return false
+        val manager = context.getSystemService(Context.NOTIFICATION_SERVICE) as? NotificationManager ?: return false
+        val channel = NotificationChannel(CHANNEL_TIMERS, CHANNEL_TIMERS_NAME, NotificationManager.IMPORTANCE_HIGH)
+        channel.description = "Timers and reminders from Rook"
+        manager.createNotificationChannel(channel)
+        val body = text.trim().ifBlank { "Timer" }.take(500)
+        val intent = Intent(context, MainActivity::class.java).apply {
+            action = ACTION_OPEN_TIMER
+            putExtra(EXTRA_TIMER_TEXT, body)
+            flags = Intent.FLAG_ACTIVITY_SINGLE_TOP or Intent.FLAG_ACTIVITY_CLEAR_TOP
+        }
+        val notifyId = (8000 + timerId).toInt()
+        val pi = PendingIntent.getActivity(context, notifyId, intent, PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_IMMUTABLE)
+        val notification = NotificationCompat.Builder(context, CHANNEL_TIMERS)
+            .setSmallIcon(R.drawable.ic_stat_fixer)
+            .setContentTitle(if (repeating) "Rook reminder" else "Rook timer")
+            .setContentText(body)
+            .setStyle(NotificationCompat.BigTextStyle().bigText(body))
+            .setContentIntent(pi)
+            .setAutoCancel(true)
+            .build()
+        return try {
+            manager.notify(notifyId, notification)
+            true
+        } catch (e: SecurityException) {
+            false
+        }
+    }
+
     fun canNotify(context: Context): Boolean {
         if (Build.VERSION.SDK_INT >= 33) {
             if (ContextCompat.checkSelfPermission(context, Manifest.permission.POST_NOTIFICATIONS) != PackageManager.PERMISSION_GRANTED) return false

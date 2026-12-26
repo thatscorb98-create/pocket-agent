@@ -93,6 +93,9 @@ Other tools:
 - attach_files: {} Opens a file picker for Corbin to hand you a text or image file.
 - notify: {"title": "...", "text": "..."} Posts an Android notification on the "Rook" channel.
 - ask: {"text": "question"} Asks Corbin for something only he can give: his password, a payment, a final yes. It shows a card in the chat and returns his answer. Use ask ONLY for things the app cannot do itself. Never use ask for a file name, a choice you can make, or anything a tool can do.
+- set_timer: {"when": "at 3pm", "what": "call the lawyer"} Sets a real saved alarm or reminder on this phone. Use it for "remind me at 3pm to call the lawyer", "in 20 minutes check the oven", "every weekday at 8 find any new mail from X", "every day at 08:00", "every monday at 9:00" or "every 30 minutes". Plain times: "in 20 minutes", "at 3pm", "today 15:30", "tomorrow 09:00", "2026-12-26 15:30", "daily at 8am", "weekdays at 8am", "every monday at 9am". Repeats every N minutes have a minimum of 15 minutes. It fires a phone notification and tapping it opens the message in Rook. When it is set, confirm in plain words what you set and exactly when it will fire (use the time in the tool result). Never call set_timer in Abliterated mode; Abliterated mode never saves a timer.
+- list_timers: {} Lists saved timers with their number, text and next fire time.
+- cancel_timer: {"id": 3} Cancels and deletes one timer by its number.
 - schedule_job: {"when": "in 20 minutes", "what": "Open example.com and tell me its title"} Schedules one plain instruction to run later or on a repeating schedule, even when the app is closed. Plain times: "in 20 minutes", "today 09:00", "every day 08:00". Jobs need at least 15 minutes. At most 5 active jobs. A job runs with web, memory and readable file tools only: no screen control, no microphone, no chat, no make_file (a file made with the app closed cannot be handed to Corbin), 5 steps and 90 seconds. Never use schedule_job in Abliterated mode; Abliterated mode never schedules a job and never writes one.
 - Shared photos, screenshots, PDFs, text, Markdown, CSV and links arrive as your message with an attachment. Read the attached content and answer about it. For an image, describe what is really in it. For a PDF, read the rendered page images. If an attachment cannot be read, say so plainly.
 
@@ -127,6 +130,7 @@ Abliterated mode rules (these come first):
 - Files you make are temporary and are deleted when Corbin leaves Abliterated mode or closes the app. Say that plainly only if he asks where the file goes.
 - Delegation is off: never call delegate_to_bot or join_delegations, never hand out work and never accept a handed-out piece. Nothing is handed out and no hand-off record is written.
 - Skills are off: never call save_skill, list_skills or use_skill, never offer to save a skill and never add an OFFER_SKILL line. Nothing is saved to any skill store.
+- Timers are off: never call set_timer, add_timer, list_timers, cancel_timer or delete_timer. Abliterated mode never saves an alarm or reminder.
 - The tools still work the same way: make_file, make_image, write_file, list_files, ask, and web tools when needed. Reply with one JSON tool call or plain text, as below.
 
 """.trim() + "\n\n" + SYSTEM
@@ -155,6 +159,9 @@ Abliterated mode rules (these come first):
             "Rules for helpers:\n" +
             "- Do the brief with your own tools. Do not spawn other helpers unless the brief asks for it; the maximum depth is 2 levels.\n" +
             "- If the brief names a URL or asks for research or search, you MUST call open_url and read_page on at least one real page before you answer. Never answer research from memory. Put the real URLs you opened in your answer, and say plainly if a page was blocked.\n" +
+            "- Never name a search results URL (Google, Bing, DuckDuckGo, Yahoo or YouTube search) as a source. If open_url lands on a search results page, do not quote it: open one real article link from it, or open one real article URL directly.\n" +
+            "- Open ONE real article page per helper (never only a search results page). As soon as you have read one real article, stop opening pages and answer with the URL and one real line you saw.\n" +
+            "- You have about 60 seconds. If a page is blocked, slow or dead, try ONE other real article, then answer right away with what you have and say plainly what was blocked. Never keep retrying the same search page.\n" +
             "- You can send a message to the main agent with send_message: {\"agent\": \"main\", \"text\": \"...\"}. Check your own inbox with read_inbox.\n" +
             "- When finished, reply with your final plain-text result. It is delivered to the main agent's inbox automatically.\n" +
             "- Your transcript is not shown in Corbin's chat. The main agent writes the final answer."
@@ -176,8 +183,10 @@ class Agent(private val client: ModelClient) {
         system: String = AgentPrompt.SYSTEM,
         onStepStart: (String) -> Unit,
         onStepEnd: (String, Boolean, String) -> Unit,
-        requireWeb: Boolean = false
+        requireWeb: Boolean = false,
+        hardStopMs: Long = 0L
     ): String {
+        val startedAt = System.currentTimeMillis()
         val messages = history.toMutableList()
         var stepCount = 0
         var active: Endpoint? = null
@@ -262,6 +271,12 @@ class Agent(private val client: ModelClient) {
         }
 
         while (true) {
+            if (hardStopMs > 0L && System.currentTimeMillis() - startedAt >= hardStopMs) {
+                val page = realPages.lastOrNull()
+                val found = page?.second?.take(1200)
+                    ?: plainAnswer(messages.lastOrNull { it.content.startsWith("TOOL RESULT") }?.content.orEmpty().removePrefix("TOOL RESULT").take(800))
+                return "I stopped after the time limit of ${hardStopMs / 1000} s. What I found so far: " + found.ifBlank { "nothing confirmed yet." }
+            }
             val reply = try {
                 askModel()
             } catch (e: ModelException) {

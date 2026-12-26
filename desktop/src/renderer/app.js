@@ -708,13 +708,14 @@ async function switchMode(target) {
     if (sr && sr.sync) syncState = sr.sync;
     if (currentView === 'settings') renderSettings();
     else if (currentView === 'memory') renderMemory();
+    else if (currentView === 'timers') renderTimers();
   }
   if (r.mode === 'NORMAL' && r.wipedTemp) toast('Left Abliterated mode. Temporary files made there were deleted.');
 }
 
 function showView(view) {
   currentView = view;
-  for (const v of ['chat', 'memory', 'settings', 'botChat']) {
+  for (const v of ['chat', 'memory', 'settings', 'botChat', 'timers']) {
     $(v + 'View').classList.toggle('hidden', v !== view);
   }
   if (view !== 'botChat') { botChat = null; }
@@ -723,6 +724,52 @@ function showView(view) {
   $('settingsBtn').classList.toggle('active', view === 'settings');
   if (view === 'memory') renderMemory();
   if (view === 'settings') renderSettings();
+  if (view === 'timers') renderTimers();
+}
+
+async function renderTimers() {
+  const body = $('timersBody');
+  body.innerHTML = '';
+  body.appendChild(el('div', 'page-lead', 'Timers and reminders set by Rook in chat. They show a Windows notification when they fire.'));
+  const r = await window.rook.timers();
+  if (r.incognito) {
+    body.appendChild(el('div', 'card', 'Abliterated mode is on. Timers are off: nothing is read or written. Switch to Normal to see saved timers.'));
+    return;
+  }
+  const list = r.timers || [];
+  if (list.length === 0) {
+    body.appendChild(el('div', 'empty', 'No timers yet. Ask Rook in chat: "remind me at 3pm to call the lawyer".'));
+    return;
+  }
+  for (const t of list) {
+    const c = el('div', 'card');
+    c.appendChild(el('h3', null, `#${t.id} ${t.text}`));
+    c.appendChild(el('div', 'muted', t.enabled ? `Next: ${t.nextText} · ${t.whenText}` : `Paused · ${t.whenText}`));
+    const row = el('div', 'card-actions');
+    const toggle = el('button', 'mini-btn', t.enabled ? 'Pause' : 'Resume');
+    toggle.onclick = async () => {
+      const res = await window.rook.timerToggle(t.id);
+      if (!res.ok) { toast(res.error || 'Could not change the timer.'); return; }
+      await renderTimers();
+    };
+    const test = el('button', 'mini-btn', 'Test now');
+    test.onclick = async () => {
+      const res = await window.rook.timerTest(t.id);
+      if (!res.ok) { toast(res.error || 'Could not show the test notification.'); return; }
+      toast(res.message || 'Test notification sent.');
+    };
+    const del = el('button', 'mini-btn', 'Delete');
+    del.onclick = async () => {
+      const res = await window.rook.timerDelete(t.id);
+      if (!res.ok) { toast(res.error || 'Could not delete the timer.'); return; }
+      await renderTimers();
+    };
+    row.appendChild(toggle);
+    row.appendChild(test);
+    row.appendChild(del);
+    c.appendChild(row);
+    body.appendChild(c);
+  }
 }
 
 function fmtDate(at) {

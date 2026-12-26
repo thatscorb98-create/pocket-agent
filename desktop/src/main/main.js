@@ -5,7 +5,7 @@
 const path = require('node:path');
 const fs = require('node:fs');
 const os = require('node:os');
-const { app, BrowserWindow, ipcMain, dialog, shell, clipboard } = require('electron');
+const { app, BrowserWindow, ipcMain, dialog, shell, clipboard, Notification } = require('electron');
 
 const keysLib = require('../lib/keys');
 const Endpoints = require('../lib/endpoints');
@@ -25,6 +25,7 @@ const Delegation = require('../lib/delegation');
 const Skills = require('../lib/skills');
 const LocalModel = require('../lib/local-model');
 const Updates = require('../lib/updates');
+const Timers = require('../lib/timers');
 
 const VERSION = require('../../package.json').version;
 const NORMAL = 'NORMAL';
@@ -53,6 +54,22 @@ const files = new Files.FileStore({
 const memory = new Memory.MemoryService(store, { incognito: () => mode === ABLITERATED });
 const auth = new GitHub.GitHubAuth(path.join(appDataDir(), 'github.json'));
 const localModel = new LocalModel.LocalModelStore(path.join(appDataDir(), 'local-model.json'));
+
+// Timers / reminders (piece 25). Saved in memory.json, fire only while Normal mode is on.
+const timerService = new Timers.TimerService({
+  store,
+  incognito: () => mode === ABLITERATED,
+  notify: ({ title, body }) => {
+    try {
+      if (!Notification.isSupported()) return;
+      const n = new Notification({ title, body });
+      n.on('click', () => {
+        if (win && !win.isDestroyed()) { win.show(); win.focus(); }
+      });
+      n.show();
+    } catch (e) { /* a notification failure must not break timers */ }
+  },
+});
 
 // Update state lives in memory; Skip is remembered until a newer version appears.
 const skippedFile = path.join(appDataDir(), 'update-skip.json');
@@ -422,6 +439,7 @@ async function runTurn(text, attachments, retry) {
     memory,
     files,
     readers: Readers,
+    timers: timerService,
     delegation: delegationSession ? makeDelegationOps(delegationSession, { id: 1, name: 'Rook' }, 0, [1], '') : null,
     onFileMade: (file) => sendEvent({ type: 'file', name: path.basename(file), path: file }),
     openFile: async (file) => {
@@ -518,6 +536,8 @@ function registerIpc() {
       sessions[ABLITERATED] = [];
       files.wipeTemp();
     }
+    // Abliterated never fires or arms timers; leaving it re-arms and fires anything due.
+    timerService.onModeChange(next === NORMAL);
     return { ok: true, wipedTemp: hadTemp && next === NORMAL, ...state() };
   });
 
@@ -755,6 +775,30 @@ function registerIpc() {
     return { ok: true };
   });
 
+  ipcMain.handle('rook:timers', () => {
+    if (mode === ABLITERATED) return { incognito: true, timers: [] };
+    return { incognito: false, timers: timerService.uiList() };
+  });
+
+  ipcMain.handle('rook:timerToggle', (e, { id }) => {
+    const idNum = Number(id);
+    if (!Number.isFinite(idNum)) return { ok: false, error: 'That timer is not valid.' };
+    const t = store.timer(idNum);
+    if (!t) return { ok: false, error: 'That timer no longer exists.' };
+    const r = t.enabled ? timerService.pause(idNum) : timerService.resume(idNum);
+    return { ok: !!r.ok, message: r.message, error: r.ok ? '' : r.message, timers: mode === ABLITERATED ? [] : timerService.uiList() };
+  });
+
+  ipcMain.handle('rook:timerDelete', (e, { id }) => {
+    const r = timerService.cancel(Number(id));
+    return { ok: !!r.ok, message: r.message, error: r.ok ? '' : r.message, timers: mode === ABLITERATED ? [] : timerService.uiList() };
+  });
+
+  ipcMain.handle('rook:timerTest', (e, { id }) => {
+    const r = timerService.testNow(Number(id));
+    return { ok: !!r.ok, message: r.message, error: r.ok ? '' : r.message };
+  });
+
   ipcMain.handle('rookApproval:get', (e) => {
     const item = approvalWindows.get(e.sender.id);
     return item ? item.details : null;
@@ -825,6 +869,7 @@ app.on('before-quit', () => {
   syncService.stop();
   stopSyncTimer();
   stopControlTimer();
+  timerService.stop();
   try { controlService.shutdown(); } catch (e) { /* ignore */ }
   if (mode === ABLITERATED) {
     try { files.wipeTemp(); } catch (e) { /* ignore */ }
@@ -837,6 +882,8 @@ app.on('before-quit', () => {
 app.whenReady().then(() => {
   registerIpc();
   createWindow();
+  // Re-arm saved timers on every app start so they survive restarts.
+  timerService.start();
   app.on('activate', () => { if (BrowserWindow.getAllWindows().length === 0) createWindow(); });
 });
 

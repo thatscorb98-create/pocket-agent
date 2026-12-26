@@ -136,6 +136,62 @@ class RoutineActivity : RookScreen("Routines") {
             column.addView(routineCard(r), LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT).apply { setMargins(0, dp(6), 0, dp(6)) })
         }
 
+        // Timers: one-shot reminders and repeating alarms.
+        val timers = db.timers()
+        column.addView(label("Timers", 16f, palette.textPrimary, true).apply { setPadding(0, dp(16), 0, dp(4)) })
+        if (timers.isEmpty()) {
+            column.addView(label("No timers yet. Ask Rook to remind you at a time.", 13f, palette.textSecondary))
+        }
+        val timerSched = TimerScheduler(
+            store = db, ops = TimerAlarmOps,
+            abliterated = { mode == Mode.ABLITERATED },
+            notifyNow = { t -> Notifier.postTimer(this, t.id, t.text, t.kind != "once") }
+        )
+        for (t in timers) {
+            val tCard = card()
+            tCard.addView(label(t.text, 15f, palette.textOnCard, true))
+            val state = when {
+                !t.enabled -> "Paused"
+                t.kind == "once" -> "Fires " + TimerRules.formatTime(t.fireAt)
+                else -> TimerRules.describe(t) + "\nNext: " + TimerRules.formatTime(t.nextFireAt)
+            }
+            tCard.addView(label(state, 12f, palette.textSecondary))
+            val tRow = LinearLayout(this).apply { orientation = LinearLayout.HORIZONTAL; setPadding(0, dp(8), 0, 0) }
+            val toggle = Button(this).apply {
+                text = if (t.enabled) "Pause" else "Resume"
+                stateListAnimator = null
+                Ui.quietButton(this, palette, d, 11f)
+                setOnClickListener {
+                    val msg = if (t.enabled) timerSched.pause(t) else timerSched.resume(t)
+                    Toast.makeText(this@RoutineActivity, msg, Toast.LENGTH_SHORT).show()
+                    rebuildList()
+                }
+            }
+            val test = Button(this).apply {
+                text = "Test now"
+                stateListAnimator = null
+                Ui.quietButton(this, palette, d, 11f)
+                setOnClickListener {
+                    val msg = timerSched.testNow(t)
+                    Toast.makeText(this@RoutineActivity, msg, Toast.LENGTH_SHORT).show()
+                }
+            }
+            val del = Button(this).apply {
+                text = "Delete"
+                stateListAnimator = null
+                Ui.quietButton(this, palette, d, 11f)
+                setOnClickListener {
+                    timerSched.delete(t)
+                    rebuildList()
+                }
+            }
+            tRow.addView(toggle, LinearLayout.LayoutParams(dp(82), dp(36)))
+            tRow.addView(test, LinearLayout.LayoutParams(dp(92), dp(36)).apply { setMargins(dp(6), 0, 0, 0) })
+            tRow.addView(del, LinearLayout.LayoutParams(dp(82), dp(36)).apply { setMargins(dp(6), 0, 0, 0) })
+            tCard.addView(tRow)
+            column.addView(tCard, LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT).apply { setMargins(0, dp(5), 0, dp(5)) })
+        }
+
         // Run history: last 20 runs, with time, one-line result, late marker and a link to the chat.
         val runs = db.routineRuns(RoutineRules.RUN_HISTORY)
         column.addView(label("Run history (last 20)", 16f, palette.textPrimary, true).apply { setPadding(0, dp(16), 0, dp(4)) })

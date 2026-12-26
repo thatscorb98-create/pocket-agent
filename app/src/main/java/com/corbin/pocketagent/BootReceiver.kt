@@ -41,6 +41,12 @@ class BootReceiver : BroadcastReceiver() {
                     }
                 }
                 try {
+                    TimerScheduler(db, TimerAlarmOps).rearmAll()
+                    Log.i("FixerTimer", "BOOT rescheduled timers")
+                } catch (e: Exception) {
+                    Log.i("FixerTimer", "BOOT timer rearm failed: ${e.message}")
+                }
+                try {
                     WorkManager.getInstance(app)
                 } catch (e: Exception) {
                 }

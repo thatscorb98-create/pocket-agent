@@ -10,7 +10,7 @@ const { looksLikeImage, mimeFor } = require('./files');
 const Keys = require('./keys');
 const Models = require('./models');
 
-const TOOL_NAMES = ['open_url', 'remember', 'recall', 'list_files', 'read_file', 'write_file', 'make_file', 'make_image', 'open_file', 'delegate_to_bot', 'join_delegations'];
+const TOOL_NAMES = ['open_url', 'remember', 'recall', 'list_files', 'read_file', 'write_file', 'make_file', 'make_image', 'open_file', 'delegate_to_bot', 'join_delegations', 'set_timer', 'list_timers', 'cancel_timer'];
 
 const IMAGE_EDIT_SYSTEM =
   'You prepare one clean text-to-image prompt for the free image generator. ' +
@@ -100,7 +100,7 @@ async function rewriteEditPrompt(instruction, sourceBytes, mime, { keys = null, 
 }
 
 class ToolRunner {
-  constructor({ memory, files, readers, fetchImpl = fetch, imageBytes = null, imageEditBytes = null, onFileMade = null, openFile = null, docsDir = null, tempDir = null, delegation = null, keys = null }) {
+  constructor({ memory, files, readers, fetchImpl = fetch, imageBytes = null, imageEditBytes = null, onFileMade = null, openFile = null, docsDir = null, tempDir = null, delegation = null, keys = null, timers = null }) {
     this.memory = memory;
     this.files = files;
     this.readers = readers;
@@ -114,6 +114,7 @@ class ToolRunner {
     this.docsDir = docsDir;
     this.tempDir = tempDir;
     this.delegation = delegation;
+    this.timers = timers;
   }
 
   async run(call) {
@@ -243,6 +244,35 @@ class ToolRunner {
           if (!res.ok) return { text: `Error: the page returned HTTP ${res.status}.`, ok: false };
           const { title, text } = stripHtml(raw);
           return { text: `URL: ${res.url || full}\nTitle: ${title}\nVisible text:\n${text.slice(0, 3000)}`, ok: true };
+        }
+        case 'set_timer': {
+          if (this.memory && this.memory.isIncognito && this.memory.isIncognito()) {
+            return { text: 'Not saved: Abliterated mode never sets timers.', ok: false };
+          }
+          if (!this.timers) return { text: 'Error: timers are not available here.', ok: false };
+          const when = String(a.when || a.time || a.at || '').trim();
+          const what = String(a.what || a.text || a.task || '').trim();
+          if (!when) return { text: 'Error: set_timer needs a when (for example "at 3pm" or "in 20 minutes").', ok: false };
+          if (!what) return { text: 'Error: set_timer needs a what (what the reminder says).', ok: false };
+          const out = this.timers.add(when, what);
+          return { text: out.message, ok: !!out.ok };
+        }
+        case 'list_timers': {
+          if (this.memory && this.memory.isIncognito && this.memory.isIncognito()) {
+            return { text: 'Abliterated mode: timers are off. Nothing is read or written.', ok: false };
+          }
+          if (!this.timers) return { text: 'Error: timers are not available here.', ok: false };
+          return { text: this.timers.listText(), ok: true };
+        }
+        case 'cancel_timer': {
+          if (this.memory && this.memory.isIncognito && this.memory.isIncognito()) {
+            return { text: 'Abliterated mode: timers are off. Nothing is changed.', ok: false };
+          }
+          if (!this.timers) return { text: 'Error: timers are not available here.', ok: false };
+          const id = Number(a.id);
+          if (!Number.isFinite(id) || id <= 0) return { text: 'Error: cancel_timer needs a timer id (a number from list_timers).', ok: false };
+          const out = this.timers.cancel(id);
+          return { text: out.message, ok: !!out.ok };
         }
         default:
           return { text: `Error: unknown tool '${name}'. Available desktop tools: ${TOOL_NAMES.join(', ')}.`, ok: false };

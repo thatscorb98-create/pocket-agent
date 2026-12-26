@@ -2,6 +2,23 @@
 
 Newest first. Each entry says what changed, what passed, and what is open.
 
+## 2026-12-26 - Piece 25: Grok Bot parity audit, timers, team reliability (phone v1.24.0, desktop v0.10.0)
+
+Status: built, tests pass, phone timer proof on emulator at 390x844; CI and release pending at time of writing.
+
+Done:
+1. Backup branch `backup-before-p25-grok-parity` created from live main `19c45fc7758afb7618ffb94f2135b8ad8c762978`. No stopped voice work found on main or other branches; local `VoicePhoneTest.kt` is old phone-control code, not voice talk.
+2. Audit: `docs/GROK-PARITY.md` written from official docs.grok.com/grok-bot pages (overview, bots, chat-and-collaboration, files-and-results, skills-routines-and-automations, routine-triggers, computer-and-apps, mobile). x.ai/news, grok.com/pricing and grok.com/grok-bot were not read and are marked so. Missing items are listed in order.
+3. Phone timers: new `Timers.kt` (parser, next-fire rules, SQLite timers table version 7, AlarmManager exact when allowed else WorkManager with a late note, WorkManager repeats minimum 15 minutes, boot re-arm, notification channel `Rook timers`, tap opens chat with message). Tools `set_timer`/`add_timer`, `list_timers`, `cancel_timer`/`delete_timer`; plain-word confirmation in the tool reply; Abliterated refuses and saves nothing. Routines screen has a Timers list with next fire time, Pause/Resume, Test now and Delete.
+4. Team reliability: `Team.kt` `TeamRules` skips search-result URLs in helper results, retries one failed helper once with a smaller brief and a split time cap, and `Agent.run` has a hard stop that returns what it found so far; helper prompt tells helpers to open one real article.
+5. Desktop 0.10.0: `timers.js` service, memory store, tools `set_timer`/`list_timers`/`cancel_timer`, prompt rules, Timers tab in renderer, Windows notifications while Rook is open, 13 timer unit tests.
+6. Tests: `Piece25Test.kt` 17 tests (parsing, next fire, reboot re-arm, Abliterated refusal, team retry) pass with TeamTest and DelegationTest; desktop timer and focused suites pass locally (tools test has an old missing `xlsx` module issue locally).
+7. Emulator proof at 390x844 with mock model: `set_timer` saved "call the surgeon" one-shot, notification `Rook reminder` arrived one minute later, tapping it opened chat with the message in the box, repeat timer listed in Routines with Pause/Resume/Test now/Delete, pause and resume changed saved state, Test now posted a notification, Delete removed it.
+
+Open:
+- Real Windows notification display is for Corbin to check.
+- Live emulator run of Corbin's team prompt against the release APK was not done at the time of the emulator timer proof; see `PROOF-v1240.md`.
+
 ## 2026-12-25 - Milestone 27: Rook real images (phone v1.15.0, desktop v0.6.0)
 
 Status: done. Live emulator proof, desktop live CI generate, CI green, releases v1.15.0 and desktop-v0.6.0 published, install-over from v1.14.0 verified.

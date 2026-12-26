@@ -14,6 +14,44 @@ import kotlinx.coroutines.withTimeoutOrNull
 /** One message between agents. */
 data class AgentMessage(val from: String, val text: String)
 
+/** Pure rules for team helpers: when to retry once and how to make the retry brief smaller. */
+object TeamRules {
+    const val MAX_ATTEMPTS = 2
+
+    fun isSearchUrl(raw: String): Boolean {
+        val low = raw.trim().lowercase()
+        if (!low.startsWith("http")) return false
+        return (low.contains("google.") && (low.contains("/search") || low.contains("?q=") || low.contains("&q="))) ||
+            low.contains("bing.com/search") || low.contains("duckduckgo.com") || low.contains("search.yahoo.com") ||
+            low.contains("youtube.com/results") || low.contains("google.com/url?")
+    }
+
+    /** A failed, timed-out, unsourced or search-page result may be retried once. */
+    fun shouldRetry(attempts: Int, out: String?, threw: Boolean = false): Boolean {
+        if (attempts >= MAX_ATTEMPTS) return false
+        if (threw) return true
+        if (out == null) return true
+        val t = out.trim()
+        if (t.isEmpty()) return true
+        if (t.startsWith("UNSOURCED HELPER RESULT") || t.startsWith("Error:") || t.startsWith("I stopped after")) return true
+        return false
+    }
+
+    /** One real article only, never a search results page. */
+    fun smallerBrief(brief: String): String {
+        val url = Regex("https?://[^\\s)\\]>,]+").find(brief)?.value?.trimEnd('.', ',', ';', ')', ']')
+        val realUrl = url?.takeIf { !isSearchUrl(it) }
+        val topic = brief.replace(Regex("https?://\\S+"), " ").replace(Regex("\\s+"), " ").trim().take(120)
+        return if (realUrl != null) {
+            "Retry with one page only. Open this ONE real article (not a search results page): $realUrl . " +
+                "Read it, quote one real line from it, and give 3 short findings with that URL. Do not open other pages."
+        } else {
+            "Retry with one page only. Find and open ONE real article (not a search results page) about: ${topic.ifBlank { "the topic" }}. " +
+                "Read it, quote one real line from it, and give 3 short findings with that URL. Do not open other pages."
+        }
+    }
+}
+
 /** What the agent team tools call. Implemented by [AgentTeam]; tests use a fake. */
 interface TeamOps {
     suspend fun spawn(from: String, depth: Int, name: String, brief: String): String
@@ -86,7 +124,35 @@ class AgentTeam(
         val job = scope.launch(Dispatchers.Default, start = CoroutineStart.LAZY) {
             var finished = false
             try {
-                val out = withTimeoutOrNull(timeCapMs) { runHelper(clean, cleanBrief, helperDepth) }
+                val startedAt = System.currentTimeMillis()
+                var attempts = 1
+                var currentBrief = cleanBrief
+                var out: String? = null
+                var lastError: Exception? = null
+                while (true) {
+                    val cap = if (attempts == 1) (timeCapMs * 2 / 3).coerceAtLeast(1L)
+                        else (timeCapMs - (System.currentTimeMillis() - startedAt)).coerceAtLeast(1L)
+                    try {
+                        out = withTimeoutOrNull(cap) { runHelper(clean, currentBrief, helperDepth) }
+                        lastError = null
+                    } catch (e: CancellationException) {
+                        throw e
+                    } catch (e: Exception) {
+                        out = null
+                        lastError = e
+                    }
+                    if (!TeamRules.shouldRetry(attempts, out, lastError != null)) break
+                    val left = timeCapMs - (System.currentTimeMillis() - startedAt)
+                    if (left <= 100L) break
+                    attempts++
+                    currentBrief = TeamRules.smallerBrief(cleanBrief)
+                    safeLog("HELPER $clean RETRY with a smaller brief")
+                }
+                if (lastError != null) {
+                    fail(clean, taskId, lastError.message ?: "unknown error")
+                    return@launch
+                }
+                val retried = attempts > 1
                 if (out == null) {
                     val found = partialFor(clean)
                     if (found.isNotBlank()) {
@@ -115,7 +181,8 @@ class AgentTeam(
                         deliver(clean, "main", msg)
                         try { onDone(clean, false, "unsourced result (no quoted page line)") } catch (e: Exception) { }
                     } else {
-                        deliver(clean, "main", "Helper '$clean' finished: ${out.take(3000)}")
+                        val label = if (retried) "Helper '$clean' finished after a retry with a smaller brief" else "Helper '$clean' finished"
+                        deliver(clean, "main", "$label: ${out.take(3000)}")
                         try {
                             onDone(clean, true, oneLine(out, 400))
                         } catch (e: Exception) {

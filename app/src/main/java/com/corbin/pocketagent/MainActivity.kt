@@ -424,6 +424,25 @@ class MainActivity : AppCompatActivity() {
             }
         }
         JobBridge.permissionFn = { ensureJobNotificationPermission() }
+        fun timerScheduler() = TimerScheduler(
+            db, TimerAlarmOps,
+            abliterated = { store.mode == Mode.ABLITERATED || store.isIncognito() },
+            notifyNow = { t -> Notifier.postTimer(this@MainActivity, t.id, t.text, t.kind != "once") }
+        )
+        TimerBridge.addFn = { whenText, what ->
+            if (store.mode == Mode.ABLITERATED || store.isIncognito()) {
+                "Not saved: Abliterated mode never sets timers. Switch to Normal to set one."
+            } else {
+                var result = timerScheduler().add(whenText, what)
+                if (!result.startsWith("Error")) {
+                    val allowed = ensureTimerNotificationPermission()
+                    if (!allowed) result += " Notification permission is off, so the reminder will not show until you allow notifications."
+                }
+                result
+            }
+        }
+        TimerBridge.listFn = { timerScheduler().list() }
+        TimerBridge.cancelFn = { arg -> timerScheduler().cancel(arg) }
         NotifyBridge.post = { title, text ->
             if (!ensureNotificationPermission()) {
                 "Notification permission was refused, so I could not post a notification."
@@ -666,6 +685,9 @@ class MainActivity : AppCompatActivity() {
         mainHandler.removeCallbacksAndMessages(null)
         JobBridge.scheduleFn = null
         JobBridge.permissionFn = null
+        TimerBridge.addFn = null
+        TimerBridge.listFn = null
+        TimerBridge.cancelFn = null
         listening = false
         try {
             recognizer?.destroy()
@@ -1443,6 +1465,14 @@ class MainActivity : AppCompatActivity() {
                 if (id > 0) {
                     openResultId = id
                     lifecycleScope.launch { deliverPendingResults(id) }
+                }
+            }
+            Notifier.ACTION_OPEN_TIMER -> {
+                val msg = intent.getStringExtra(Notifier.EXTRA_TIMER_TEXT).orEmpty().trim()
+                if (msg.isNotEmpty() && store.mode == Mode.NORMAL && !store.isIncognito() && !busy) {
+                    input.setText(msg)
+                    input.setSelection(msg.length)
+                    refreshSendState()
                 }
             }
         }
@@ -2925,7 +2955,8 @@ class MainActivity : AppCompatActivity() {
                                     if (ok) team?.notePartial(helperName, snippet.take(500))
                                 }
                             },
-                            requireWeb = brief.contains("http", ignoreCase = true) || brief.contains("research", ignoreCase = true) || brief.contains("search", ignoreCase = true)
+                            requireWeb = brief.contains("http", ignoreCase = true) || brief.contains("research", ignoreCase = true) || brief.contains("search", ignoreCase = true),
+                            hardStopMs = 50_000L
                         )
                     },
                     onStart = { helperName, brief ->
@@ -3238,6 +3269,15 @@ class MainActivity : AppCompatActivity() {
     }
 
     private fun debugJobFast(): Boolean = BuildConfig.DEBUG && BuildConfig.MOCK_BASE_URL.isNotBlank()
+
+    private suspend fun ensureTimerNotificationPermission(): Boolean {
+        if (Build.VERSION.SDK_INT < 33) return Notifier.canNotify(this)
+        if (ContextCompat.checkSelfPermission(this, Manifest.permission.POST_NOTIFICATIONS) == PackageManager.PERMISSION_GRANTED) return true
+        if (JobPrefs.notifAsked(this)) return false
+        JobPrefs.setNotifAsked(this)
+        setVoiceStatus("Rook needs notification permission to show your reminder. Allow it in the Android prompt.", false)
+        return ensureNotificationPermission()
+    }
 
     private suspend fun ensureJobNotificationPermission(): Boolean {
         if (Build.VERSION.SDK_INT < 33) return Notifier.canNotify(this)

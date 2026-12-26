@@ -7,7 +7,7 @@ import android.database.sqlite.SQLiteDatabase
 import android.database.sqlite.SQLiteOpenHelper
 
 /** SQLite storage in the app's own folder. No account, no sign-in, no cloud. */
-class MemoryDb(context: Context) : SQLiteOpenHelper(context.applicationContext, NAME, null, VERSION), MemoryBackend, JobStore, AutomationStore, RoutineStore, ApprovalStore {
+class MemoryDb(context: Context) : SQLiteOpenHelper(context.applicationContext, NAME, null, VERSION), MemoryBackend, JobStore, AutomationStore, RoutineStore, ApprovalStore, TimerStore {
 
     override fun onCreate(db: SQLiteDatabase) {
         db.execSQL("CREATE TABLE facts (id INTEGER PRIMARY KEY AUTOINCREMENT, text TEXT NOT NULL, learned_at INTEGER NOT NULL, source TEXT NOT NULL, bot_id INTEGER NOT NULL DEFAULT 1)")
@@ -19,6 +19,7 @@ class MemoryDb(context: Context) : SQLiteOpenHelper(context.applicationContext, 
         createBotTables(db)
         createRoutineTables(db)
         createApprovalsTable(db)
+        createTimers(db)
     }
 
     override fun onUpgrade(db: SQLiteDatabase, oldVersion: Int, newVersion: Int) {
@@ -26,6 +27,7 @@ class MemoryDb(context: Context) : SQLiteOpenHelper(context.applicationContext, 
         if (oldVersion < 3) createAutomations(db)
         if (oldVersion < 5) createRoutineTables(db)
         if (oldVersion < 6) createApprovalsTable(db)
+        if (oldVersion < 7) createTimers(db)
         if (oldVersion < 4) {
             db.execSQL("ALTER TABLE facts ADD COLUMN bot_id INTEGER NOT NULL DEFAULT 1")
             db.execSQL("ALTER TABLE tasks ADD COLUMN bot_id INTEGER NOT NULL DEFAULT 1")
@@ -535,6 +537,70 @@ class MemoryDb(context: Context) : SQLiteOpenHelper(context.applicationContext, 
         return out
     }
 
+    private fun createTimers(db: SQLiteDatabase) {
+        db.execSQL("CREATE TABLE IF NOT EXISTS timers (id INTEGER PRIMARY KEY AUTOINCREMENT, text TEXT NOT NULL, when_text TEXT NOT NULL, kind TEXT NOT NULL, interval_minutes INTEGER NOT NULL DEFAULT 0, at_hour INTEGER NOT NULL DEFAULT 0, at_minute INTEGER NOT NULL DEFAULT 0, day_of_week INTEGER NOT NULL DEFAULT 0, fire_at INTEGER NOT NULL DEFAULT 0, next_fire_at INTEGER NOT NULL DEFAULT 0, enabled INTEGER NOT NULL DEFAULT 1, created_at INTEGER NOT NULL DEFAULT 0, last_fired_at INTEGER NOT NULL DEFAULT 0)")
+    }
+
+    // ---------- TimerStore ----------
+
+    private fun timerFrom(c: Cursor) = TimerItem(
+        c.getLong(0), c.getString(1), c.getString(2), c.getString(3), c.getLong(4), c.getInt(5), c.getInt(6),
+        c.getInt(7), c.getLong(8), c.getLong(9), c.getInt(10) != 0, c.getLong(11), c.getLong(12)
+    )
+
+    private val timerCols = arrayOf("id", "text", "when_text", "kind", "interval_minutes", "at_hour", "at_minute", "day_of_week", "fire_at", "next_fire_at", "enabled", "created_at", "last_fired_at")
+
+    override fun timers(): List<TimerItem> {
+        val out = mutableListOf<TimerItem>()
+        readableDatabase.query("timers", timerCols, null, null, null, null, "next_fire_at ASC, id ASC").use { c ->
+            while (c.moveToNext()) out.add(timerFrom(c))
+        }
+        return out
+    }
+
+    override fun timer(id: Long): TimerItem? {
+        readableDatabase.query("timers", timerCols, "id = ?", arrayOf(id.toString()), null, null, null, "1").use { c ->
+            if (c.moveToNext()) return timerFrom(c)
+        }
+        return null
+    }
+
+    override fun addTimer(t: TimerItem): Long {
+        val v = ContentValues().apply {
+            put("text", t.text); put("when_text", t.whenText); put("kind", t.kind)
+            put("interval_minutes", t.intervalMinutes); put("at_hour", t.hour); put("at_minute", t.minute)
+            put("day_of_week", t.dayOfWeek); put("fire_at", t.fireAt); put("next_fire_at", t.nextFireAt)
+            put("enabled", if (t.enabled) 1 else 0); put("created_at", t.createdAt); put("last_fired_at", t.lastFiredAt)
+        }
+        return writableDatabase.insert("timers", null, v)
+    }
+
+    override fun updateTimer(t: TimerItem) {
+        val v = ContentValues().apply {
+            put("text", t.text); put("when_text", t.whenText); put("kind", t.kind)
+            put("interval_minutes", t.intervalMinutes); put("at_hour", t.hour); put("at_minute", t.minute)
+            put("day_of_week", t.dayOfWeek); put("fire_at", t.fireAt); put("next_fire_at", t.nextFireAt)
+            put("enabled", if (t.enabled) 1 else 0); put("last_fired_at", t.lastFiredAt)
+        }
+        writableDatabase.update("timers", v, "id = ?", arrayOf(t.id.toString()))
+    }
+
+    override fun setTimerEnabled(id: Long, enabled: Boolean) {
+        writableDatabase.update("timers", ContentValues().apply { put("enabled", if (enabled) 1 else 0) }, "id = ?", arrayOf(id.toString()))
+    }
+
+    override fun updateTimerNext(id: Long, nextFireAt: Long) {
+        writableDatabase.update("timers", ContentValues().apply { put("next_fire_at", nextFireAt) }, "id = ?", arrayOf(id.toString()))
+    }
+
+    override fun markTimerFired(id: Long, at: Long) {
+        writableDatabase.update("timers", ContentValues().apply { put("last_fired_at", at) }, "id = ?", arrayOf(id.toString()))
+    }
+
+    override fun deleteTimer(id: Long) {
+        writableDatabase.delete("timers", "id = ?", arrayOf(id.toString()))
+    }
+
     private fun createRoutineTables(db: SQLiteDatabase) {
         db.execSQL("CREATE TABLE IF NOT EXISTS routines (id INTEGER PRIMARY KEY AUTOINCREMENT, name TEXT NOT NULL, what TEXT NOT NULL, trigger TEXT NOT NULL, every_minutes INTEGER NOT NULL DEFAULT 0, at_hour INTEGER NOT NULL DEFAULT 9, at_minute INTEGER NOT NULL DEFAULT 0, bot_id INTEGER NOT NULL DEFAULT 1, enabled INTEGER NOT NULL DEFAULT 1, filter TEXT NOT NULL DEFAULT '', watch_url TEXT NOT NULL DEFAULT '', watch_needle TEXT NOT NULL DEFAULT '', next_run_at INTEGER NOT NULL DEFAULT 0, last_snapshot TEXT NOT NULL DEFAULT '', last_trigger_at INTEGER NOT NULL DEFAULT 0, created_at INTEGER NOT NULL DEFAULT 0)")
         db.execSQL("CREATE TABLE IF NOT EXISTS routine_runs (id INTEGER PRIMARY KEY AUTOINCREMENT, routine_id INTEGER NOT NULL, routine_name TEXT NOT NULL, bot_id INTEGER NOT NULL DEFAULT 1, scheduled_at INTEGER NOT NULL DEFAULT 0, ran_at INTEGER NOT NULL, late INTEGER NOT NULL DEFAULT 0, trigger_note TEXT NOT NULL DEFAULT '', result TEXT NOT NULL DEFAULT '', shown INTEGER NOT NULL DEFAULT 0)")
@@ -888,6 +954,6 @@ class MemoryDb(context: Context) : SQLiteOpenHelper(context.applicationContext, 
 
     companion object {
         private const val NAME = "fixer_memory.db"
-        private const val VERSION = 6
+        private const val VERSION = 7
     }
 }
