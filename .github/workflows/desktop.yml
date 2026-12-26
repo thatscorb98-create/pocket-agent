@@ -82,8 +82,8 @@ jobs:
         with:
           name: rook-desktop-windows
           path: |
-            desktop/dist/Rook-Setup-0.10.0.exe
-            desktop/dist/Rook-0.10.0-win.zip
+            desktop/dist/*.exe
+            desktop/dist/*.zip
           if-no-files-found: error
 
       - name: Attach artifacts to desktop release
@@ -92,13 +92,15 @@ jobs:
         env:
           GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
         run: |
-          $tag = "desktop-v0.10.0"
-          $files = @("dist/Rook-Setup-0.10.0.exe", "dist/Rook-0.10.0-win.zip")
-          foreach ($f in $files) { if (-not (Test-Path $f)) { Write-Error "Missing $f"; exit 1 } }
+          $tag = "desktop-v0.10.1"
+          $exe = @(Get-ChildItem dist -Filter *.exe -File | ForEach-Object { $_.FullName })
+          $zip = @(Get-ChildItem dist -Filter *.zip -File | ForEach-Object { $_.FullName })
+          if ($exe.Count -lt 1 -or $zip.Count -lt 1) { Write-Error "Missing installer or zip in dist"; exit 1 }
+          $files = @($exe[0], $zip[0])
           gh release view $tag --repo "$env:GITHUB_REPOSITORY" *> $null
           if ($LASTEXITCODE -eq 0) {
             gh release upload $tag @files --clobber --repo "$env:GITHUB_REPOSITORY"
           } else {
-            gh release create $tag @files --repo "$env:GITHUB_REPOSITORY" --target "$env:GITHUB_SHA" --title "Rook desktop 0.10.0" --notes "Rook for Windows 0.10.0 (x64): timers and reminders with Windows notifications (one-shot and repeating), Timers tab with pause/resume, delete and test now, plus set_timer/list_timers/cancel_timer agent tools. Keeps the terminal-style prompt box in Normal and Abliterated colours, in-app update card, local model box, skills, agent delegation, shared encrypted memory, pictures and optional laptop control. Portable zip and NSIS installer built by GitHub Actions from commit $env:GITHUB_SHA. See desktop/README.md."
+            gh release create $tag @files --repo "$env:GITHUB_REPOSITORY" --target "$env:GITHUB_SHA" --title "Rook desktop 0.10.1" --notes "Rook for Windows 0.10.1 (x64): automatic model fallback (retry once, then Gemini, NVIDIA, Kitani), readable plain-language steps with short thinking and a Details toggle, update checks on app ready, focus and a second launch without interrupting a running job, a one-time Whats new card after updates, plus timers, in-app update card, local model box, skills, agent delegation, shared encrypted memory, pictures and optional laptop control. Portable zip and NSIS installer built by GitHub Actions from commit $env:GITHUB_SHA. See desktop/README.md."
           }
           gh release view $tag --repo "$env:GITHUB_REPOSITORY" --json assets --jq '.assets[].name'
