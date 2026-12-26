@@ -65,11 +65,14 @@ Rook status below is based on `README.md`, `PROGRESS.md`, `CHANGELOG.md` and the
 1. **Alarms, timers and one-shot reminders** (was missing on both platforms) — added on phone and Windows. See `CHANGELOG.md` 1.24.0 / desktop 0.10.0.
 2. **Team-job reliability** (criterion 2 of PROOF-v1210: helpers timed out on search pages and picked dead URLs) — helper prompt now forbids search-result pages as sources and asks for one real article, a 50 s hard stop returns what the helper has, and the team retries one failed helper once with a smaller one-page brief. Unit tests cover the retry rules; a live emulator run is reported in `PROOF-v1240.md`.
 
+## What piece 33 changed from this audit
+
+1. **Own email address for Rook** (was missing) — added on phone and desktop with the existing hardwired AgentMail key, no new key or paid plan. Rook has one real inbox (`disturbedfear617@agentmail.to` live), shown with Copy in Settings and the **My email** screen, synced to desktop and shared with Local Reach Workshop. Inbox is plain text only with mark read and delete confirm; send and reply require Corbin's yes on a card that shows From, To, Subject, whole body and that it goes out as him. Abliterated shows only `Email: off`. Live proof in `PROOF-v1330.md`; Windows runtime not available here.
+
 ## What is still missing for Grok Bot parity, in order
 
 1. Voice that really works (mic talk + spoken replies) — stopped on request; needs a fresh piece.
-2. Own email address for Rook (`@mail.grokbot.com`-style) — needs a paid mail service; Corbin's decision.
-3. Reliable team jobs proven live on the phone, then desktop parity for routines/timers list where absent.
+2. Reliable team jobs proven live on the phone, then desktop parity for routines/timers list where absent.
 4. Event triggers beyond schedule/Gmail/watch: GitHub, Slack, webhooks (needs accounts/sign-in).
 5. Google connection (blocked until Corbin turns on Google 2-step verification).
 6. Clock-app alarms. (Rook's own location-aware answers were added in piece 31.)

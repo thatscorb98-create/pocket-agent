@@ -13,6 +13,15 @@ Built and signed in the cloud by GitHub Actions. No desktop needed.
 
 The APK contains the built-in model keys, so keep the APK link to yourself.
 
+## What is in version 1.32.0
+
+- **Rook's own email address**: on first Normal run Rook creates one real inbox on the existing hardwired AgentMail key and keeps it. Live address: `disturbedfear617@agentmail.to`. It is stored in app settings, synced to desktop and shared with Local Reach Workshop. Reopen, update and reinstall reuse the same inbox; other inboxes on the key are never used or read.
+- **My email (phone)**: new **My email** menu row and Settings card show the address with **Copy**. The inbox lists sender, subject, time and preview; **Read** shows the whole message as plain text only (no remote images), marks it read, and **Delete** asks first. **Reply** fills a reply draft.
+- **Approval card send**: write a draft, tap **Review draft**, and Corbin's card shows From, To, Subject, the whole body and the plain line that it goes out as him. Only **Approve & send** sends. A send limit of 5 per hour says so plainly when hit; API failure says `Email is not available right now. The draft is saved.`
+- **Local Reach Workshop**: outreach drafts record Rook's From address, create the AgentMail draft in Rook's own inbox, keep the workspace draft on failure, and show the From address on the approval card. Still no send without yes.
+- **Abliterated**: email shows only `Email: off`; no inbox, no address, no send, no read.
+- **Desktop 0.16.0**: same own address service, sync record, LRW From address, Settings **My email** card and approval text. Windows runtime was not available for live proof.
+
 ## What is in version 1.31.0
 
 - **Share works on the phone**: long-press a finished answer and tap Share. With a GitHub connection it publishes the page to GitHub Pages and shows the public link with Copy link, Open link and Remove page. The Shared pages screen lists saved pages and lets you publish a failed draft later with one tap on Publish again. Without a connection Rook still says plainly that GitHub is not connected and keeps the draft.

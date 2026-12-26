@@ -2,6 +2,17 @@
 
 All versions of Rook (formerly Fixer) for Android (`com.corbin.pocketagent`). Newest first.
 
+## 1.32.0 / desktop 0.16.0 - 2026-12-26
+
+Piece 33: Rook gets its own real AgentMail email address, a plain-text inbox and approval-gated send/reply on the phone and desktop.
+
+- **Own address**: on first Normal run Rook creates one inbox on the existing hardwired `AGENTMAIL_API_KEY` with display name `Rook`, stable `client_id` `rook-own-inbox-v1`, and a plain address (`disturbedfear617@agentmail.to` live). Stored in phone settings (`rook_own_email`) and desktop `%APPDATA%/Rook/email.json`, and shared through the existing encrypted sync store as reserved tasks record `settings-own-email` `{address, inboxId, updatedAt}`. Reopen, update, reinstall and sync reuse that inbox; other inboxes on the key are never used or read. If the preferred username `rook` is taken (AgentMail returns HTTP 403 `resource_taken`), Rook retries once without a username with the same `client_id`. When the inbox list omits `client_id`, only the exact display name `Rook` is reused.
+- **My email UI (phone)**: new **My email** menu row opens `MyEmailActivity` with a small **My email** card, the address and **Copy**, a plain-text compose form, and an inbox list with sender, subject, time, preview, **Read**, **Mark read** and **Delete** (with confirm). Opening a message shows the whole plain text only; no HTML or remote images are loaded. Settings has the same **My email** card with **Copy**. Abliterated shows only `Email: off`, with no address, no inbox and no send.
+- **Approval-gated send and replies (phone)**: Rook writes a draft, Corbin taps **Review draft**, and a send card shows `From`, `To`, `Subject`, the whole body and the plain line `This email goes out as Corbin, from Rook's own address.` Only **Approve & send** sends. **Reply** fills a reply draft from the opened message. Drafts are saved locally; reply and tool sends use the same card. Send limit is 5 emails per rolling hour and says so plainly when hit; API failure says `Email is not available right now. The draft is saved.` Keys and tokens never appear in logs, files, share pages or memory.
+- **Local Reach Workshop**: `lrw_save_draft` now stores `from` with Rook's address, creates the AgentMail draft in Rook's own inbox when possible, keeps the LRW draft on email failure, and the draft card and approval card show the From address plus the same goes-out-as-Corbin line. Still no send without Corbin's yes. Abliterated creates no inbox and sends nothing.
+- **Desktop 0.16.0**: `desktop/src/lib/own-email.js` mirrors the own-inbox service, sync record, 5-per-hour limit, plain failure line and approval text; LRW mail tools and Settings **My email** card with **Copy** use it; Abliterated is off. Windows runtime was not available here; desktop tests and build only.
+- **Version**: phone 1.32.0 (versionCode 51), desktop 0.16.0. Backup branch `backup-before-p33-own-address` at `7a797f450a7c2080f6287fb37c976bae10265e23`. Live proof and CI run ids are in `PROOF-v1330.md`.
+
 ## 1.31.0 / desktop 0.15.1 - 2026-12-26
 
 Piece 32: Share works from the phone with a real GitHub connection, and the desktop updater sees each desktop version.
