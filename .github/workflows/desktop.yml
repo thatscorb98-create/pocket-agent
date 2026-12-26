@@ -113,10 +113,17 @@ jobs:
           $zip = @(Get-ChildItem dist -Filter *.zip -File | ForEach-Object { $_.FullName })
           if ($exe.Count -lt 1 -or $zip.Count -lt 1) { Write-Error "Missing installer or zip in dist"; exit 1 }
           $files = @($exe[0], $zip[0])
-          gh release view $tag --repo "$env:GITHUB_REPOSITORY" *> $null
+          Write-Host "Release tag: $tag"
+          Write-Host "Files: $($files -join ', ')"
+          $view = & gh release view $tag --repo "$env:GITHUB_REPOSITORY" 2>&1 | Out-String
+          Write-Host $view
           if ($LASTEXITCODE -eq 0) {
-            gh release upload $tag @files --clobber --repo "$env:GITHUB_REPOSITORY"
+            $out = & gh release upload $tag @files --clobber --repo "$env:GITHUB_REPOSITORY" 2>&1 | Out-String
           } else {
-            gh release create $tag @files --repo "$env:GITHUB_REPOSITORY" --target "$env:GITHUB_SHA" --title "Rook desktop 0.13.0" --notes "Rook for Windows 0.13.0 (x64): Local Reach Workshop dashboard with real stored money, funnel, run and work numbers, tap-through item lists, monthly money chart and Refresh; same numbers as the phone, dashboard tab in its own window layout; keeps piece 28 workflows, mesh canvas, tray mode with Start with Windows, daily run timer, real contact routes, piece 27 money view and approval cards; all off in Abliterated mode. Portable zip and NSIS installer built by GitHub Actions from commit $env:GITHUB_SHA. See desktop/README.md."
+            $notes = "Rook for Windows 0.13.0 (x64): Local Reach Workshop dashboard with real stored money, funnel, run and work numbers, tap-through item lists, monthly money chart and Refresh; same numbers as the phone, dashboard tab in its own window layout; keeps piece 28 workflows, mesh canvas, tray mode with Start with Windows, daily run timer, real contact routes, piece 27 money view and approval cards; all off in Abliterated mode. Portable zip and NSIS installer built by GitHub Actions from commit $env:GITHUB_SHA. See desktop/README.md."
+            $out = & gh release create $tag @files --repo "$env:GITHUB_REPOSITORY" --target main --title "Rook desktop 0.13.0" --notes $notes 2>&1 | Out-String
           }
-          gh release view $tag --repo "$env:GITHUB_REPOSITORY" --json assets --jq '.assets[].name'
+          Write-Host $out
+          if ($LASTEXITCODE -ne 0) { Write-Error "gh release attach failed: $out"; exit 1 }
+          $check = & gh release view $tag --repo "$env:GITHUB_REPOSITORY" --json assets --jq '.assets[].name' 2>&1 | Out-String
+          Write-Host $check
