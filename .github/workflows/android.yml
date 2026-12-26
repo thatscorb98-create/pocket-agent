@@ -41,8 +41,10 @@ jobs:
           GOOGLE_GEMINI_API_KEY: ${{ secrets.GOOGLE_GEMINI_API_KEY }}
           NVIDIA_API_KEY: ${{ secrets.NVIDIA_API_KEY }}
           KITANI_API_KEY: ${{ secrets.KITANI_API_KEY }}
+          ROOK_SYNC_KEY: ${{ secrets.ROOK_SYNC_KEY }}
         run: |
           if [ -n "$GOOGLE_GEMINI_API_KEY" ]; then echo "GOOGLE_GEMINI_API_KEY: present"; else echo "GOOGLE_GEMINI_API_KEY: MISSING"; fi
+          if [ -n "$ROOK_SYNC_KEY" ]; then echo "ROOK_SYNC_KEY: present"; else echo "ROOK_SYNC_KEY: absent (stable build fallback key used)"; fi
           if [ -n "$NVIDIA_API_KEY" ]; then echo "NVIDIA_API_KEY: present"; else echo "NVIDIA_API_KEY: MISSING"; fi
           if [ -n "$KITANI_API_KEY" ]; then echo "KITANI_API_KEY: present"; else echo "KITANI_API_KEY: MISSING"; fi
 
@@ -55,6 +57,7 @@ jobs:
           GOOGLE_GEMINI_API_KEY: ${{ secrets.GOOGLE_GEMINI_API_KEY }}
           NVIDIA_API_KEY: ${{ secrets.NVIDIA_API_KEY }}
           KITANI_API_KEY: ${{ secrets.KITANI_API_KEY }}
+          ROOK_SYNC_KEY: ${{ secrets.ROOK_SYNC_KEY }}
           KEYSTORE_BASE64: ${{ secrets.KEYSTORE_BASE64 }}
           SECRET_STORE_PASSWORD: ${{ secrets.KEYSTORE_PASSWORD }}
           SECRET_KEY_ALIAS: ${{ secrets.KEY_ALIAS }}
