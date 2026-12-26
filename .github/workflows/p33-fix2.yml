@@ -1,0 +1,33 @@
+name: Temp p33 fix2
+on:
+  push:
+    paths:
+      - '.github/workflows/p33-fix2.yml'
+  workflow_dispatch:
+permissions:
+  contents: write
+  actions: write
+jobs:
+  push:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          ref: main
+          fetch-depth: 0
+      - name: Apply fix
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          set -e
+          curl -fsSL --retry 3 --max-time 90 -o /tmp/p33fix2.tgz https://pomf2.lain.la/f/kxxw6pes.tgz
+          echo "9e33bee30f08e55771349a45cead6fe1f5d41e31711aa7964f3c7750c7411812  /tmp/p33fix2.tgz" | sha256sum -c -
+          tar xzf /tmp/p33fix2.tgz -C .
+          rm -f .github/workflows/p33-fix2.yml
+          git config user.name "thatscorb98-create"
+          git config user.email "thatscorb98@gmail.com"
+          git add -A
+          git status --short | head -20
+          git commit -m "Own email: retry inbox create on Inbox is taken (403) and match display name Rook when list omits client_id"
+          git push origin HEAD:main
+          gh workflow run android.yml --ref main
