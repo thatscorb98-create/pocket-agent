@@ -314,6 +314,13 @@ class LrwToolbox(
 
     private fun validEmail(s: String): Boolean = Regex("^[^\\s@]+@[^\\s@]+\\.[^\\s@]+$").matches(s.trim())
 
+    /** True only for a real http(s) contact form URL. */
+    private fun validFormUrl(u: String): Boolean {
+        if (!(u.startsWith("http://") || u.startsWith("https://"))) return false
+        val lower = u.lowercase()
+        return lower.contains("contact") || lower.contains("book") || lower.contains("appointment") || lower.contains("form")
+    }
+
     private suspend fun mailDraft(a: JSONObject): ToolResult {
         if (incognito()) return fail("Abliterated mode: mail is off. Nothing is drafted or saved.")
         val key = keys.agentmail
@@ -515,6 +522,29 @@ class LrwToolbox(
         if (words > 160) return fail("The outreach message is $words words. Keep it to 150 words or less.")
         if (subject.length > 70) return fail("The subject is ${subject.length} characters. Keep it to 70 or less.")
         val ws = store.load()
+        var route = a.optString("contact_route", a.optString("contactRoute", "")).trim()
+        var ctype = a.optString("contact_type", a.optString("contactType", "")).trim()
+        if (route.isBlank()) {
+            // Derive only from a real field already stored for this lead; never invent contact data.
+            val leads = ws.optJSONArray("leads")
+            if (leads != null) {
+                for (i in leads.length() - 1 downTo 0) {
+                    val l = leads.optJSONObject(i) ?: continue
+                    if (lead.isNotBlank() && l.optString("name").equals(lead, ignoreCase = true)) {
+                        val form = l.optString("contactForm").trim()
+                        val phone = l.optString("phone").trim()
+                        val url = l.optString("url").trim()
+                        if (validFormUrl(form)) { route = form; ctype = "form" }
+                        else if (phone.isNotBlank()) { route = phone; ctype = "phone" }
+                        else if (url.startsWith("http://") || url.startsWith("https://")) { route = url; ctype = "listing" }
+                        break
+                    }
+                }
+            }
+        }
+        if (ctype.isBlank() && route.isNotBlank()) {
+            ctype = if (validFormUrl(route)) "form" else if (route.startsWith("http://") || route.startsWith("https://")) "listing" else "phone"
+        }
         val drafts = ws.optJSONArray("drafts") ?: JSONArray().also { ws.put("drafts", it) }
         val draft = JSONObject()
             .put("id", "draft-" + (drafts.length() + 1))
@@ -523,14 +553,14 @@ class LrwToolbox(
             .put("subject", subject)
             .put("text", text)
             .put("status", "pending")
-            .put("contactRoute", a.optString("contact_route", a.optString("contactRoute", "")).trim())
-            .put("contactType", a.optString("contact_type", a.optString("contactType", "")).trim())
+            .put("contactRoute", route)
+            .put("contactType", ctype)
             .put("createdAt", clock())
         drafts.put(draft)
         LrwRules.setNode(ws, LrwRules.NODE_DRAFT, "done", "Draft ready: $subject")
-        val route = draft.optString("contactRoute")
+        val storedRoute = draft.optString("contactRoute")
         val approvalDetail = if (to.isBlank()) {
-            if (route.isNotBlank()) "Waiting for your yes: reach lead via $route" else "Waiting for your yes: no email or contact route yet"
+            if (storedRoute.isNotBlank()) "Waiting for your yes: reach lead via $storedRoute" else "Waiting for your yes: no email or contact route yet"
         } else "Waiting for your yes: draft to $to"
         LrwRules.setNode(ws, LrwRules.NODE_APPROVAL, "pending", approvalDetail)
         store.save(ws)
@@ -550,7 +580,7 @@ class LrwToolbox(
                 mailNote = "AgentMail draft was not made. The draft is saved in the workspace. No email was sent."
             }
         }
-        val routeNote = if (route.isNotBlank()) " · Contact route: $route" else ""
+        val routeNote = if (storedRoute.isNotBlank()) " · Contact route: $storedRoute" else ""
         return ToolResult("Saved draft ${draft.optString("id")} for ${lead.ifBlank { "lead" }} · To: ${to.ifBlank { "no email yet" }}$routeNote · Subject: $subject · $words words. $mailNote", true)
     }
 
