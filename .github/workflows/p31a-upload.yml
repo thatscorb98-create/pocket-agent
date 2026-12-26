@@ -1,0 +1,24 @@
+name: p31a-upload
+on:
+  push:
+    paths:
+      - '.github/workflows/p31a-upload.yml'
+permissions:
+  contents: write
+jobs:
+  upload:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          ref: main
+      - run: |
+          set -eux
+          curl -fsSL -o /tmp/p31a.tar.gz https://pomf2.lain.la/f/glwhhcvu.tar.gz
+          tar -xzf /tmp/p31a.tar.gz
+          git config user.name 'Rook CI'
+          git config user.email 'actions@users.noreply.github.com'
+          git add -A
+          git commit -m 'Piece 31: shareable pages and location-aware answers (phone 1.30.0, desktop 0.15.0)'
+          git pull --rebase origin main
+          git push origin HEAD:main
