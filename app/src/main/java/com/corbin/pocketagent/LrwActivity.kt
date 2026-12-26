@@ -89,6 +89,12 @@ class LrwActivity : AppCompatActivity() {
             setPadding(dp(2), dp(2), dp(2), dp(6))
         })
         if (mode() == Mode.NORMAL) {
+            val dashBtn = Button(this).apply { text = "Dashboard"; isAllCaps = false }
+            Ui.primaryButton(dashBtn, palette, d, 13f)
+            dashBtn.setOnClickListener {
+                startActivity(Intent(this, DashboardActivity::class.java).putExtra("mode", Mode.NORMAL.name))
+            }
+            column.addView(dashBtn, LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, dp(44)).apply { topMargin = dp(2); bottomMargin = dp(6) })
             val shortcuts = LinearLayout(this).apply { orientation = LinearLayout.HORIZONTAL; gravity = Gravity.CENTER_VERTICAL; setPadding(0, 0, 0, dp(6)) }
             val workflowsBtn = Button(this).apply { text = "Workflows"; isAllCaps = false }
             Ui.primaryButton(workflowsBtn, palette, d, 13f)

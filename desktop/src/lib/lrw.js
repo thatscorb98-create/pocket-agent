@@ -337,6 +337,8 @@ function normalize(raw, now = Date.now()) {
     leads: Math.max(0, Number(x.leads) || 0),
     demos: Math.max(0, Number(x.demos) || 0),
     drafts: Math.max(0, Number(x.drafts) || 0),
+    durationMs: Math.max(0, Number(x.durationMs) || 0),
+    status: cleanText(x.status || '', 20),
   })) : [];
   return ws;
 }
@@ -652,7 +654,7 @@ class LrwWorkspace {
     });
   }
 
-  async recordRun({ trigger = 'manual', summary = '' } = {}) {
+  async recordRun({ trigger = 'manual', summary = '', durationMs = 0, status = 'done' } = {}) {
     if (this.off()) return null;
     const now = this.clock();
     return this.update((ws) => {
@@ -661,6 +663,7 @@ class LrwWorkspace {
       ws.runs.push({
         at: now, trigger, summary: String(summary || '').slice(0, 4000),
         leads: ws.leads.length, demos: ws.demos.length, drafts: ws.drafts.length,
+        durationMs: Math.max(0, Number(durationMs) || 0), status: cleanText(status || 'done', 20),
       });
       if (ws.runs.length > 30) ws.runs = ws.runs.slice(-30);
       if (trigger === 'auto') { ws.schedule.lastAutoAt = now; ws.schedule.lastAutoResult = String(summary || '').slice(0, 300); }

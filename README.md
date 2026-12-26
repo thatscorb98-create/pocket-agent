@@ -13,6 +13,16 @@ Built and signed in the cloud by GitHub Actions. No desktop needed.
 
 The APK contains the built-in model keys, so keep the APK link to yourself.
 
+## What is in version 1.28.0
+
+- **Local Reach Workshop dashboard (phone and desktop)**: open it from the Dashboard button in the workshop, from the main menu on the phone, or from the desktop Dashboard tab. Six parts: short summary row, Money, Funnel, Runs, Work and Money over time.
+- **Money**: earned to date, pending (unpaid payment links), this month, last month and average per deal from the saved money fields only. If the stored data does not have payment dates or a closed-deal count, the value shows a dash and says why. With no payments it says plainly that the $0.00 is real and Stripe has no payments yet.
+- **Funnel and work**: leads found, demos built, drafts written, messages sent, replies received and deals closed, each with a plain step-to-step percent. Replies and closed deals show a dash with one line ("AgentMail replies are not stored in the workspace yet", "Closed deals are not stored...") because the workspace does not store them yet. Top niche/service, top lead source and leads waiting on your yes come from saved leads and drafts.
+- **Runs**: runs done, runs failed, last run time and result, average run length, automatic and manual counts. New runs save their real length and status; old runs without a length show a dash and why.
+- **Tap through and chart**: every number opens the real items behind it (leads with links, demos, drafts with contact routes, runs, months). Money over time is a simple in-app canvas chart by month, with one tappable row per month; it draws a real $0.00 line when no Stripe payments exist and does not draw an empty decorative graph.
+- **Abliterated**: dashboard shows off, nothing read or written; dark red look; no pink. Normal is black-blue. Refresh reloads the saved workspace.
+- **Desktop**: same numbers from the same shared calculation, in its own window layout with a Dashboard tab, detail card and canvas chart.
+
 ## What is in version 1.27.0
 
 - **Workflows**: a Workflows screen and builder for your own flows (daily time, every N hours, on open or manual trigger; plain steps with one short label; add, remove, reorder, turn off). Local Reach Workshop is the default workflow and is editable the same way. Saved, synced, never written in Abliterated.

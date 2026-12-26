@@ -1953,6 +1953,7 @@ class MainActivity : AppCompatActivity() {
 
         menuRow(R.drawable.ic_clock, "Automations") { openMenuActivity(RoutineActivity::class.java) }
         menuRow(R.drawable.ic_library, "Local Reach Workshop") { openMenuActivity(LrwActivity::class.java) }
+        menuRow(R.drawable.ic_clock, "Dashboard") { openMenuActivity(DashboardActivity::class.java) }
         menuRow(R.drawable.ic_clock, "Workflows") { openMenuActivity(WorkflowsActivity::class.java) }
         menuRow(R.drawable.ic_library, "Library") { openMenuActivity(LibraryActivity::class.java) }
         menuRow(R.drawable.ic_folder, "Projects") {

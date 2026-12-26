@@ -30,6 +30,7 @@ const Fallback = require('../lib/fallback');
 const Timers = require('../lib/timers');
 const Lrw = require('../lib/lrw');
 const LrwTools = require('../lib/lrw-tools');
+const Dashboard = require('../lib/dashboard');
 
 const VERSION = require('../../package.json').version;
 const NORMAL = 'NORMAL';
@@ -442,6 +443,7 @@ async function runDelegatedPiece(session, piece, depth, lineage, signal, parentI
 async function runTurn(text, attachments, retry, opts = {}) {
   if (busy) return { ok: false, error: 'Wait for the current task to finish first.' };
   const lrwMode = !!opts.lrwTrigger;
+  const lrwStartedAt = Date.now();
   if (lrwMode && mode !== NORMAL) return { ok: false, error: 'Abliterated mode: Local Reach Workshop is off. Nothing is read or written.' };
   const modelText = String(text || '').trim();
   const shownText = modelText;
@@ -566,14 +568,14 @@ async function runTurn(text, attachments, retry, opts = {}) {
       memory.finishTask(taskId, Memory.TASK_STATUS.DONE, 'Answered.');
     }
     if (lrwMode) {
-      try { await lrwWorkspace.recordRun({ trigger: opts.lrwTrigger, summary: finalText }); } catch (e) { /* workspace file is best effort here */ }
+      try { await lrwWorkspace.recordRun({ trigger: opts.lrwTrigger, summary: finalText, durationMs: Date.now() - lrwStartedAt, status: 'done' }); } catch (e) { /* workspace file is best effort here */ }
       if (isNormal) sendEvent({ type: 'lrwUpdated' });
     }
     return { ok: true };
   } catch (e) {
     if (e && e.name === 'AbortError') {
       if (isNormal) memory.finishTask(taskId, Memory.TASK_STATUS.FAILED, 'Cancelled.');
-      if (lrwMode && isNormal) { try { await lrwWorkspace.recordRun({ trigger: opts.lrwTrigger, summary: 'Stopped by Corbin.' }); } catch (e2) {} }
+      if (lrwMode && isNormal) { try { await lrwWorkspace.recordRun({ trigger: opts.lrwTrigger, summary: 'Stopped by Corbin.', durationMs: Date.now() - lrwStartedAt, status: 'failed' }); } catch (e2) {} }
       sendEvent({ type: 'error', text: 'Stopped.' });
       return { ok: true };
     }
@@ -581,7 +583,7 @@ async function runTurn(text, attachments, retry, opts = {}) {
       ? String(e.message)
       : 'Model call failed: ' + (e && e.message ? e.message : 'unknown error');
     if (isNormal) memory.finishTask(taskId, Memory.TASK_STATUS.FAILED, err);
-    if (lrwMode && isNormal) { try { await lrwWorkspace.recordRun({ trigger: opts.lrwTrigger, summary: 'Run failed: ' + err }); } catch (e2) {} sendEvent({ type: 'lrwUpdated' }); }
+    if (lrwMode && isNormal) { try { await lrwWorkspace.recordRun({ trigger: opts.lrwTrigger, summary: 'Run failed: ' + err, durationMs: Date.now() - lrwStartedAt, status: 'failed' }); } catch (e2) {} sendEvent({ type: 'lrwUpdated' }); }
     if (mode === activeMode) {
       const list = sessions[activeMode];
       const last = list[list.length - 1];
@@ -998,6 +1000,18 @@ function registerIpc() {
     if (mode === ABLITERATED) return { ok: true, off: true, line: 'Abliterated mode: Local Reach Workshop is off. Nothing is read or written.' };
     const ws = lrwWorkspace.load();
     return { ok: true, off: false, workspace: ws, money: Lrw.moneyView(ws), summary: Lrw.summaryText(ws), file: lrwWorkspace.filePath };
+  });
+
+  ipcMain.handle('rook:lrwDashboard', () => {
+    if (mode === ABLITERATED) return { ok: true, off: true, line: 'Abliterated mode: the Local Reach Workshop dashboard is off. Nothing is read or written.' };
+    const ws = lrwWorkspace.load();
+    return { ok: true, off: false, workspace: ws, dashboard: Dashboard.computeDashboard(ws) };
+  });
+
+  ipcMain.handle('rook:dashboardDetail', (e, { key }) => {
+    if (mode === ABLITERATED) return { ok: false, off: true, error: 'Abliterated mode: the Local Reach Workshop dashboard is off. Nothing is read or written.' };
+    const ws = lrwWorkspace.load();
+    return { ok: true, detail: Dashboard.dashboardDetail(ws, String(key || ''), Dashboard.computeDashboard(ws)) };
   });
 
   ipcMain.handle('rook:lrwSetSchedule', async (e, { time }) => {

@@ -547,7 +547,7 @@ async function openBotChat(botId) {
   if (!r.ok) { toast(r.error || 'Could not open that bot chat.'); return; }
   botChat = r;
   currentView = 'botChat';
-  for (const v of ['chat', 'memory', 'settings', 'botChat', 'timers', 'workshop', 'workflows']) {
+  for (const v of ['chat', 'memory', 'settings', 'botChat', 'timers', 'workshop', 'dashboard', 'workflows']) {
     $(v + 'View').classList.toggle('hidden', v !== 'botChat');
   }
   document.querySelectorAll('.tab-btn').forEach((b) => b.classList.remove('active'));
@@ -729,6 +729,7 @@ function handleEvent(ev) {
     scrollToBottom();
   } else if (ev.type === 'lrwUpdated') {
     if (currentView === 'workshop') renderWorkshop();
+    if (currentView === 'dashboard') renderDashboard();
     if (currentView === 'workflows') refreshWorkflowLive();
   } else if (ev.type === 'done') {
     if (live && live.step) live = null;
@@ -795,7 +796,7 @@ async function switchMode(target) {
 
 function showView(view) {
   currentView = view;
-  for (const v of ['chat', 'memory', 'settings', 'botChat', 'timers', 'workshop', 'workflows']) {
+  for (const v of ['chat', 'memory', 'settings', 'botChat', 'timers', 'workshop', 'dashboard', 'workflows']) {
     $(v + 'View').classList.toggle('hidden', v !== view);
   }
   if (view !== 'botChat') { botChat = null; }
@@ -806,9 +807,254 @@ function showView(view) {
   if (view === 'settings') renderSettings();
   if (view === 'timers') renderTimers();
   if (view === 'workshop') renderWorkshop();
+  if (view === 'dashboard') renderDashboard();
   if (view === 'workflows') renderWorkflows();
   if (view !== 'workflows' && wfState.poll) { clearInterval(wfState.poll); wfState.poll = null; }
   if (view !== 'workflows' && wfState.raf) { cancelAnimationFrame(wfState.raf); wfState.raf = null; }
+}
+
+function dashMetric(parent, label, value, key, reason, sub) {
+  const btn = el('button', 'dash-row');
+  btn.type = 'button';
+  btn.title = 'Show the real items behind ' + label;
+  const line = el('div', 'dash-row-line');
+  line.appendChild(el('span', 'dash-label', label));
+  line.appendChild(el('b', 'dash-value', value));
+  line.appendChild(el('span', 'dash-chev', '›'));
+  btn.appendChild(line);
+  if (reason) btn.appendChild(el('div', 'dash-reason', reason));
+  if (sub) btn.appendChild(el('div', 'dash-reason', sub));
+  btn.onclick = () => openDashDetail(key);
+  parent.appendChild(btn);
+}
+
+function dashStat(parent, title, value, key) {
+  const b = el('button', 'dash-stat');
+  b.type = 'button';
+  b.appendChild(el('span', 'dash-stat-title', title));
+  b.appendChild(el('b', 'dash-stat-value', value));
+  b.onclick = () => openDashDetail(key);
+  parent.appendChild(b);
+}
+
+async function openDashDetail(key) {
+  const box = $('dashDetailCard');
+  if (!box) return;
+  let r = null;
+  try { r = await window.rook.dashboardDetail(key); } catch (e) { r = null; }
+  if (!r || !r.ok) { toast((r && r.error) || 'Could not read that detail.'); return; }
+  const det = r.detail || {};
+  box.innerHTML = '';
+  box.classList.remove('hidden');
+  const head = el('div', 'dash-detail-head');
+  head.appendChild(el('h3', null, det.title || key));
+  const close = el('button', 'mini-btn', 'Close');
+  close.type = 'button';
+  close.onclick = () => { box.classList.add('hidden'); box.innerHTML = ''; };
+  head.appendChild(close);
+  box.appendChild(head);
+  const items = det.items || [];
+  if (!items.length) {
+    box.appendChild(el('div', 'dash-detail-empty', det.emptyReason || 'No items are stored for this number.'));
+  }
+  for (const it of items) {
+    const row = el('div', 'dash-detail-item');
+    row.appendChild(el('div', 'dash-detail-title', it.title || ''));
+    if (it.body) row.appendChild(el('div', 'dash-detail-body', it.body));
+    if (it.url) {
+      const link = el('button', 'lrw-link-btn', 'Open link: ' + it.url);
+      link.type = 'button';
+      link.onclick = () => window.rook.openUrl(it.url);
+      row.appendChild(link);
+    }
+    box.appendChild(row);
+  }
+  box.scrollIntoView({ block: 'nearest' });
+}
+
+function drawDashChart(canvas, months) {
+  if (!canvas || !months || !months.length) return;
+  const css = getComputedStyle(document.body);
+  const accent = (css.getPropertyValue('--accent-top') || '#2E9BFF').trim();
+  const grid = (css.getPropertyValue('--card-stroke') || '#253246').trim();
+  const text = (css.getPropertyValue('--text-on-card') || '#F2F5FA').trim();
+  const muted = (css.getPropertyValue('--text-secondary') || '#8A9AB3').trim();
+  const width = Math.max(320, canvas.clientWidth || 640);
+  const height = 190;
+  const ratio = window.devicePixelRatio || 1;
+  canvas.width = Math.floor(width * ratio);
+  canvas.height = Math.floor(height * ratio);
+  canvas.style.height = height + 'px';
+  const ctx = canvas.getContext('2d');
+  ctx.scale(ratio, ratio);
+  ctx.clearRect(0, 0, width, height);
+  const left = 24;
+  const right = width - 16;
+  const top = 34;
+  const base = height - 38;
+  const slot = (right - left) / months.length;
+  let maxValue = 0;
+  for (const m of months) maxValue = Math.max(maxValue, (Number(m.earnedCents) || 0) + (Number(m.pendingCents) || 0));
+  ctx.strokeStyle = grid;
+  ctx.lineWidth = 1;
+  ctx.beginPath();
+  ctx.moveTo(left, base); ctx.lineTo(right, base);
+  ctx.moveTo(left, top); ctx.lineTo(right, top);
+  ctx.moveTo(left, (top + base) / 2); ctx.lineTo(right, (top + base) / 2);
+  ctx.stroke();
+  ctx.font = '600 13px "Segoe UI", system-ui, sans-serif';
+  ctx.textAlign = 'center';
+  ctx.fillStyle = text;
+  if (maxValue <= 0) {
+    ctx.strokeStyle = accent;
+    ctx.lineWidth = 3;
+    ctx.beginPath();
+    ctx.moveTo(left + slot / 2, base);
+    ctx.lineTo(right - slot / 2, base);
+    ctx.stroke();
+    ctx.fillStyle = accent;
+    for (let i = 0; i < months.length; i += 1) {
+      const cx = left + slot * i + slot / 2;
+      ctx.beginPath(); ctx.arc(cx, base, 4, 0, Math.PI * 2); ctx.fill();
+    }
+  }
+  for (let i = 0; i < months.length; i += 1) {
+    const m = months[i];
+    const cx = left + slot * i + slot / 2;
+    const earned = Number(m.earnedCents) || 0;
+    const pending = Number(m.pendingCents) || 0;
+    const total = earned + pending;
+    ctx.fillStyle = text;
+    ctx.fillText('$' + (total / 100).toFixed(2), cx, maxValue > 0 && total > 0 ? base - ((base - top) * total / maxValue) - 10 : base - 12);
+    if (maxValue > 0) {
+      const barW = Math.min(22, Math.max(8, slot * 0.22));
+      const maxH = base - top;
+      if (earned > 0) {
+        const eh = Math.max(2, maxH * earned / maxValue);
+        ctx.fillStyle = accent;
+        ctx.fillRect(cx - barW - 2, base - eh, barW, eh);
+      }
+      if (pending > 0) {
+        const ph = Math.max(2, maxH * pending / maxValue);
+        ctx.fillStyle = muted;
+        ctx.fillRect(cx + 2, base - ph, barW, ph);
+      }
+    }
+    ctx.fillStyle = muted;
+    ctx.fillText(m.label || m.key || '', cx, base + 24);
+  }
+}
+
+async function renderDashboard() {
+  const body = $('dashboardBody');
+  if (!body) return;
+  body.innerHTML = '';
+  const lead = el('div', 'page-lead', 'Local Reach Workshop dashboard. Every number comes from the same saved workspace as the workshop. Tap a number to see the real items behind it.');
+  body.appendChild(lead);
+  let r = null;
+  try { r = await window.rook.lrwDashboard(); } catch (e) { r = null; }
+  if (!r || r.off) {
+    body.appendChild(el('div', 'card dash-off', (r && r.line) || 'Abliterated mode: the Local Reach Workshop dashboard is off. Nothing is read or written.'));
+    return;
+  }
+  const ws = r.workspace || {};
+  const d = r.dashboard || {};
+  const money = d.money || {};
+  const funnel = d.funnel || {};
+  const runs = d.runs || {};
+  const work = d.work || {};
+  const chart = d.chart || {};
+  const actions = el('div', 'dash-actions');
+  const refresh = el('button', 'primary-btn', 'Refresh');
+  refresh.type = 'button';
+  refresh.id = 'dashRefresh';
+  refresh.onclick = async () => { await renderDashboard(); toast('Refreshed from the saved workspace.'); };
+  actions.appendChild(refresh);
+  actions.appendChild(el('span', 'dash-stamp', 'Real saved data only. Zeros stay until something real happens.'));
+  body.appendChild(actions);
+
+  const summary = el('div', 'dash-summary');
+  dashStat(summary, 'Earned', '$' + ((Number(money.earnedCents) || 0) / 100).toFixed(2), 'earned');
+  dashStat(summary, 'Pending', '$' + ((Number(money.pendingCents) || 0) / 100).toFixed(2), 'pending');
+  dashStat(summary, 'Leads', String(funnel.leads || 0), 'leads');
+  dashStat(summary, 'Waiting yes', String(work.waitingYes || 0), 'waiting_yes');
+  body.appendChild(summary);
+
+  const detail = el('div', 'card dash-detail hidden');
+  detail.id = 'dashDetailCard';
+  body.appendChild(detail);
+
+  const grid = el('div', 'dash-grid');
+  const card = (title) => {
+    const c = el('div', 'card dash-card');
+    c.appendChild(el('h3', null, title));
+    grid.appendChild(c);
+    return c;
+  };
+  const moneyCard = card('Money');
+  dashMetric(moneyCard, 'Earned to date', '$' + ((Number(money.earnedCents) || 0) / 100).toFixed(2), 'earned');
+  dashMetric(moneyCard, 'Pending (unpaid links)', '$' + ((Number(money.pendingCents) || 0) / 100).toFixed(2), 'pending');
+  dashMetric(moneyCard, 'This month', money.thisMonthCents == null ? '—' : '$' + (money.thisMonthCents / 100).toFixed(2), 'this_month', money.thisMonthCents == null ? money.thisMonthReason : '');
+  dashMetric(moneyCard, 'Last month', money.lastMonthCents == null ? '—' : '$' + (money.lastMonthCents / 100).toFixed(2), 'last_month', money.lastMonthCents == null ? money.lastMonthReason : '');
+  dashMetric(moneyCard, 'Average per deal', money.avgPerDealCents == null ? '—' : '$' + (money.avgPerDealCents / 100).toFixed(2), 'avg_deal', money.avgPerDealReason || '');
+  if (money.note) moneyCard.appendChild(el('div', 'dash-note', money.note));
+
+  const funnelCard = card('Funnel');
+  dashMetric(funnelCard, 'Leads found', String(funnel.leads || 0), 'leads');
+  dashMetric(funnelCard, 'Demos built', String(funnel.demos || 0), 'demos');
+  dashMetric(funnelCard, 'Drafts written', String(funnel.drafts || 0), 'drafts');
+  dashMetric(funnelCard, 'Messages sent', String(funnel.sent || 0), 'sent');
+  dashMetric(funnelCard, 'Replies received', funnel.replies == null ? '—' : String(funnel.replies), 'replies', funnel.repliesReason || '');
+  dashMetric(funnelCard, 'Deals closed', funnel.deals == null ? '—' : String(funnel.deals), 'deals', funnel.dealsReason || '');
+  const convKeys = { Leads: 'demos', Demos: 'drafts', Drafts: 'sent', Sent: 'replies', Replies: 'deals' };
+  for (const c of (funnel.conversions || [])) {
+    dashMetric(funnelCard, `${c.from} → ${c.to}`, c.pct == null ? '—' : `${c.pct}%`, convKeys[c.from] || 'leads', c.pct == null ? (c.reason || '') : '');
+  }
+
+  const runsCard = card('Runs');
+  dashMetric(runsCard, 'Runs done', String(runs.done || 0), 'runs_done');
+  dashMetric(runsCard, 'Runs failed', String(runs.failed || 0), 'runs_failed', (runs.failed || 0) === 0 ? 'No failed runs are stored.' : '');
+  const lastAt = Number(runs.lastAt) || 0;
+  const lastTime = lastAt > 0 ? fmtDate(lastAt) : '—';
+  dashMetric(runsCard, 'Last run', lastTime, 'last_run', '', lastAt > 0 ? String(runs.lastResult || '').split('\n')[0].slice(0, 130) : 'No runs yet.');
+  dashMetric(runsCard, 'Average run length', runs.avgMs == null ? '—' : dashFmtDuration(runs.avgMs), 'avg_run', runs.avgReason || '');
+  dashMetric(runsCard, 'Automatic runs', String(runs.auto || 0), 'auto_runs');
+  dashMetric(runsCard, 'Manual runs', String(runs.manual || 0), 'manual_runs');
+
+  const workCard = card('Work');
+  dashMetric(workCard, 'Top niche or service', work.topNiche ? `${work.topNiche.label} (${work.topNiche.count})` : '—', 'top_niche', work.topNiche ? '' : (work.topNicheReason || ''));
+  dashMetric(workCard, 'Top lead source', work.topSource ? `${work.topSource.label} (${work.topSource.count})` : '—', 'top_source', work.topSource ? '' : (work.topSourceReason || ''));
+  dashMetric(workCard, 'Leads waiting on your yes', String(work.waitingYes || 0), 'waiting_yes');
+
+  const chartCard = el('div', 'card dash-card dash-chart-card');
+  chartCard.appendChild(el('h3', null, 'Money over time'));
+  const months = chart.months || [];
+  const allKnown = months.length > 0 && months.every((m) => m.earnedCents != null && m.pendingCents != null);
+  if (!months.length || !allKnown) {
+    chartCard.appendChild(el('div', 'dash-note', chart.reason || 'No monthly money data is stored yet.'));
+  } else {
+    const canvas = document.createElement('canvas');
+    canvas.id = 'dashChart';
+    canvas.className = 'dash-chart';
+    chartCard.appendChild(canvas);
+    if (chart.zeroReal) chartCard.appendChild(el('div', 'dash-note', 'No Stripe payments yet. The $0.00 line is real.'));
+    for (const m of months) {
+      dashMetric(chartCard, `${m.label} · ${m.runs || 0} runs`, '$' + ((Number(m.earnedCents) || 0) / 100).toFixed(2) + ' earned', 'month:' + m.key, 'Pending $' + ((Number(m.pendingCents) || 0) / 100).toFixed(2));
+    }
+    grid.appendChild(chartCard);
+    body.appendChild(grid);
+    requestAnimationFrame(() => drawDashChart(canvas, months));
+    drawDashChart(canvas, months);
+    return;
+  }
+  grid.appendChild(chartCard);
+
+  body.appendChild(grid);
+}
+
+function dashFmtDuration(ms) {
+  const sec = Math.floor(Math.max(0, Number(ms) || 0) / 1000);
+  return sec < 60 ? `${sec}s` : `${Math.floor(sec / 60)}m ${String(sec % 60).padStart(2, '0')}s`;
 }
 
 async function renderWorkshop() {

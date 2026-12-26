@@ -316,7 +316,7 @@ class LrwStore(
         }
     }
 
-    fun markRun(trigger: String, summary: String, ws: JSONObject, now: Long = clock()): JSONObject {
+    fun markRun(trigger: String, summary: String, ws: JSONObject, now: Long = clock(), durationMs: Long = 0L, status: String = "done"): JSONObject {
         val sched = ws.optJSONObject("schedule") ?: JSONObject().also { ws.put("schedule", it) }
         sched.put("lastRunDay", LrwRules.dayKey(now))
         sched.put("lastRunAt", now)
@@ -327,7 +327,9 @@ class LrwStore(
             .put("summary", summary.take(4000))
             .put("leads", ws.optJSONArray("leads")?.length() ?: 0)
             .put("demos", ws.optJSONArray("demos")?.length() ?: 0)
-            .put("drafts", ws.optJSONArray("drafts")?.length() ?: 0))
+            .put("drafts", ws.optJSONArray("drafts")?.length() ?: 0)
+            .put("durationMs", durationMs.coerceAtLeast(0L))
+            .put("status", status))
         while (runs.length() > 30) runs.remove(0)
         val wf = WorkflowRules.find(ws, WorkflowRules.LRW_ID)
         if (wf != null) {

@@ -17,6 +17,7 @@ class LrwRunEngine(private val context: Context) {
     private data class StepRec(val label: String, val state: String, val detail: String)
 
     suspend fun run(trigger: String, onUpdate: (String) -> Unit = {}): String = withContext(Dispatchers.IO) {
+        val runStartedAt = System.currentTimeMillis()
         val dir = File(context.filesDir, "lrw")
         val store = LrwStore(dir, incognito = { false })
         val ws = store.load()
@@ -50,11 +51,11 @@ class LrwRunEngine(private val context: Context) {
         onUpdate("Reading Local Reach Workshop memory")
 
         if (ModePrefs.isAbliterated(context)) {
-            return@withContext stopEarly(store, ws, id, trigger, steps, "Abliterated mode: Local Reach Workshop is off. Nothing was read or written.", onUpdate)
+            return@withContext stopEarly(store, ws, id, trigger, steps, "Abliterated mode: Local Reach Workshop is off. Nothing was read or written.", onUpdate, runStartedAt)
         }
         val endpoints = BuiltInKeys.normalEndpoints()
         if (endpoints.isEmpty()) {
-            return@withContext stopEarly(store, ws, id, trigger, steps, "Local Reach Workshop could not run: this build has no built-in model key.", onUpdate)
+            return@withContext stopEarly(store, ws, id, trigger, steps, "Local Reach Workshop could not run: this build has no built-in model key.", onUpdate, runStartedAt)
         }
         val docsDir = context.getExternalFilesDir(android.os.Environment.DIRECTORY_DOCUMENTS) ?: File(context.filesDir, "documents")
         val files = FileStore(docsDir, File(context.cacheDir, "incognito_files")) { false }
@@ -191,7 +192,8 @@ class LrwRunEngine(private val context: Context) {
                 }
                 WorkflowRules.saveWorkflow(ws, wfNow)
             }
-            store.markRun(trigger, finalSummary, ws, System.currentTimeMillis())
+            val endedAt = System.currentTimeMillis()
+            store.markRun(trigger, finalSummary, ws, endedAt, endedAt - runStartedAt, "done")
             val runs = ws.optJSONArray("runs")
             val lastRun = runs?.optJSONObject((runs.length() ?: 1) - 1)
             if (lastRun != null) {
@@ -202,7 +204,7 @@ class LrwRunEngine(private val context: Context) {
             onUpdate("Finished")
             finalSummary
         } catch (e: Exception) {
-            stopEarly(store, ws, id, trigger, steps, "Local Reach Workshop run stopped: " + BuiltInKeys.mask(e.message ?: "unknown error"), onUpdate)
+            stopEarly(store, ws, id, trigger, steps, "Local Reach Workshop run stopped: " + BuiltInKeys.mask(e.message ?: "unknown error"), onUpdate, runStartedAt)
         }
     }
 
@@ -212,7 +214,7 @@ class LrwRunEngine(private val context: Context) {
         return arr
     }
 
-    private fun stopEarly(store: LrwStore, ws: JSONObject, wfId: String, trigger: String, steps: List<StepRec>, line: String, onUpdate: (String) -> Unit): String {
+    private fun stopEarly(store: LrwStore, ws: JSONObject, wfId: String, trigger: String, steps: List<StepRec>, line: String, onUpdate: (String) -> Unit, startedAt: Long): String {
         val wf = WorkflowRules.find(ws, wfId)
         if (wf != null) {
             val nodes = wf.optJSONArray("nodes")
@@ -234,7 +236,8 @@ class LrwRunEngine(private val context: Context) {
             WorkflowRules.saveWorkflow(ws, wf)
         }
         ws.optJSONObject("schedule")?.put("lastRunDay", LrwRules.dayKey(System.currentTimeMillis()))
-        store.markRun(trigger, line, ws, System.currentTimeMillis())
+        val endedAt = System.currentTimeMillis()
+        store.markRun(trigger, line, ws, endedAt, endedAt - startedAt, "failed")
         val runs = ws.optJSONArray("runs")
         val lastRun = runs?.optJSONObject((runs.length() ?: 1) - 1)
         if (lastRun != null) {

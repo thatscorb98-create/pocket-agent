@@ -2,6 +2,17 @@
 
 All versions of Rook (formerly Fixer) for Android (`com.corbin.pocketagent`). Newest first.
 
+## 1.28.0 / desktop 0.13.0 - 2026-12-26
+
+Piece 29: a Local Reach Workshop dashboard built only from the saved workspace.
+
+- **Dashboard screen (phone and desktop)**: reachable from the workspace and the main menu on the phone, and as its own Dashboard tab on desktop. Short summary row at the top then Money, Funnel, Runs, Work and Money over time. Every number is tappable to the real leads, demos, drafts, runs or months behind it. Refresh reloads the same saved records as the workspace; no fake loading states.
+- **Real numbers only**: earned and pending come from the stored money fields; leads, demos, drafts, sent, runs, top niche/service, top source and waiting-on-your-yes come from the stored records; conversions are plain rounded percents. Unknown values show a dash with a one-line reason (for example AgentMail replies and closed deals are not stored yet). When money is zero it says plainly that the zero is real and no Stripe payments exist yet. No dollar figure is invented.
+- **Money over time**: in-app canvas chart (no chart library) with one point/bar per saved run month; with no payments yet it draws the real $0.00 line with one tappable month row per month. Monthly money is shown only when the stored totals are zero or months are known; otherwise it shows a dash and why.
+- **Honest runs and work**: run done/failed counts use saved run status and fall back to clear failure text for old runs; average run length uses saved `durationMs` from new runs and shows a dash for old runs without a length. New runs from the engine and desktop record their real length and status.
+- **Abliterated**: the dashboard shows as off, with nothing read or written. Normal is black-blue; Abliterated dark red; no pink.
+- **Version**: phone 1.28.0 (versionCode 47), desktop 0.13.0. Backup branch `backup-before-p29-dashboard` at `839bf73636ee817f219a5f0e141fa591697b6f5d`.
+
 ## 1.27.0 / desktop 0.12.0 - 2026-12-26
 
 Piece 28: workflows Corbin can build himself, a live visual mesh canvas, closed-app auto-start, and real lead contact routes.

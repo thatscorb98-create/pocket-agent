@@ -15,6 +15,12 @@ All desktop code is in this `desktop/` folder. One workflow, `.github/workflows/
 
 Windows may show "Windows protected your PC" because the installer is not code-signed. Click **More info** then **Run anyway**.
 
+## What is in 0.13.0
+
+- **Dashboard tab**: the same Local Reach Workshop dashboard as the phone, using the same saved workspace and shared calculation. Short summary row, Money, Funnel, Runs, Work, Money over time chart in a two-column desktop layout, Refresh button and tap-through detail card with real items and links. Abliterated shows it as off and reads nothing.
+- **Honest data**: zeros stay until real data exists; unknown numbers show a dash with one line; no estimated dollar figures. New runs save their length and status for the average run length.
+- **Version**: 0.13.0 (tag `desktop-v0.13.0`).
+
 ## What is in 0.10.1
 
 - **Automatic model fallback**: when a model returns 503 or 429, times out, sends an empty reply or cannot connect, Rook retries it once, then switches to the next model (chosen first, then Gemini, then NVIDIA, then Kitani) and continues the same task. A failed provider is skipped for the rest of the turn, so it cannot loop. One plain step line says it switched and why. If every model fails, one plain line gives the reason. Abliterated mode stays on its own endpoint only.

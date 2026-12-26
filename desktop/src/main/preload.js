@@ -35,6 +35,8 @@ contextBridge.exposeInMainWorld('rook', {
   timerTest: (id) => ipcRenderer.invoke('rook:timerTest', { id }),
   saveSkill: (payload) => ipcRenderer.invoke('rook:saveSkill', payload),
   lrwGet: () => ipcRenderer.invoke('rook:lrwGet'),
+  lrwDashboard: () => ipcRenderer.invoke('rook:lrwDashboard'),
+  dashboardDetail: (key) => ipcRenderer.invoke('rook:dashboardDetail', { key }),
   lrwSetSchedule: (time) => ipcRenderer.invoke('rook:lrwSetSchedule', { time }),
   lrwRunNow: () => ipcRenderer.invoke('rook:lrwRunNow'),
   lrwApproveSend: (id) => ipcRenderer.invoke('rook:lrwApproveSend', { id }),
