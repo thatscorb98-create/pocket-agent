@@ -12,6 +12,7 @@ import android.widget.LinearLayout
 import android.widget.ScrollView
 import android.widget.TextView
 import java.io.File
+import java.util.Calendar
 import java.util.Locale
 
 // =====================================================================================
@@ -447,16 +448,146 @@ data class LibraryItem(
     val preview: String
 )
 
+/** One row in the per-bot Library. Stored in the existing SQLite database and synced as kind "library". */
+data class LibraryEntry(
+    val id: Long,
+    val botId: Long,
+    val kind: String,
+    val title: String,
+    val ref: String,
+    val preview: String,
+    val at: Long,
+    val pinned: Boolean,
+    val updatedAt: Long
+)
+
 object LibraryRules {
     const val ALL = "all"
     const val IMAGE = "image"
+    const val FILE = "file"
+    const val PAGE = "page"
     const val DOC = "doc"
     const val SHEET = "sheet"
     const val SLIDE = "slide"
     const val LINK = "link"
+    const val RESULT = "result"
     const val OTHER = "other"
 
     val chips = listOf(ALL to "All", IMAGE to "Images", DOC to "Docs", SHEET to "Sheets", SLIDE to "Slides", LINK to "Links", OTHER to "Other")
+
+    /** Per-bot Library type filters, in screen order. */
+    val typeChips = listOf(ALL to "All", FILE to "Files", PAGE to "Pages", IMAGE to "Images", LINK to "Links", RESULT to "Results")
+
+    val groupOrder = listOf("Today", "Yesterday", "This week", "Earlier")
+
+    /** Library type for a file name: pictures go to Images, every other file goes to Files. */
+    fun libraryKindOf(name: String): String = if (kindOf(name) == IMAGE) IMAGE else FILE
+
+    fun kindLabel(kind: String): String = when (kind) {
+        IMAGE -> "Image"
+        FILE -> "File"
+        PAGE -> "Page"
+        LINK -> "Link"
+        RESULT -> "Result"
+        else -> "File"
+    }
+
+    fun titleFromText(text: String): String {
+        val line = text.lineSequence().map { it.trim() }.firstOrNull { it.isNotEmpty() } ?: "Saved result"
+        val clean = line.replace(Regex("^[#>*•\\-\\s]+"), "").trim()
+        return (clean.ifBlank { "Saved result" }).let { if (it.length <= 60) it else it.take(59).trimEnd() + "…" }
+    }
+
+    fun previewLine(text: String): String {
+        val one = text.replace(Regex("(?m)^\\s*#+\\s*"), "").replace(Regex("\\s+"), " ").trim()
+        return if (one.length <= 120) one else one.take(119).trimEnd() + "…"
+    }
+
+    /** Host part of a URL, for the one fact on a Page or Link card. */
+    fun host(url: String): String {
+        val m = Regex("^[a-zA-Z][a-zA-Z0-9+.-]*://([^/?#]+)").find(url.trim())
+        val raw = m?.groupValues?.get(1) ?: return url.trim()
+        return raw.substringAfterLast('@').substringBefore(':').lowercase(Locale.US)
+    }
+
+    fun sizeText(bytes: Long): String = when {
+        bytes < 0 -> "0 B"
+        bytes < 1024 -> "$bytes B"
+        bytes < 1024 * 1024 -> String.format(Locale.US, "%.1f KB", bytes / 1024.0)
+        else -> String.format(Locale.US, "%.1f MB", bytes / (1024.0 * 1024.0))
+    }
+
+    fun fileLabel(name: String): String = when (kindOf(name)) {
+        IMAGE -> "IMAGE"
+        DOC -> name.substringAfterLast('.', "file").uppercase(Locale.US)
+        SHEET -> name.substringAfterLast('.', "file").uppercase(Locale.US)
+        SLIDE -> "PPTX"
+        else -> name.substringAfterLast('.', "file").uppercase(Locale.US)
+    }
+
+    fun fileFact(name: String, bytes: Long): String = "${fileLabel(name)} · ${sizeText(bytes)}"
+
+    fun pageFact(url: String): String = "Page · ${host(url)}"
+
+    fun linkFact(url: String): String = "Link · ${host(url)}"
+
+    /** True when the item belongs in the given bot's private library. */
+    fun visibleTo(item: LibraryEntry, botId: Long): Boolean = botId <= 0L || item.botId == botId
+
+    fun typeMatches(item: LibraryEntry, kind: String): Boolean = kind == ALL || item.kind == kind
+
+    fun searchMatches(item: LibraryEntry, botName: String, query: String): Boolean {
+        val q = query.trim()
+        if (q.isEmpty()) return true
+        return item.title.contains(q, ignoreCase = true) || botName.contains(q, ignoreCase = true)
+    }
+
+    /** Filter by type and search words (title or bot name), newest first. */
+    fun filterEntries(items: List<LibraryEntry>, kind: String, query: String, botNames: Map<Long, String>): List<LibraryEntry> =
+        items.filter { typeMatches(it, kind) && searchMatches(it, botNames[it.botId] ?: "Rook", query) }
+            .sortedWith(compareByDescending<LibraryEntry> { it.at }.thenByDescending { it.id })
+
+    fun counts(items: List<LibraryEntry>): Map<String, Int> {
+        val out = HashMap<String, Int>()
+        out[ALL] = items.size
+        for (k in listOf(FILE, PAGE, IMAGE, LINK, RESULT)) out[k] = items.count { it.kind == k }
+        return out
+    }
+
+    private fun startOfDay(ms: Long): Calendar = Calendar.getInstance().apply {
+        timeInMillis = ms
+        set(Calendar.HOUR_OF_DAY, 0); set(Calendar.MINUTE, 0); set(Calendar.SECOND, 0); set(Calendar.MILLISECOND, 0)
+    }
+
+    /** Recency group for an item: Today, Yesterday, This week or Earlier (local time). */
+    fun groupFor(at: Long, now: Long): String {
+        val today = startOfDay(now)
+        val yesterday = startOfDay(now).apply { add(Calendar.DAY_OF_YEAR, -1) }
+        val weekStart = startOfDay(now).apply { add(Calendar.DAY_OF_YEAR, -6) }
+        return when {
+            at >= today.timeInMillis -> "Today"
+            at >= yesterday.timeInMillis -> "Yesterday"
+            at >= weekStart.timeInMillis -> "This week"
+            else -> "Earlier"
+        }
+    }
+
+    /** Newest first inside each group; empty groups are left out. */
+    fun grouped(items: List<LibraryEntry>, now: Long): List<Pair<String, List<LibraryEntry>>> {
+        val sorted = items.sortedWith(compareByDescending<LibraryEntry> { it.at }.thenByDescending { it.id })
+        val out = mutableListOf<Pair<String, List<LibraryEntry>>>()
+        for (g in groupOrder) {
+            val rows = sorted.filter { groupFor(it.at, now) == g }
+            if (rows.isNotEmpty()) out.add(g to rows)
+        }
+        return out
+    }
+
+    /** Pinned items are shown in their own row and not repeated in the recency groups. */
+    fun pinned(items: List<LibraryEntry>): List<LibraryEntry> =
+        items.filter { it.pinned }.sortedWith(compareByDescending<LibraryEntry> { it.at }.thenByDescending { it.id })
+
+    fun unpinned(items: List<LibraryEntry>): List<LibraryEntry> = items.filter { !it.pinned }
 
     fun kindOf(name: String): String = when (name.substringAfterLast('.', "").lowercase(Locale.US)) {
         "png", "jpg", "jpeg", "webp", "gif", "bmp" -> IMAGE

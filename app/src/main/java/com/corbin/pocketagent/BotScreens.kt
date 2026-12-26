@@ -13,6 +13,7 @@ import android.view.ViewGroup
 import android.widget.Button
 import android.widget.EditText
 import android.widget.FrameLayout
+import android.widget.HorizontalScrollView
 import android.widget.ImageButton
 import android.widget.ImageView
 import android.widget.LinearLayout
@@ -21,8 +22,10 @@ import android.widget.TextView
 import android.widget.Toast
 import androidx.appcompat.app.AppCompatActivity
 import androidx.lifecycle.lifecycleScope
+import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.launch
+import kotlinx.coroutines.withContext
 import java.io.File
 import java.text.SimpleDateFormat
 import java.util.Date
@@ -121,6 +124,18 @@ class BotsActivity : RookScreen("Bots") {
             14f, palette.textSecondary
         ))
         val activeId = BotRules.resolveActive(bots, BotPrefs.active(this)).id
+
+        // Tabs on the bots screen: Bots list and the active bot's private Library.
+        val tabs = LinearLayout(this).apply { orientation = LinearLayout.HORIZONTAL }
+        val botsTab = BotUi.chip(this@BotsActivity, palette, "Bots", true)
+        botsTab.setOnClickListener { renderNow() }
+        tabs.addView(botsTab, LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f).apply { marginEnd = dp(4) })
+        val libTab = BotUi.chip(this@BotsActivity, palette, "Library", false)
+        libTab.setOnClickListener {
+            startActivity(Intent(this, LibraryActivity::class.java).putExtra("mode", mode.name).putExtra("bot_id", activeId))
+        }
+        tabs.addView(libTab, LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f).apply { marginStart = dp(4) })
+        column.addView(tabs, gapTop(10))
 
         if (!incognito) {
             val newBtn = button(if (formOpen) "Close form" else "New bot", !formOpen)
@@ -228,6 +243,9 @@ class BotsActivity : RookScreen("Bots") {
             val sk = button("Skills", false)
             sk.setOnClickListener { startActivity(Intent(this, SkillsActivity::class.java).putExtra("mode", mode.name).putExtra("bot_id", b.id)) }
             row1.add(sk)
+            val lib = button("Library", false)
+            lib.setOnClickListener { startActivity(Intent(this, LibraryActivity::class.java).putExtra("mode", mode.name).putExtra("bot_id", b.id)) }
+            row1.add(lib)
             c.addView(buttonRow(*row1.toTypedArray()))
             if (BotRules.canArchive(b)) {
                 val arch = button(if (b.archived) "Unarchive" else "Archive", false)
@@ -567,15 +585,26 @@ class SearchActivity : RookScreen("Search") {
 }
 
 // =====================================================================================
-// Library screen: everything Rook made or received, newest first, kind chips, bot filter
+// Per-bot Library screen: every item one bot made or was given, grouped by recency.
 // =====================================================================================
 class LibraryActivity : RookScreen("Library") {
     private lateinit var db: MemoryDb
+    private lateinit var fileStore: FileStore
     private var kindFilter: String = LibraryRules.ALL
     private var botFilter: Long = 0L
+    private var perBot: Boolean = false
+    private var query: String = ""
+    private var searchIn: EditText? = null
 
     override fun onCreateScreen() {
         db = MemoryDb(this)
+        val docsDir = getExternalFilesDir(android.os.Environment.DIRECTORY_DOCUMENTS) ?: File(filesDir, "documents")
+        fileStore = FileStore(docsDir, File(cacheDir, "incognito_files")) { false }
+        val requested = intent.getLongExtra("bot_id", 0L)
+        if (requested > 0L) {
+            perBot = true
+            botFilter = requested
+        }
         renderNow()
     }
 
@@ -587,121 +616,341 @@ class LibraryActivity : RookScreen("Library") {
     override fun renderNow() {
         column.removeAllViews()
         statusCard(message)
-        val incognito = mode == Mode.ABLITERATED
-        column.addView(label(
-            if (incognito) "Incognito files only. They are deleted when you leave Abliterated mode." else "Everything Rook made or received: files, images, docs, sheets and links. Newest first. Tap an item to open the viewer.",
-            14f, palette.textSecondary
-        ))
-        val all = collect(incognito)
-        // Kind chips
-        val kindRow = LinearLayout(this).apply { orientation = LinearLayout.HORIZONTAL }.apply { layoutParams = gapTop(10) }
-        val shownChips = LibraryRules.chips.filter { c -> c.first == LibraryRules.ALL || all.any { it.kind == c.first } }
-        for ((k, labelText) in shownChips) {
-            val chip = BotUi.chip(this@LibraryActivity, palette, labelText, kindFilter == k)
-            chip.setOnClickListener { kindFilter = k; renderNow() }
-            kindRow.addView(chip, LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f).apply { marginEnd = dp(3) })
-        }
-        column.addView(kindRow)
-        if (!incognito) {
-            val bots = db.bots()
-            val botRow = LinearLayout(this).apply { orientation = LinearLayout.HORIZONTAL }.apply { layoutParams = gapTop(8) }
-            val entries = listOf(0L to "All bots") + bots.map { it.id to it.name }
-            for ((id, nm) in entries.take(4)) {
-                val chip = BotUi.chip(this@LibraryActivity, palette, nm, botFilter == id)
-                chip.setOnClickListener { botFilter = id; renderNow() }
-                botRow.addView(chip, LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f).apply { marginEnd = dp(3) })
-            }
-            column.addView(botRow)
-            if (entries.size > 4) {
-                val more = entries.drop(4).joinToString("  ") { it.second }
-                column.addView(label("More bots: tap a bot below in Bots, or search by bot name. Bots: $more", 11.5f, palette.textSecondary).apply { layoutParams = gapTop(4) })
-            }
-        }
-        val filtered = LibraryRules.filter(all, kindFilter, botFilter)
-        if (filtered.isEmpty()) {
+        if (mode == Mode.ABLITERATED) {
             column.addView(label(
-                if (all.isEmpty()) (if (incognito) "No incognito files yet." else "The Library is empty. Files Rook makes, pictures it draws and links from chats appear here.")
-                else "No items match this filter.",
-                14f, palette.textSecondary
-            ).apply { layoutParams = gapTop(18) })
+                "Library is off in Abliterated mode. Nothing is recorded and nothing is listed.",
+                15f, palette.textSecondary
+            ))
             return
         }
-        for (item in filtered) {
-            val c = card()
-            val head = LinearLayout(this).apply { orientation = LinearLayout.HORIZONTAL; gravity = Gravity.CENTER_VERTICAL }
-            if (item.file != null && item.kind == LibraryRules.IMAGE) {
-                val bm = try { BitmapFactory.decodeFile(item.file.absolutePath) } catch (e: Exception) { null }
-                if (bm != null) {
-                    val iv = ImageView(this)
-                    iv.setImageBitmap(bm)
-                    iv.scaleType = ImageView.ScaleType.CENTER_CROP
-                    head.addView(iv, LinearLayout.LayoutParams(dp(44), dp(44)).apply { marginEnd = dp(10) })
-                }
-            }
-            val titles = LinearLayout(this).apply { orientation = LinearLayout.VERTICAL }
-            titles.addView(label(item.title, 14.5f, palette.textPrimary, true))
-            titles.addView(label("${LibraryRules.label(item.kind)} · ${item.botName} · ${BotUi.date(item.at)}", 12f, palette.textSecondary).apply { layoutParams = gapTop(2) })
-            head.addView(titles, LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f))
-            c.addView(head)
-            if (item.preview.isNotBlank()) c.addView(label(item.preview, 13f, palette.textOnCard).apply { layoutParams = gapTop(6) })
-            val open = button(if (item.url != null) "Open link" else "View")
-            open.setOnClickListener { openItem(item) }
-            val row = mutableListOf(open)
-            if (item.file != null) {
-                val share = button("Share", false)
-                share.setOnClickListener {
-                    val r = FileIntents.share(this, item.file)
-                    if (r.startsWith("Could not")) message = r else message = ""
-                    renderNow()
-                }
-                row.add(share)
-            }
-            if (item.file != null) {
-                val del = dangerButton("Delete")
-                del.setOnClickListener {
-                    val ok = item.file.delete()
-                    message = if (ok) "Deleted ${item.title}." else "Could not delete ${item.title}."
-                    renderNow()
-                }
-                row.add(del)
-            }
-            c.addView(buttonRow(*row.toTypedArray()))
-            c.setOnClickListener { openItem(item) }
-            addCard(c)
-        }
-    }
-
-    private fun openItem(it: LibraryItem) {
-        if (it.url != null) {
-            startActivity(Intent(this, BrowserActivity::class.java).putExtra("url", it.url).putExtra("mode", mode.name))
-        } else if (it.file != null) {
-            startActivity(Intent(this, FileViewerActivity::class.java).putExtra("name", it.file.name).putExtra("mode", mode.name))
-        }
-    }
-
-    private fun collect(incognito: Boolean): List<LibraryItem> {
-        val docsDir = getExternalFilesDir(android.os.Environment.DIRECTORY_DOCUMENTS) ?: File(filesDir, "documents")
-        val store = FileStore(docsDir, File(cacheDir, "incognito_files")) { incognito }
         val bots = db.bots()
         val names = bots.associate { it.id to it.name }
-        val meta = db.fileMeta()
-        val out = mutableListOf<LibraryItem>()
-        for (f in store.newestFirst()) {
-            val m = if (incognito) null else meta[f.name]
-            val bid = m?.first ?: BotRules.ROOK_ID
-            val at = m?.second ?: f.lastModified()
-            val kind = LibraryRules.kindOf(f.name)
-            out.add(LibraryRules.fromFile(f, bid, names[bid] ?: "Rook", at, FileTexts.read(f, kind)))
+        ensureItems(bots)
+        val base = db.libraryItems(0L).filter { if (perBot) it.botId == botFilter else true }
+        val scoped = if (!perBot && botFilter > 0L) base.filter { it.botId == botFilter } else base
+        val scopeName = if (perBot) (names[botFilter] ?: "This bot") else if (botFilter > 0L) (names[botFilter] ?: "Bot") else "All bots"
+        column.addView(label(
+            if (perBot) "$scopeName's Library. Private to this bot: files, pages, images, links and results it made or was given. Long-press an item to pin, rename or delete."
+            else "Every bot's Library in one place. Pick a bot below to see only its private items. Long-press an item to pin, rename or delete.",
+            13.5f, palette.textSecondary
+        ))
+
+        // Search by title or bot name.
+        val current = searchIn?.text?.toString() ?: query
+        val sf = field("Search title or bot name", current)
+        searchIn = sf
+        column.addView(sf, gapTop(10))
+        val doSearch = button("Search")
+        doSearch.setOnClickListener {
+            closeKeyboard()
+            query = searchIn?.text?.toString().orEmpty().trim()
+            renderNow()
         }
-        if (!incognito) {
-            val rows = db.botMessages() + db.groupSearchRows()
-            for (r in rows) {
-                for (url in LibraryRules.extractLinks(r.text)) {
-                    out.add(LibraryRules.fromLink(url, r.text, r.botId, r.botName, r.at))
+        val clear = button("Clear", false)
+        clear.setOnClickListener {
+            closeKeyboard()
+            query = ""
+            searchIn?.setText("")
+            renderNow()
+        }
+        column.addView(buttonRow(doSearch, clear))
+
+        // Bot filter (all-bots menu entry only). A bot's own Library tab is locked to that bot.
+        if (!perBot) {
+            val botRow = LinearLayout(this).apply { orientation = LinearLayout.HORIZONTAL }
+            val entries = listOf(0L to "All bots") + bots.map { it.id to it.name }
+            for ((id, nm) in entries) {
+                val chip = BotUi.chip(this@LibraryActivity, palette, nm, botFilter == id)
+                chip.setOnClickListener { botFilter = id; renderNow() }
+                botRow.addView(chip, LinearLayout.LayoutParams(ViewGroup.LayoutParams.WRAP_CONTENT, ViewGroup.LayoutParams.WRAP_CONTENT).apply { marginEnd = dp(6) })
+            }
+            val hs = HorizontalScrollView(this).apply { isHorizontalScrollBarEnabled = false; addView(botRow) }
+            column.addView(hs, gapTop(10))
+        }
+
+        // Type filters with counts.
+        val counts = LibraryRules.counts(scoped)
+        val kindRow = LinearLayout(this).apply { orientation = LinearLayout.HORIZONTAL }
+        for ((k, labelText) in LibraryRules.typeChips) {
+            val chip = BotUi.chip(this@LibraryActivity, palette, "$labelText ${counts[k] ?: 0}", kindFilter == k)
+            chip.setOnClickListener { kindFilter = k; renderNow() }
+            kindRow.addView(chip, LinearLayout.LayoutParams(ViewGroup.LayoutParams.WRAP_CONTENT, ViewGroup.LayoutParams.WRAP_CONTENT).apply { marginEnd = dp(6) })
+        }
+        val kindHs = HorizontalScrollView(this).apply { isHorizontalScrollBarEnabled = false; addView(kindRow) }
+        column.addView(kindHs, gapTop(8))
+
+        column.addView(label("$scopeName: ${scoped.size} item(s)", 12.5f, palette.textSecondary).apply { layoutParams = gapTop(8) })
+
+        val filtered = LibraryRules.filterEntries(scoped, kindFilter, query, names)
+        if (filtered.isEmpty()) {
+            val empty = when {
+                scoped.isEmpty() -> if (perBot) "$scopeName's Library is empty. Files, images, pages and results this bot makes appear here." else "No Library items yet. Files, images, pages and results each bot makes appear here."
+                query.isNotBlank() -> "No items match \"$query\" in $scopeName's Library."
+                else -> "No ${LibraryRules.typeChips.firstOrNull { it.first == kindFilter }?.second?.lowercase(Locale.US) ?: "items"} in $scopeName's Library."
+            }
+            column.addView(label(empty, 14f, palette.textSecondary).apply { layoutParams = gapTop(18) })
+            return
+        }
+
+        // Pinned row at the top.
+        val pinned = LibraryRules.pinned(filtered)
+        if (pinned.isNotEmpty()) {
+            column.addView(label("Pinned", 15.5f, palette.textPrimary, true).apply { layoutParams = gapTop(16) })
+            val row = LinearLayout(this).apply { orientation = LinearLayout.HORIZONTAL }
+            for (item in pinned) {
+                val pc = card()
+                pc.layoutParams = LinearLayout.LayoutParams(dp(168), ViewGroup.LayoutParams.WRAP_CONTENT).apply { marginEnd = dp(10) }
+                val head = LinearLayout(this).apply { orientation = LinearLayout.HORIZONTAL; gravity = Gravity.CENTER_VERTICAL }
+                head.addView(typeIcon(item.kind), LinearLayout.LayoutParams(dp(22), dp(22)).apply { marginEnd = dp(6) })
+                val t = label(item.title.take(38), 13.5f, palette.textPrimary, true)
+                t.maxLines = 2
+                t.ellipsize = android.text.TextUtils.TruncateAt.END
+                head.addView(t, LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f))
+                pc.addView(head)
+                pc.addView(label("${LibraryRules.kindLabel(item.kind)} · ${names[item.botId] ?: "Rook"} · pinned", 11.5f, palette.textSecondary).apply { layoutParams = gapTop(4) })
+                pc.setOnClickListener { openItem(item) }
+                pc.setOnLongClickListener { showItemMenu(item); true }
+                row.addView(pc)
+            }
+            val hs = HorizontalScrollView(this).apply { isHorizontalScrollBarEnabled = false; addView(row) }
+            column.addView(hs, gapTop(8))
+        }
+
+        // Recency groups, newest first. Pinned items are not repeated.
+        val now = System.currentTimeMillis()
+        for ((groupName, rows) in LibraryRules.grouped(LibraryRules.unpinned(filtered), now)) {
+            column.addView(label(groupName, 15.5f, palette.textPrimary, true).apply { layoutParams = gapTop(16) })
+            for (item in rows) addItemCard(item, names[item.botId] ?: "Rook")
+        }
+    }
+
+    private fun ensureItems(bots: List<Bot>) {
+        try {
+            val ids = bots.map { it.id }.toSet()
+            val existing = db.libraryItems(0L).map { Triple(it.botId, it.kind, it.ref) }.toHashSet()
+            for ((name, pair) in db.fileMeta()) {
+                if (pair.first !in ids) continue
+                val kind = LibraryRules.libraryKindOf(name)
+                if (Triple(pair.first, kind, name) in existing) continue
+                if (fileStore.find(name) != null) db.addLibrary(pair.first, kind, name, name, "", pair.second)
+            }
+            for (r in db.syncMessageRows()) {
+                if (r.role != "assistant" || r.botId !in ids) continue
+                for (url in LibraryRules.extractLinks(r.content)) {
+                    if (Triple(r.botId, LibraryRules.LINK, url) in existing) continue
+                    db.addLibrary(r.botId, LibraryRules.LINK, LibraryRules.host(url), url, LibraryRules.previewLine(r.content), r.createdAt)
                 }
             }
+        } catch (e: Exception) { }
+    }
+
+    private fun typeIcon(kind: String): ImageView = ImageView(this).apply {
+        setImageResource(when (kind) {
+            LibraryRules.PAGE -> R.drawable.ic_globe
+            LibraryRules.IMAGE -> R.drawable.ic_library
+            LibraryRules.LINK -> R.drawable.ic_share
+            LibraryRules.RESULT -> R.drawable.ic_star
+            else -> R.drawable.ic_file
+        })
+        imageTintList = android.content.res.ColorStateList.valueOf(palette.accentTop)
+        contentDescription = LibraryRules.kindLabel(kind)
+    }
+
+    private fun factFor(item: LibraryEntry): String {
+        return when (item.kind) {
+            LibraryRules.FILE -> {
+                val f = fileStore.find(item.ref)
+                if (f != null) LibraryRules.fileFact(item.ref, f.length()) else "File · missing"
+            }
+            LibraryRules.IMAGE -> {
+                val f = fileStore.find(item.ref)
+                if (f == null) "Image · missing"
+                else {
+                    val opts = BitmapFactory.Options().apply { inJustDecodeBounds = true }
+                    try { BitmapFactory.decodeFile(f.absolutePath, opts) } catch (e: Exception) { }
+                    if (opts.outWidth > 0 && opts.outHeight > 0) "Image · ${opts.outWidth} x ${opts.outHeight}"
+                    else "Image · ${LibraryRules.sizeText(f.length())}"
+                }
+            }
+            LibraryRules.PAGE -> LibraryRules.pageFact(item.ref.ifBlank { item.preview })
+            LibraryRules.LINK -> LibraryRules.linkFact(item.ref)
+            LibraryRules.RESULT -> "Result · " + (item.preview.ifBlank { LibraryRules.previewLine(item.ref) })
+            else -> item.preview
         }
-        return out.distinctBy { it.key }.sortedWith(compareByDescending<LibraryItem> { it.at }.thenBy { it.title })
+    }
+
+    private fun addItemCard(item: LibraryEntry, botName: String) {
+        val c = card()
+        val head = LinearLayout(this).apply { orientation = LinearLayout.HORIZONTAL; gravity = Gravity.CENTER_VERTICAL }
+        if (item.kind == LibraryRules.IMAGE) {
+            val f = fileStore.find(item.ref)
+            val bm = if (f != null) try { BitmapFactory.decodeFile(f.absolutePath) } catch (e: Exception) { null } else null
+            if (bm != null) {
+                val iv = ImageView(this)
+                iv.setImageBitmap(bm)
+                iv.scaleType = ImageView.ScaleType.CENTER_CROP
+                head.addView(iv, LinearLayout.LayoutParams(dp(44), dp(44)).apply { marginEnd = dp(10) })
+            } else head.addView(typeIcon(item.kind), LinearLayout.LayoutParams(dp(26), dp(26)).apply { marginEnd = dp(10) })
+        } else head.addView(typeIcon(item.kind), LinearLayout.LayoutParams(dp(26), dp(26)).apply { marginEnd = dp(10) })
+        val titles = LinearLayout(this).apply { orientation = LinearLayout.VERTICAL }
+        val title = label(item.title, 14.5f, palette.textPrimary, true)
+        title.maxLines = 2
+        title.ellipsize = android.text.TextUtils.TruncateAt.END
+        titles.addView(title)
+        titles.addView(label("${LibraryRules.kindLabel(item.kind)} · $botName · ${BotUi.date(item.at)}", 12f, palette.textSecondary).apply { layoutParams = gapTop(2) })
+        head.addView(titles, LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f))
+        c.addView(head)
+        val fact = factFor(item)
+        if (fact.isNotBlank()) {
+            val ft = label(fact, 13f, palette.textOnCard)
+            ft.maxLines = 2
+            ft.ellipsize = android.text.TextUtils.TruncateAt.END
+            c.addView(ft, gapTop(6))
+        }
+        c.isClickable = true
+        c.setOnClickListener { openItem(item) }
+        c.setOnLongClickListener { showItemMenu(item); true }
+        addCard(c)
+    }
+
+    private fun openItem(item: LibraryEntry) {
+        when (item.kind) {
+            LibraryRules.FILE, LibraryRules.IMAGE -> {
+                if (item.ref.isBlank()) { message = "That file has no name."; renderNow() }
+                else startActivity(Intent(this, FileViewerActivity::class.java).putExtra("name", item.ref).putExtra("mode", mode.name))
+            }
+            LibraryRules.PAGE, LibraryRules.LINK -> {
+                if (item.ref.isBlank()) { message = "That link is empty."; renderNow() }
+                else startActivity(Intent(this, BrowserActivity::class.java).putExtra("url", item.ref).putExtra("mode", mode.name))
+            }
+            LibraryRules.RESULT -> {
+                startActivity(Intent(this, MainActivity::class.java).setAction("com.corbin.pocketagent.OPEN_BOT").putExtra("bot_id", item.botId))
+            }
+        }
+    }
+
+    private fun showItemMenu(item: LibraryEntry) {
+        val options = arrayOf(if (item.pinned) "Unpin" else "Pin", "Rename", "Delete")
+        AlertDialog.Builder(this)
+            .setTitle(item.title)
+            .setItems(options) { _, which ->
+                when (which) {
+                    0 -> {
+                        try {
+                            db.setLibraryPinned(item.id, !item.pinned, System.currentTimeMillis())
+                            SyncHooks.saved()
+                            message = if (item.pinned) "Unpinned \"${item.title}\"." else "Pinned \"${item.title}\"."
+                        } catch (e: Exception) { message = "Could not update the pin." }
+                        renderNow()
+                    }
+                    1 -> renameDialog(item)
+                    2 -> deleteDialog(item)
+                }
+            }
+            .show()
+    }
+
+    private fun renameDialog(item: LibraryEntry) {
+        val input = field("New title", item.title)
+        val box = LinearLayout(this).apply {
+            orientation = LinearLayout.VERTICAL
+            setPadding(dp(18), dp(8), dp(18), 0)
+            addView(input)
+        }
+        val dialog = AlertDialog.Builder(this)
+            .setTitle("Rename item")
+            .setView(box)
+            .setPositiveButton("Save", null)
+            .setNegativeButton("Cancel", null)
+            .create()
+        dialog.show()
+        dialog.getButton(AlertDialog.BUTTON_POSITIVE).setOnClickListener {
+            val title = input.text.toString().trim()
+            if (title.isEmpty()) {
+                input.error = "Type a title."
+            } else {
+                try {
+                    db.renameLibrary(item.id, title, System.currentTimeMillis())
+                    SyncHooks.saved()
+                    message = "Renamed to \"$title\"."
+                } catch (e: Exception) { message = "Could not rename the item." }
+                dialog.dismiss()
+                renderNow()
+            }
+        }
+    }
+
+    private fun deleteDialog(item: LibraryEntry) {
+        if (item.kind == LibraryRules.PAGE) {
+            AlertDialog.Builder(this)
+                .setTitle("Delete shared page?")
+                .setMessage("Remove \"${item.title}\" from the Library?\n\nThis page is public at:\n${item.ref}\n\nTap \"Remove page too\" to delete the public page as well. Tap \"Keep page\" to remove only the Library item.")
+                .setPositiveButton("Remove page too") { _, _ -> deleteItem(item, deletePublicPage = true) }
+                .setNegativeButton("Keep page") { _, _ ->
+                    try {
+                        db.deleteLibrary(item.id)
+                        SyncHooks.saved()
+                        message = "Deleted \"${item.title}\" from the Library. The public page is still up."
+                    } catch (e: Exception) { message = "Could not delete the item." }
+                    renderNow()
+                }
+                .setNeutralButton("Cancel", null)
+                .show()
+            return
+        }
+        val messageText = when (item.kind) {
+            LibraryRules.FILE, LibraryRules.IMAGE -> "Delete \"${item.title}\" from this bot's Library and from the Files folder?"
+            else -> "Remove \"${item.title}\" from this bot's Library?"
+        }
+        AlertDialog.Builder(this)
+            .setTitle(if (item.kind == LibraryRules.FILE || item.kind == LibraryRules.IMAGE) "Delete file?" else "Delete item?")
+            .setMessage(messageText)
+            .setPositiveButton("Delete") { _, _ -> deleteItem(item, deletePublicPage = false) }
+            .setNegativeButton("Cancel", null)
+            .show()
+    }
+
+    private fun deleteItem(item: LibraryEntry, deletePublicPage: Boolean) {
+        if (item.kind == LibraryRules.PAGE && deletePublicPage) {
+            lifecycleScope.launch {
+                val pages = SharedPagesStore(File(filesDir, "shared_pages.json"))
+                val page = pages.all().firstOrNull { it.url == item.ref }
+                if (page == null) {
+                    try {
+                        db.deleteLibrary(item.id)
+                        SyncHooks.saved()
+                        message = "Deleted \"${item.title}\" from the Library. No saved public page matched it, so nothing was removed online."
+                    } catch (e: Exception) { message = "Could not delete the item." }
+                    renderNow()
+                    return@launch
+                }
+                val out = withContext(Dispatchers.IO) { SharePages.remove(page, PagesService()) }
+                if (out.error.isEmpty()) {
+                    try {
+                        pages.remove(page.id)
+                        db.deleteLibrary(item.id)
+                        SyncHooks.saved()
+                        message = "Deleted \"${item.title}\" and removed the public page."
+                    } catch (e: Exception) { message = "Removed the public page, but could not delete the Library item." }
+                } else {
+                    message = out.error + " The item is still in the Library."
+                }
+                renderNow()
+            }
+            return
+        }
+        try {
+            if (item.kind == LibraryRules.FILE || item.kind == LibraryRules.IMAGE) {
+                fileStore.find(item.ref)?.delete()
+                db.syncFileDelete(item.ref)
+            }
+            db.deleteLibrary(item.id)
+            SyncHooks.saved()
+            message = "Deleted \"${item.title}\"."
+        } catch (e: Exception) {
+            message = "Could not delete \"${item.title}\"."
+        }
+        renderNow()
     }
 }
 

@@ -8,7 +8,8 @@
     "bots": 1,
     "skills": 0,
     "tasks": 5,
-    "files": 0
+    "files": 0,
+    "library": 0
   },
   "deletedIds": [
     "d14c2b5237a-memory-1"

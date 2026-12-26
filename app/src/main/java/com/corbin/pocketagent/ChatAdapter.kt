@@ -68,6 +68,8 @@ class ChatAdapter : RecyclerView.Adapter<RecyclerView.ViewHolder>() {
     var onShareText: ((String) -> Unit)? = null
     /** Called when Corbin picks Share on a finished answer to make a public page. */
     var onSharePage: ((String) -> Unit)? = null
+    /** Called when Corbin picks Save result on a finished answer. */
+    var onSaveResult: ((String) -> Unit)? = null
     var onDeleteItem: ((Int) -> Unit)? = null
 
     /** Finds a file so picture cards can show their picture. */
@@ -155,6 +157,7 @@ class ChatAdapter : RecyclerView.Adapter<RecyclerView.ViewHolder>() {
     private fun iconFor(action: BubbleAction): Int = when (action) {
         BubbleAction.COPY -> R.drawable.ic_file
         BubbleAction.SAVE_SKILL -> R.drawable.ic_star
+        BubbleAction.SAVE_RESULT -> R.drawable.ic_library
         BubbleAction.RETRY -> R.drawable.ic_clock
         BubbleAction.SHARE -> R.drawable.ic_share
         BubbleAction.DELETE -> R.drawable.ic_trash
@@ -203,6 +206,7 @@ class ChatAdapter : RecyclerView.Adapter<RecyclerView.ViewHolder>() {
                 when (action) {
                     BubbleAction.COPY -> onCopyText?.invoke(text)
                     BubbleAction.SAVE_SKILL -> BubbleRules.skillDraft(items, position)?.let { onSaveSkill?.invoke(it) }
+                    BubbleAction.SAVE_RESULT -> onSaveResult?.invoke(text)
                     BubbleAction.RETRY -> onRetryItem?.invoke(position)
                     BubbleAction.SHARE -> if (item is UiItem.Agent) onSharePage?.invoke(text) else onShareText?.invoke(text)
                     BubbleAction.DELETE -> onDeleteItem?.invoke(position)

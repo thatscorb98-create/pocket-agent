@@ -537,3 +537,23 @@ pre.path { font-family: Consolas, "Cascadia Mono", monospace; font-size: 12px; c
 .trg-item { padding: 10px 0; border-bottom: 1px solid var(--divider); }
 .trg-item:last-child { border-bottom: 0; }
 .trg-name { font-weight: 600; color: var(--text-on-card); }
+
+/* Piece 34: per-bot Library (uses the same palette vars, so Abliterated is red with the same layout) */
+.lib-toolbar { display: flex; flex-wrap: wrap; gap: 8px; align-items: center; margin: 10px 0 4px; }
+.lib-chips { display: flex; flex-wrap: wrap; gap: 6px; margin: 8px 0; }
+.lib-chip { border: 1px solid var(--card-stroke); background: var(--input-fill); color: var(--text-secondary); border-radius: 999px; padding: 6px 11px; font-size: 12.5px; cursor: pointer; }
+.lib-chip.active { border-color: var(--accent-top); background: linear-gradient(180deg, var(--accent-top), var(--accent-bottom)); color: var(--accent-text); }
+.lib-search { flex: 1 1 220px; min-width: 160px; padding: 8px 10px; border-radius: 10px; border: 1px solid var(--input-stroke); background: var(--input-fill); color: var(--input-text); font-size: 13.5px; }
+.lib-pin-row { display: flex; gap: 10px; overflow-x: auto; padding: 4px 0 8px; }
+.lib-card { border: 1px solid var(--card-stroke); border-radius: 14px; padding: 11px 13px; background: linear-gradient(180deg, var(--card-top), var(--card-bottom)); color: var(--text-on-card); margin-top: 8px; }
+.lib-card.pinned { min-width: 190px; max-width: 220px; margin-top: 0; }
+.lib-card-head { display: flex; align-items: center; gap: 9px; }
+.lib-badge { flex: 0 0 auto; min-width: 40px; text-align: center; padding: 4px 6px; border-radius: 8px; border: 1px solid var(--card-stroke); background: var(--badge-fill); color: var(--accent-top); font-size: 10.5px; font-weight: 700; letter-spacing: 0.4px; }
+.lib-title { font-size: 14.5px; font-weight: 600; color: var(--text-primary); word-break: break-word; }
+.lib-meta { margin-top: 3px; font-size: 12px; color: var(--text-secondary); }
+.lib-fact { margin-top: 6px; font-size: 13px; color: var(--text-on-card); line-height: 1.35; word-break: break-word; }
+.lib-actions { display: flex; gap: 8px; margin-top: 8px; flex-wrap: wrap; }
+.lib-rename { display: flex; gap: 6px; margin-top: 8px; flex-wrap: wrap; }
+.lib-rename input { flex: 1 1 170px; padding: 7px 9px; border-radius: 9px; border: 1px solid var(--input-stroke); background: var(--input-fill); color: var(--input-text); font-size: 13px; }
+.lib-heading { margin: 16px 0 2px; font-size: 15px; color: var(--text-primary); }
+.lib-count { margin-top: 8px; font-size: 12.5px; color: var(--text-secondary); }

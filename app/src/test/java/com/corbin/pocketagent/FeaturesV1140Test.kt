@@ -14,10 +14,11 @@ class FeaturesV1140Test {
     fun finishedReplyMenuHasSaveCopyDeleteInThatOrder() {
         val reply = UiItem.Agent("1. Open Settings.\n2. Tap Apps.\n3. Tap Rook.")
         assertEquals(
-            listOf(BubbleAction.SAVE_SKILL, BubbleAction.SHARE, BubbleAction.COPY, BubbleAction.DELETE),
+            listOf(BubbleAction.SAVE_SKILL, BubbleAction.SAVE_RESULT, BubbleAction.SHARE, BubbleAction.COPY, BubbleAction.DELETE),
             BubbleRules.actionsFor(reply, isNormal = true)
         )
         assertEquals("Save as skill", BubbleRules.label(BubbleAction.SAVE_SKILL))
+        assertEquals("Save result", BubbleRules.label(BubbleAction.SAVE_RESULT))
         assertEquals("Copy", BubbleRules.label(BubbleAction.COPY))
         assertEquals("Delete", BubbleRules.label(BubbleAction.DELETE))
     }

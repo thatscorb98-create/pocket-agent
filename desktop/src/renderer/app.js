@@ -36,6 +36,7 @@ let updateDismissed = false;
 let updateDismissedVersion = '';
 let whatsNewState = { show: false, version: '', title: '', notes: [] };
 let wfState = { list: [], selectedId: 'money-loop', detailId: '', edit: null, layout: null, layoutKey: '', canvas: null, poll: null, raf: null };
+let libState = { kind: 'all', botId: 0, query: '' };
 
 function el(tag, cls, text) {
   const n = document.createElement(tag);
@@ -73,6 +74,7 @@ function applyMode(modeName) {
   // Abliterated never shows the update card or the What's new card.
   if (typeof renderUpdate === 'function') renderUpdate();
   if (typeof renderWhatsNew === 'function') renderWhatsNew();
+  if (typeof renderLibrary === 'function' && currentView === 'library') renderLibrary();
   for (const name of ['workshop', 'workflows']) {
     const tab = document.querySelector('.tab-btn[data-view="' + name + '"]');
     if (tab) tab.classList.toggle('hidden', abl);
@@ -562,7 +564,7 @@ async function openBotChat(botId) {
   if (!r.ok) { toast(r.error || 'Could not open that bot chat.'); return; }
   botChat = r;
   currentView = 'botChat';
-  for (const v of ['chat', 'memory', 'settings', 'botChat', 'timers', 'workshop', 'dashboard', 'workflows', 'triggers']) {
+  for (const v of ['chat', 'memory', 'settings', 'botChat', 'timers', 'library', 'workshop', 'dashboard', 'workflows', 'triggers']) {
     $(v + 'View').classList.toggle('hidden', v !== 'botChat');
   }
   document.querySelectorAll('.tab-btn').forEach((b) => b.classList.remove('active'));
@@ -813,7 +815,7 @@ async function switchMode(target) {
 
 function showView(view) {
   currentView = view;
-  for (const v of ['chat', 'memory', 'settings', 'botChat', 'timers', 'workshop', 'dashboard', 'workflows', 'triggers']) {
+  for (const v of ['chat', 'memory', 'settings', 'botChat', 'timers', 'library', 'workshop', 'dashboard', 'workflows', 'triggers']) {
     $(v + 'View').classList.toggle('hidden', v !== view);
   }
   if (view !== 'botChat') { botChat = null; }
@@ -823,6 +825,7 @@ function showView(view) {
   if (view === 'memory') renderMemory();
   if (view === 'settings') renderSettings();
   if (view === 'timers') renderTimers();
+  if (view === 'library') renderLibrary();
   if (view === 'workshop') renderWorkshop();
   if (view === 'dashboard') renderDashboard();
   if (view === 'workflows') renderWorkflows();
@@ -2458,3 +2461,171 @@ async function init() {
 }
 
 document.addEventListener('DOMContentLoaded', init);
+
+// =====================================================================================
+// Piece 34: per-bot Library view
+// =====================================================================================
+function libBadge(kind) {
+  return ({ file: 'FILE', page: 'PAGE', image: 'IMAGE', link: 'LINK', result: 'RESULT' })[kind] || 'FILE';
+}
+
+function libDate(at) {
+  try {
+    const d = new Date(at);
+    const p = (n) => String(n).padStart(2, '0');
+    const months = ['Jan', 'Feb', 'Mar', 'Apr', 'May', 'Jun', 'Jul', 'Aug', 'Sep', 'Oct', 'Nov', 'Dec'];
+    return `${months[d.getMonth()]} ${d.getDate()}, ${p(d.getHours())}:${p(d.getMinutes())}`;
+  } catch (e) { return ''; }
+}
+
+function libCard(item, botName, compact) {
+  const card = el('div', 'lib-card' + (compact ? ' pinned' : ''));
+  const head = el('div', 'lib-card-head');
+  head.appendChild(el('span', 'lib-badge', libBadge(item.kind)));
+  head.appendChild(el('span', 'lib-title', item.title));
+  card.appendChild(head);
+  card.appendChild(el('div', 'lib-meta', `${({ file: 'File', page: 'Page', image: 'Image', link: 'Link', result: 'Result' })[item.kind] || 'File'} · ${botName} · ${libDate(item.createdAt)}`));
+  let fact = '';
+  try { fact = window.rook.libraryFact(item) || ''; } catch (e) { fact = item.preview || ''; }
+  if (fact) card.appendChild(el('div', 'lib-fact', fact));
+  const actions = el('div', 'lib-actions');
+  const pin = el('button', 'mini-btn', item.pinned ? 'Unpin' : 'Pin');
+  pin.onclick = async (ev) => {
+    if (ev) ev.stopPropagation();
+    const res = await window.rook.libraryPin(item.id, !item.pinned);
+    if (!res || !res.ok) { toast((res && res.error) || 'Could not update the pin.'); return; }
+    toast(item.pinned ? 'Unpinned.' : 'Pinned.');
+    await renderLibrary();
+  };
+  actions.appendChild(pin);
+  const rename = el('button', 'mini-btn', 'Rename');
+  rename.onclick = (ev) => {
+    if (ev) ev.stopPropagation();
+    if (card.querySelector('.lib-rename')) return;
+    const box = el('div', 'lib-rename');
+    const inp = el('input');
+    inp.type = 'text';
+    inp.value = item.title;
+    inp.spellcheck = false;
+    const save = el('button', 'mini-btn', 'Save');
+    const cancel = el('button', 'mini-btn', 'Cancel');
+    save.onclick = async (e2) => {
+      if (e2) e2.stopPropagation();
+      const res = await window.rook.libraryRename(item.id, inp.value);
+      if (!res || !res.ok) { toast((res && res.error) || 'Could not rename the item.'); return; }
+      toast('Renamed.');
+      await renderLibrary();
+    };
+    cancel.onclick = (e2) => { if (e2) e2.stopPropagation(); box.remove(); };
+    box.appendChild(inp);
+    box.appendChild(save);
+    box.appendChild(cancel);
+    card.appendChild(box);
+    inp.focus();
+  };
+  actions.appendChild(rename);
+  const del = el('button', 'mini-btn', 'Delete');
+  del.onclick = async (ev) => {
+    if (ev) ev.stopPropagation();
+    const note = item.kind === 'page'
+      ? `Delete "${item.title}" from the Library? The public page stays online unless you remove it from Shared pages.`
+      : `Delete "${item.title}" from this bot's Library?`;
+    if (!window.confirm(note)) return;
+    const res = await window.rook.libraryDelete(item.id);
+    if (!res || !res.ok) { toast((res && res.error) || 'Could not delete the item.'); return; }
+    toast('Deleted from the Library.');
+    await renderLibrary();
+  };
+  actions.appendChild(del);
+  card.appendChild(actions);
+  card.onclick = () => {
+    if (item.kind === 'page' || item.kind === 'link') {
+      if (item.ref) window.rook.openUrl(item.ref);
+    } else if (item.kind === 'result') {
+      showView('chat');
+      toast('Saved result: ' + item.title);
+    } else if (item.ref) {
+      toast(item.ref);
+    }
+  };
+  return card;
+}
+
+async function renderLibrary() {
+  const body = $('libraryBody');
+  if (!body) return;
+  body.innerHTML = '';
+  body.appendChild(el('div', 'page-lead', "Every bot's Library in one place: files, images, pages, links and saved results it made or was given. Pick a bot below to see only its private items."));
+  const r = await window.rook.libraryGet();
+  if (mode === 'ABLITERATED' || (r && r.incognito)) {
+    body.appendChild(el('div', 'card', 'Library is off in Abliterated mode. Nothing is recorded and nothing is listed.'));
+    return;
+  }
+  const bots = (r && r.bots) || [];
+  const items = (r && r.items) || [];
+  const botName = (id) => { const b = bots.find((x) => Number(x.id) === Number(id)); return b ? b.name : 'Rook'; };
+  const scoped = items.filter((it) => !libState.botId || Number(it.botId) === Number(libState.botId));
+
+  // Bot filter
+  const botRow = el('div', 'lib-chips');
+  const allChip = el('button', 'lib-chip' + (libState.botId === 0 ? ' active' : ''), 'All bots');
+  allChip.onclick = () => { libState.botId = 0; renderLibrary(); };
+  botRow.appendChild(allChip);
+  for (const b of bots) {
+    const chip = el('button', 'lib-chip' + (Number(libState.botId) === Number(b.id) ? ' active' : ''), b.name);
+    chip.onclick = () => { libState.botId = Number(b.id); renderLibrary(); };
+    botRow.appendChild(chip);
+  }
+  body.appendChild(botRow);
+
+  // Search by title or bot name
+  const searchRow = el('div', 'lib-toolbar');
+  const inp = el('input', 'lib-search');
+  inp.type = 'text';
+  inp.placeholder = 'Search title or bot name';
+  inp.value = libState.query || '';
+  inp.spellcheck = false;
+  const searchBtn = el('button', 'mini-btn', 'Search');
+  searchBtn.onclick = () => { libState.query = inp.value.trim(); renderLibrary(); };
+  const clearBtn = el('button', 'mini-btn', 'Clear');
+  clearBtn.onclick = () => { libState.query = ''; inp.value = ''; renderLibrary(); };
+  searchRow.appendChild(inp);
+  searchRow.appendChild(searchBtn);
+  searchRow.appendChild(clearBtn);
+  body.appendChild(searchRow);
+
+  // Type filters with counts
+  const counts = window.rook.libraryCounts(scoped);
+  const typeRow = el('div', 'lib-chips');
+  for (const [k, labelText] of [['all', 'All'], ['file', 'Files'], ['page', 'Pages'], ['image', 'Images'], ['link', 'Links'], ['result', 'Results']]) {
+    const chip = el('button', 'lib-chip' + (libState.kind === k ? ' active' : ''), `${labelText} ${counts[k] || 0}`);
+    chip.onclick = () => { libState.kind = k; renderLibrary(); };
+    typeRow.appendChild(chip);
+  }
+  body.appendChild(typeRow);
+
+  const scopeName = libState.botId ? botName(libState.botId) : 'All bots';
+  body.appendChild(el('div', 'lib-count', `${scopeName}: ${scoped.length} item(s)`));
+
+  const filtered = window.rook.libraryFilter(scoped, libState.kind, libState.query, bots);
+  if (!filtered.length) {
+    const empty = scoped.length === 0
+      ? (libState.botId ? `${scopeName}'s Library is empty.` : 'No Library items yet. Files, images, pages and results appear here after sync.')
+      : (libState.query ? `No items match "${libState.query}".` : 'No items match this type filter.');
+    body.appendChild(el('div', 'card', empty));
+    return;
+  }
+
+  const pinned = window.rook.libraryPinned(filtered);
+  if (pinned.length) {
+    body.appendChild(el('h3', 'lib-heading', 'Pinned'));
+    const row = el('div', 'lib-pin-row');
+    for (const item of pinned) row.appendChild(libCard(item, botName(item.botId), true));
+    body.appendChild(row);
+  }
+  const now = Date.now();
+  for (const [groupName, rows] of window.rook.libraryGrouped(window.rook.libraryUnpinned(filtered), now)) {
+    body.appendChild(el('h3', 'lib-heading', groupName));
+    for (const item of rows) body.appendChild(libCard(item, botName(item.botId), false));
+  }
+}

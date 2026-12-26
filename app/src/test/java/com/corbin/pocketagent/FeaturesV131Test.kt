@@ -78,7 +78,7 @@ class FeaturesV131Test {
         assertTrue(BubbleRules.hasMenu(bot))
         assertTrue(BubbleRules.hasMenu(error))
         assertEquals(listOf(BubbleAction.COPY, BubbleAction.SHARE, BubbleAction.DELETE), mineActions)
-        assertEquals(listOf(BubbleAction.SAVE_SKILL, BubbleAction.SHARE, BubbleAction.COPY, BubbleAction.DELETE), botActions)
+        assertEquals(listOf(BubbleAction.SAVE_SKILL, BubbleAction.SAVE_RESULT, BubbleAction.SHARE, BubbleAction.COPY, BubbleAction.DELETE), botActions)
         assertEquals(listOf(BubbleAction.COPY, BubbleAction.DELETE), BubbleRules.actionsFor(error))
         assertEquals(listOf(BubbleAction.COPY, BubbleAction.DELETE), BubbleRules.actionsFor(bot, isNormal = false))
         assertFalse(mineActions.contains(BubbleAction.SAVE_SKILL))
@@ -97,6 +97,7 @@ class FeaturesV131Test {
     fun menuLabelsArePlainWords() {
         assertEquals("Copy", BubbleRules.label(BubbleAction.COPY))
         assertEquals("Save as skill", BubbleRules.label(BubbleAction.SAVE_SKILL))
+        assertEquals("Save result", BubbleRules.label(BubbleAction.SAVE_RESULT))
         assertEquals("Retry", BubbleRules.label(BubbleAction.RETRY))
         assertEquals("Share", BubbleRules.label(BubbleAction.SHARE))
         assertEquals("Delete", BubbleRules.label(BubbleAction.DELETE))

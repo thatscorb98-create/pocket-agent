@@ -248,7 +248,8 @@ class DelegationTest {
         assertTrue(SyncRules.isReservedTaskRecord("dlg-p1"))
         assertFalse(SyncRules.isControlRecord("dlg-p1"))
         assertTrue(SyncRules.isReservedTaskRecord("ctl-order-1"))
-        assertEquals(7, SyncRules.KINDS.size)
+        assertEquals(8, SyncRules.KINDS.size)
+        assertTrue(SyncRules.KINDS.contains("library"))
 
         val dir = Files.createTempDirectory("dlg-store").toFile()
         try {

@@ -1,7 +1,7 @@
 package com.corbin.pocketagent
 
 /** Actions in the long-press bubble menu (Grok-style popup on any reply bubble). */
-enum class BubbleAction { COPY, SAVE_SKILL, RETRY, SHARE, DELETE }
+enum class BubbleAction { COPY, SAVE_SKILL, SAVE_RESULT, RETRY, SHARE, DELETE }
 
 /** What the user asked in a turn, plus the tool steps Rook took and the final reply. */
 data class TurnSkill(val job: String, val reply: String, val stepStates: List<Pair<String, StepState>>)
@@ -26,7 +26,7 @@ object BubbleRules {
         is UiItem.User -> listOf(BubbleAction.COPY, BubbleAction.SHARE, BubbleAction.DELETE)
         is UiItem.Agent -> {
             if (item.isError || item.text.isBlank()) listOf(BubbleAction.COPY, BubbleAction.DELETE)
-            else if (isNormal) listOf(BubbleAction.SAVE_SKILL, BubbleAction.SHARE, BubbleAction.COPY, BubbleAction.DELETE)
+            else if (isNormal) listOf(BubbleAction.SAVE_SKILL, BubbleAction.SAVE_RESULT, BubbleAction.SHARE, BubbleAction.COPY, BubbleAction.DELETE)
             else listOf(BubbleAction.COPY, BubbleAction.DELETE)
         }
         else -> emptyList()
@@ -113,6 +113,7 @@ object BubbleRules {
     fun label(action: BubbleAction): String = when (action) {
         BubbleAction.COPY -> "Copy"
         BubbleAction.SAVE_SKILL -> "Save as skill"
+        BubbleAction.SAVE_RESULT -> "Save result"
         BubbleAction.RETRY -> "Retry"
         BubbleAction.SHARE -> "Share"
         BubbleAction.DELETE -> "Delete"

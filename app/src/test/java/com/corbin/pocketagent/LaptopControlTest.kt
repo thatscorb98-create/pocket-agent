@@ -10,8 +10,9 @@ import org.junit.Test
 class LaptopControlTest {
     @Test
     fun laptopControlUsesReservedRecordsInTheExistingTasksKind() {
-        assertEquals(7, SyncRules.KINDS.size)
+        assertEquals(8, SyncRules.KINDS.size)
         assertTrue(SyncRules.KINDS.contains("tasks"))
+        assertTrue(SyncRules.KINDS.contains("library"))
         assertFalse(SyncRules.KINDS.contains("control"))
         assertTrue(SyncRules.isControlRecord("ctl-order-1"))
         assertTrue(SyncRules.isControlRecord("ctl-status-L"))

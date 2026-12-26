@@ -297,6 +297,8 @@ class ToolRunner(
     private val visionOps: VisionOps = RealVisionOps,
     private val skillOps: SkillOps = RealSkillOps,
     private val onSkillUsed: ((String) -> Unit)? = null,
+    /** Adds one per-bot Library row: botId, kind, title, ref, preview, at. Null in pure tests and read-only helpers. */
+    private val libraryAdd: ((Long, String, String, String, String, Long) -> Long)? = null,
     private val cloudOps: CloudOps? = null,
     private val lrwStore: LrwStore? = null,
     private val incognito: () -> Boolean = { false },
@@ -478,6 +480,25 @@ class ToolRunner(
                 "recall" -> {
                     val r = memory.recallText(a.optString("query", ""))
                     ToolResult(r, true)
+                }
+                "save_result" -> {
+                    val text = a.optString("text", a.optString("result", "")).trim()
+                    val rawTitle = a.optString("title", "").trim()
+                    if (text.isEmpty()) {
+                        ToolResult("Error: save_result needs text.", false)
+                    } else if (memory.isIncognito()) {
+                        ToolResult("Not saved: Abliterated mode records nothing in any bot's Library.", false)
+                    } else {
+                        val adder = libraryAdd
+                        if (adder == null) {
+                            ToolResult("Error: the Library is not available here.", false)
+                        } else {
+                            val title = rawTitle.ifBlank { LibraryRules.titleFromText(text) }
+                            adder(memory.botId, LibraryRules.RESULT, title, text, LibraryRules.previewLine(text), System.currentTimeMillis())
+                            try { SyncHooks.saved() } catch (e: Exception) { }
+                            ToolResult("Saved result \"$title\" in this bot's Library.", true)
+                        }
+                    }
                 }
                 "make_file" -> {
                     val name = a.optString("name", a.optString("file", "")).trim()

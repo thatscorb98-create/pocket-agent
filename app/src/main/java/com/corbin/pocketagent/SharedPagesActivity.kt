@@ -21,8 +21,10 @@ import java.io.File
 class SharedPagesActivity : RookScreen("Shared pages") {
     private val scope = CoroutineScope(Dispatchers.Main)
     private lateinit var store: SharedPagesStore
+    private lateinit var db: MemoryDb
 
     override fun onCreateScreen() {
+        db = MemoryDb(this)
         GitHubSession.store = GitHubSession.store ?: PrefsGitHubStore(this)
         GitHubSession.store?.let { DebugGitHubSeed.apply(this, it) }
         store = SharedPagesStore(File(filesDir, "shared_pages.json"))
@@ -113,6 +115,13 @@ class SharedPagesActivity : RookScreen("Shared pages") {
             val service = PagesService()
             val out = withContext(Dispatchers.IO) { SharePages.publish(p, service) }
             store.upsert(out)
+            if (out.published && out.url.isNotBlank()) {
+                try {
+                    val botId = BotPrefs.active(this@SharedPagesActivity, BotRules.ROOK_ID)
+                    db.addLibrary(botId, LibraryRules.PAGE, LibraryRules.titleFromText(p.content), out.url, out.url, System.currentTimeMillis())
+                    SyncHooks.saved()
+                } catch (e: Exception) { }
+            }
             if (out.published) Toast.makeText(this@SharedPagesActivity, "Page published.", Toast.LENGTH_SHORT).show()
             else Toast.makeText(this@SharedPagesActivity, out.error, Toast.LENGTH_LONG).show()
             rebuild()
@@ -128,6 +137,10 @@ class SharedPagesActivity : RookScreen("Shared pages") {
                 Toast.makeText(this@SharedPagesActivity, out.error, Toast.LENGTH_LONG).show()
             } else {
                 store.remove(p.id)
+                try {
+                    for (it in db.libraryItems(0L)) if (it.kind == LibraryRules.PAGE && it.ref == p.url) db.deleteLibrary(it.id)
+                    SyncHooks.saved()
+                } catch (e: Exception) { }
                 rebuild()
                 showRemovedDialog(p.url)
             }

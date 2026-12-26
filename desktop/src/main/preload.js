@@ -3,6 +3,7 @@
 
 const { contextBridge, ipcRenderer } = require('electron');
 const Skills = require('../lib/skills');
+const Library = require('../lib/library');
 
 contextBridge.exposeInMainWorld('rook', {
   init: () => ipcRenderer.invoke('rook:init'),
@@ -11,6 +12,17 @@ contextBridge.exposeInMainWorld('rook', {
   stop: () => ipcRenderer.invoke('rook:stop'),
   memory: () => ipcRenderer.invoke('rook:memory'),
   botChat: (botId) => ipcRenderer.invoke('rook:botChat', { botId }),
+  libraryGet: () => ipcRenderer.invoke('rook:library'),
+  libraryPin: (id, pinned) => ipcRenderer.invoke('rook:libraryPin', { id, pinned: !!pinned }),
+  libraryRename: (id, title) => ipcRenderer.invoke('rook:libraryRename', { id, title }),
+  libraryDelete: (id) => ipcRenderer.invoke('rook:libraryDelete', { id }),
+  libraryFilter: (items, kind, query, bots) => Library.filterEntries(items, kind, query, Library.botNames(bots)),
+  libraryCounts: (items) => Library.counts(items),
+  libraryGrouped: (items, now) => Library.grouped(items, now),
+  libraryPinned: (items) => Library.pinned(items),
+  libraryUnpinned: (items) => Library.unpinned(items),
+  libraryFact: (item) => Library.factFor(item),
+  libraryHost: (url) => Library.host(url),
   deleteFact: (id) => ipcRenderer.invoke('rook:deleteFact', { id }),
   syncNow: () => ipcRenderer.invoke('rook:syncNow'),
   githubSignIn: () => ipcRenderer.invoke('rook:githubSignIn'),

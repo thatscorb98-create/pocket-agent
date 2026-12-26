@@ -17,6 +17,7 @@ class MemoryDb(context: Context) : SQLiteOpenHelper(context.applicationContext, 
         createJobs(db)
         createAutomations(db)
         createBotTables(db)
+        createLibraryTable(db)
         createRoutineTables(db)
         createApprovalsTable(db)
         createTimers(db)
@@ -28,6 +29,7 @@ class MemoryDb(context: Context) : SQLiteOpenHelper(context.applicationContext, 
         if (oldVersion < 5) createRoutineTables(db)
         if (oldVersion < 6) createApprovalsTable(db)
         if (oldVersion < 7) createTimers(db)
+        if (oldVersion < 8) createLibraryTable(db)
         if (oldVersion < 4) {
             db.execSQL("ALTER TABLE facts ADD COLUMN bot_id INTEGER NOT NULL DEFAULT 1")
             db.execSQL("ALTER TABLE tasks ADD COLUMN bot_id INTEGER NOT NULL DEFAULT 1")
@@ -45,6 +47,11 @@ class MemoryDb(context: Context) : SQLiteOpenHelper(context.applicationContext, 
         db.execSQL("CREATE TABLE IF NOT EXISTS group_messages (id INTEGER PRIMARY KEY AUTOINCREMENT, thread_id INTEGER NOT NULL, bot_id INTEGER NOT NULL DEFAULT 0, sender_name TEXT NOT NULL, color TEXT NOT NULL DEFAULT 'blue', text TEXT NOT NULL, is_user INTEGER NOT NULL DEFAULT 0, created_at INTEGER NOT NULL)")
         db.execSQL("CREATE TABLE IF NOT EXISTS file_meta (name TEXT PRIMARY KEY, bot_id INTEGER NOT NULL DEFAULT 1, created_at INTEGER NOT NULL)")
         db.execSQL("INSERT OR IGNORE INTO bots (id, name, job, color, archived, created_at) VALUES (1, 'Rook', 'Primary bot. Runs chat, memory, files and tools.', 'blue', 0, ?)", arrayOf<Any>(System.currentTimeMillis()))
+    }
+
+    /** Per-bot Library items share the existing SQLite database. No new dependency. */
+    private fun createLibraryTable(db: SQLiteDatabase) {
+        db.execSQL("CREATE TABLE IF NOT EXISTS library_items (id INTEGER PRIMARY KEY AUTOINCREMENT, bot_id INTEGER NOT NULL DEFAULT 1, kind TEXT NOT NULL, title TEXT NOT NULL, ref TEXT NOT NULL DEFAULT '', preview TEXT NOT NULL DEFAULT '', created_at INTEGER NOT NULL, pinned INTEGER NOT NULL DEFAULT 0, updated_at INTEGER NOT NULL DEFAULT 0)")
     }
 
     private fun createAutomations(db: SQLiteDatabase) {
@@ -483,6 +490,7 @@ class MemoryDb(context: Context) : SQLiteOpenHelper(context.applicationContext, 
     fun recordFile(name: String, botId: Long, at: Long) {
         val v = ContentValues().apply { put("name", name); put("bot_id", botId); put("created_at", at) }
         writableDatabase.insertWithOnConflict("file_meta", null, v, SQLiteDatabase.CONFLICT_REPLACE)
+        if (name.isNotBlank()) addLibrary(botId, LibraryRules.libraryKindOf(name), name, name, "", at)
     }
 
     fun botMessages(limit: Int = 1000): List<SearchRow> {
@@ -952,8 +960,97 @@ class MemoryDb(context: Context) : SQLiteOpenHelper(context.applicationContext, 
 
     fun syncFileDelete(name: String) { writableDatabase.delete("file_meta", "name = ?", arrayOf(name)) }
 
+    // ---------- Per-bot Library (v1.33.0) ----------
+
+    private fun readLibrary(c: Cursor) = LibraryEntry(
+        c.getLong(0), c.getLong(1), c.getString(2), c.getString(3), c.getString(4), c.getString(5),
+        c.getLong(6), c.getInt(7) != 0, c.getLong(8)
+    )
+
+    private val libraryCols = arrayOf("id", "bot_id", "kind", "title", "ref", "preview", "created_at", "pinned", "updated_at")
+
+    /** All Library items for one bot, or all bots when botId <= 0. Newest first. */
+    fun libraryItems(botId: Long = 0L): List<LibraryEntry> {
+        val out = mutableListOf<LibraryEntry>()
+        val where = if (botId > 0L) "bot_id = ?" else null
+        val args = if (botId > 0L) arrayOf(botId.toString()) else null
+        readableDatabase.query("library_items", libraryCols, where, args, null, null, "created_at DESC, id DESC").use { c ->
+            while (c.moveToNext()) out.add(readLibrary(c))
+        }
+        return out
+    }
+
+    /** Adds one item. Files, images, pages and links with the same ref in the same bot are updated, not duplicated. */
+    fun addLibrary(botId: Long, kind: String, title: String, ref: String, preview: String, at: Long): Long {
+        val cleanTitle = title.trim().ifBlank { LibraryRules.kindLabel(kind) }
+        if (kind != LibraryRules.RESULT && ref.isNotBlank()) {
+            readableDatabase.query("library_items", arrayOf("id"), "bot_id = ? AND kind = ? AND ref = ?", arrayOf(botId.toString(), kind, ref), null, null, "id ASC", "1").use { c ->
+                if (c.moveToFirst()) {
+                    val id = c.getLong(0)
+                    val v = ContentValues().apply { put("title", cleanTitle); put("preview", preview); put("updated_at", at.coerceAtLeast(1L)) }
+                    writableDatabase.update("library_items", v, "id = ?", arrayOf(id.toString()))
+                    return id
+                }
+            }
+        }
+        val v = ContentValues().apply {
+            put("bot_id", botId); put("kind", kind); put("title", cleanTitle); put("ref", ref); put("preview", preview)
+            put("created_at", at); put("pinned", 0); put("updated_at", at.coerceAtLeast(1L))
+        }
+        return writableDatabase.insert("library_items", null, v)
+    }
+
+    /** Adds a link found in a bot message once per bot and URL. */
+    fun ensureLibraryLink(botId: Long, url: String, preview: String, at: Long): Long =
+        addLibrary(botId, LibraryRules.LINK, LibraryRules.host(url), url, preview, at)
+
+    fun renameLibrary(id: Long, title: String, at: Long) {
+        val v = ContentValues().apply { put("title", title.trim()); put("updated_at", at.coerceAtLeast(1L)) }
+        writableDatabase.update("library_items", v, "id = ?", arrayOf(id.toString()))
+    }
+
+    fun setLibraryPinned(id: Long, pinned: Boolean, at: Long) {
+        val v = ContentValues().apply { put("pinned", if (pinned) 1 else 0); put("updated_at", at.coerceAtLeast(1L)) }
+        writableDatabase.update("library_items", v, "id = ?", arrayOf(id.toString()))
+    }
+
+    fun deleteLibrary(id: Long) {
+        writableDatabase.delete("library_items", "id = ?", arrayOf(id.toString()))
+    }
+
+    fun syncLibraryRows(): List<SyncLibraryRow> {
+        val out = mutableListOf<SyncLibraryRow>()
+        readableDatabase.query("library_items", libraryCols, null, null, null, null, "id ASC").use { c ->
+            while (c.moveToNext()) {
+                val e = readLibrary(c)
+                out.add(SyncLibraryRow(e.id, e.botId, e.kind, e.title, e.ref, e.preview, e.at, e.pinned, e.updatedAt))
+            }
+        }
+        return out
+    }
+
+    fun syncLibraryAdd(botId: Long, kind: String, title: String, ref: String, preview: String, createdAt: Long, pinned: Boolean, updatedAt: Long): Long {
+        val v = ContentValues().apply {
+            put("bot_id", botId); put("kind", kind); put("title", title); put("ref", ref); put("preview", preview)
+            put("created_at", createdAt); put("pinned", if (pinned) 1 else 0); put("updated_at", updatedAt)
+        }
+        return writableDatabase.insert("library_items", null, v)
+    }
+
+    fun syncLibraryUpdate(id: Long, botId: Long, kind: String, title: String, ref: String, preview: String, createdAt: Long, pinned: Boolean, updatedAt: Long): Boolean {
+        val v = ContentValues().apply {
+            put("bot_id", botId); put("kind", kind); put("title", title); put("ref", ref); put("preview", preview)
+            put("created_at", createdAt); put("pinned", if (pinned) 1 else 0); put("updated_at", updatedAt)
+        }
+        return writableDatabase.update("library_items", v, "id = ?", arrayOf(id.toString())) > 0
+    }
+
+    fun syncLibraryExists(id: Long): Boolean {
+        readableDatabase.query("library_items", arrayOf("id"), "id = ?", arrayOf(id.toString()), null, null, null, "1").use { c -> return c.moveToFirst() }
+    }
+
     companion object {
         private const val NAME = "fixer_memory.db"
-        private const val VERSION = 7
+        private const val VERSION = 8
     }
 }

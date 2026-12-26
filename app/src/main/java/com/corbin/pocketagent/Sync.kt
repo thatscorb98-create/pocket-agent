@@ -39,7 +39,7 @@ object SyncRules {
     const val FALLBACK_KEY = "rook-sync-key-v1-4f8a2c91d7b35e60" // used when the build secret is absent
 
     /** One file per kind, in this order. */
-    val KINDS = listOf("chats", "messages", "memory", "bots", "skills", "tasks", "files")
+    val KINDS = listOf("chats", "messages", "memory", "bots", "skills", "tasks", "files", "library")
 
     fun localName(kind: String): String = "$kind.json"
     fun remotePath(kind: String): String = "$REMOTE_DIR/$kind.json.enc"
@@ -494,6 +494,7 @@ data class SyncMessageRow(val id: Long, val botId: Long, val role: String, val c
 data class SyncBotRow(val id: Long, val name: String, val job: String, val color: String, val archived: Boolean, val createdAt: Long)
 data class SyncSkillRow(val id: Long, val botId: Long, val name: String, val whenToUse: String, val steps: String, val createdAt: Long, val updatedAt: Long)
 data class SyncFileRow(val name: String, val botId: Long, val createdAt: Long)
+data class SyncLibraryRow(val id: Long, val botId: Long, val kind: String, val title: String, val ref: String, val preview: String, val createdAt: Long, val pinned: Boolean, val updatedAt: Long)
 
 class SyncDbMirror(private val db: MemoryDb) {
     private fun upsert(records: MutableMap<String, SyncRecord>, kind: String, id: String, data: JSONObject, rowStamp: Long, now: Long) {
@@ -604,6 +605,20 @@ class SyncDbMirror(private val db: MemoryDb) {
                             put("name", r.name); put("botId", r.botId); put("createdAt", r.createdAt)
                         }
                         upsert(records, kind, recId, data, r.createdAt, now)
+                    }
+                    sweep(records, kind, ids, present, now)
+                }
+                "library" -> {
+                    val rows = db.syncLibraryRows()
+                    val present = HashSet<String>()
+                    for (r in rows) {
+                        val localId = r.id.toString(); present.add(localId)
+                        val recId = ids.recordFor(kind, localId) ?: SyncRules.recordId(deviceId, kind, localId).also { ids.set(kind, localId, it) }
+                        val data = JSONObject().apply {
+                            put("botId", r.botId); put("kind", r.kind); put("title", r.title); put("ref", r.ref); put("preview", r.preview)
+                            put("createdAt", r.createdAt); put("pinned", r.pinned); put("updatedAt", r.updatedAt)
+                        }
+                        upsert(records, kind, recId, data, r.updatedAt.coerceAtLeast(r.createdAt), now)
                     }
                     sweep(records, kind, ids, present, now)
                 }
@@ -726,6 +741,26 @@ class SyncDbMirror(private val db: MemoryDb) {
                 val name = d.optString("name"); if (name.isBlank()) return
                 db.recordFile(name, d.optLong("botId", BotRules.ROOK_ID), d.optLong("createdAt", rec.updatedAt))
                 ids.set(kind, name, rec.id)
+            }
+            "library" -> {
+                val localId = ids.localFor(kind, rec.id)
+                if (rec.deleted) {
+                    localId?.toLongOrNull()?.let { db.deleteLibrary(it) }
+                    return
+                }
+                val kindName = d.optString("kind", LibraryRules.FILE)
+                val title = d.optString("title"); if (title.isBlank()) return
+                val botId = d.optLong("botId", BotRules.ROOK_ID)
+                val ref = d.optString("ref"); val preview = d.optString("preview")
+                val created = d.optLong("createdAt", rec.updatedAt); val pinned = d.optBoolean("pinned", false)
+                val updated = d.optLong("updatedAt", rec.updatedAt)
+                val old = localId?.toLongOrNull()
+                if (old != null && db.syncLibraryUpdate(old, botId, kindName, title, ref, preview, created, pinned, updated)) {
+                    ids.set(kind, old.toString(), rec.id)
+                } else {
+                    val id = db.syncLibraryAdd(botId, kindName, title, ref, preview, created, pinned, updated)
+                    ids.set(kind, id.toString(), rec.id)
+                }
             }
             // chats records are metadata for the laptop; the message records fill the chat history here.
         }

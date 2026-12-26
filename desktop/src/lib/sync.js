@@ -1,7 +1,7 @@
 'use strict';
 // Shared memory sync layer for Rook desktop v0.2.0.
 // This is the same store format and crypto as app/src/main/java/com/corbin/pocketagent/Sync.kt:
-//   - one plain JSON file per kind on disk: chats, messages, memory, bots, skills, tasks, files
+//   - one plain JSON file per kind on disk: chats, messages, memory, bots, skills, tasks, files, library
 //   - remote repo pocket-agent-sync, files under store/{kind}.json.enc
 //   - AES-GCM (256-bit SHA-256 of the baked key), format R1:<base64 iv+ciphertext+tag>
 //   - last write wins by updatedAt, tombstones kept, merge is a union
@@ -14,7 +14,7 @@ const crypto = require('node:crypto');
 const SyncRules = {
   REPO_NAME: 'pocket-agent-sync',
   REMOTE_DIR: 'store',
-  KINDS: ['chats', 'messages', 'memory', 'bots', 'skills', 'tasks', 'files'],
+  KINDS: ['chats', 'messages', 'memory', 'bots', 'skills', 'tasks', 'files', 'library'],
   INTERVAL_MS: 60000,
   RETRY_MS: 15000,
   MAX_PUSH_TRIES: 3,
@@ -500,6 +500,23 @@ class DesktopMirror {
           this.upsert(records, kind, recId, { name: localId, botId: num(r.botId) || ROOK_ID, createdAt: num(r.createdAt) }, r.createdAt, now);
         }
         this.sweep(records, kind, ids, present, now);
+      } else if (kind === 'library') {
+        const rows = Array.isArray(db.library) ? db.library : [];
+        const present = new Set();
+        for (const r of rows) {
+          const localId = r && r.id != null ? String(r.id) : '';
+          if (!localId) continue;
+          present.add(localId);
+          const recId = ids.recordFor(kind, localId) || SyncRules.recordId(deviceId, kind, localId);
+          ids.set(kind, localId, recId);
+          const data = {
+            botId: num(r.botId) || ROOK_ID, kind: String(r.kind || 'file'), title: String(r.title || ''),
+            ref: String(r.ref || ''), preview: String(r.preview || ''), createdAt: num(r.createdAt) || num(r.updatedAt) || 0,
+            pinned: !!r.pinned, updatedAt: num(r.updatedAt) || num(r.createdAt) || 0,
+          };
+          this.upsert(records, kind, recId, data, Math.max(data.updatedAt, data.createdAt), now);
+        }
+        this.sweep(records, kind, ids, present, now);
       } else if (kind === 'chats') {
         // One chat record per bot: its newest user message is the title.
         const bots = Array.isArray(db.bots) && db.bots.length ? db.bots : [{ id: ROOK_ID, name: 'Rook', createdAt: now }];
@@ -606,6 +623,33 @@ class DesktopMirror {
           const cur = old != null ? db.skills.find((s) => s.id === old) : null;
           if (cur) { cur.botId = botId; cur.name = name; cur.whenToUse = whenToUse; cur.steps = steps; cur.createdAt = created; cur.updatedAt = updated; changed = true; ids.set(kind, String(old), rec.id); }
           else { const id = this.memory.nextId(db.skills, 'skills'); db.skills.push({ id, botId, name, whenToUse, steps, createdAt: created, updatedAt: updated }); ids.set(kind, String(id), rec.id); changed = true; }
+        }
+      }
+    } else if (kind === 'library') {
+      if (!Array.isArray(db.library)) db.library = [];
+      const old = localId != null ? Number(localId) : null;
+      const oldIdx = old != null ? db.library.findIndex((x) => Number(x.id) === old) : -1;
+      if (rec.deleted) {
+        if (oldIdx >= 0) { db.library.splice(oldIdx, 1); changed = true; }
+      } else {
+        const title = String(d.title || '').trim();
+        if (title) {
+          const kindName = ['file', 'page', 'image', 'link', 'result'].includes(String(d.kind)) ? String(d.kind) : 'file';
+          const item = {
+            botId: num(d.botId) || ROOK_ID, kind: kindName, title,
+            ref: String(d.ref || ''), preview: String(d.preview || ''),
+            createdAt: num(d.createdAt) || rec.updatedAt, pinned: !!d.pinned,
+            updatedAt: num(d.updatedAt) || rec.updatedAt,
+          };
+          if (oldIdx >= 0) {
+            Object.assign(db.library[oldIdx], item);
+            ids.set(kind, String(old), rec.id);
+          } else {
+            const id = this.memory.nextId(db.library, 'library');
+            db.library.push({ id, ...item });
+            ids.set(kind, String(id), rec.id);
+          }
+          changed = true;
         }
       }
     } else if (kind === 'files') {

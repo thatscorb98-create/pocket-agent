@@ -280,6 +280,86 @@ class SyncService {
     return true;
   }
 
+  /** Per-bot Library items from the local memory copy (synced with the phone as kind "library"). */
+  libraryItems() {
+    if (this.isAbliterated()) return [];
+    const db = this.mirror.memory.load();
+    const list = Array.isArray(db.library) ? db.library : [];
+    return list.map((x) => ({
+      id: String(x.id), botId: Number(x.botId) || 1, kind: String(x.kind || 'file'), title: String(x.title || ''),
+      ref: String(x.ref || ''), preview: String(x.preview || ''), createdAt: Number(x.createdAt) || 0,
+      pinned: !!x.pinned, updatedAt: Number(x.updatedAt) || 0,
+    })).filter((x) => x.title);
+  }
+
+  /** Records one Library item locally. Sync export pushes it as a normal "library" record. Never in Abliterated. */
+  async recordLibraryItem({ botId = 1, kind = 'file', title, ref = '', preview = '', createdAt, pinned = false } = {}) {
+    if (this.isAbliterated()) return null;
+    const cleanTitle = String(title || '').trim();
+    if (!cleanTitle) return null;
+    const at = Math.max(1, Number(createdAt) || this.clock());
+    let saved = null;
+    await this.applyLocal(() => {
+      if (this.isAbliterated()) return;
+      const db = this.mirror.memory.load();
+      if (!Array.isArray(db.library)) db.library = [];
+      const id = this.mirror.memory.nextId(db.library, 'library');
+      saved = { id: String(id), botId: Number(botId) || 1, kind: String(kind || 'file'), title: cleanTitle, ref: String(ref || ''), preview: String(preview || ''), createdAt: at, pinned: !!pinned, updatedAt: at };
+      db.library.push({ id, ...saved });
+      this.mirror.memory.save();
+    });
+    this.requestSync();
+    return saved;
+  }
+
+  async libraryPin(id, pinned) {
+    if (this.isAbliterated()) return { ok: false, error: 'Library is off in Abliterated mode.' };
+    let found = false;
+    await this.applyLocal(() => {
+      if (this.isAbliterated()) return;
+      const db = this.mirror.memory.load();
+      const item = (db.library || []).find((x) => String(x.id) === String(id));
+      if (!item) return;
+      item.pinned = !!pinned; item.updatedAt = this.clock();
+      this.mirror.memory.save();
+      found = true;
+    });
+    if (found) this.requestSync();
+    return found ? { ok: true } : { ok: false, error: 'That Library item was not found.' };
+  }
+
+  async libraryRename(id, title) {
+    if (this.isAbliterated()) return { ok: false, error: 'Library is off in Abliterated mode.' };
+    const clean = String(title || '').trim();
+    if (!clean) return { ok: false, error: 'Type a title.' };
+    let found = false;
+    await this.applyLocal(() => {
+      if (this.isAbliterated()) return;
+      const db = this.mirror.memory.load();
+      const item = (db.library || []).find((x) => String(x.id) === String(id));
+      if (!item) return;
+      item.title = clean; item.updatedAt = this.clock();
+      this.mirror.memory.save();
+      found = true;
+    });
+    if (found) this.requestSync();
+    return found ? { ok: true } : { ok: false, error: 'That Library item was not found.' };
+  }
+
+  async libraryDelete(id) {
+    if (this.isAbliterated()) return { ok: false, error: 'Library is off in Abliterated mode.' };
+    let found = false;
+    await this.applyLocal(() => {
+      if (this.isAbliterated()) return;
+      const db = this.mirror.memory.load();
+      const list = Array.isArray(db.library) ? db.library : [];
+      const next = list.filter((x) => String(x.id) !== String(id));
+      if (next.length !== list.length) { db.library = next; this.mirror.memory.save(); found = true; }
+    });
+    if (found) this.requestSync();
+    return found ? { ok: true } : { ok: false, error: 'That Library item was not found.' };
+  }
+
   stop() {
     if (this._debounceTimer) { clearTimeout(this._debounceTimer); this._debounceTimer = null; }
     if (this._retryTimer) { clearTimeout(this._retryTimer); this._retryTimer = null; }

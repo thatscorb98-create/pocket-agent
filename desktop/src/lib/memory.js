@@ -22,6 +22,7 @@ function emptyStore(now = Date.now()) {
     notes: [],
     skills: [],
     files: [],
+    library: [],
     timers: [],
     nextIds: {},
   };
@@ -39,6 +40,7 @@ function normalize(store, now = Date.now()) {
     notes: Array.isArray(out.notes) ? out.notes : [],
     skills: Array.isArray(out.skills) ? out.skills : [],
     files: Array.isArray(out.files) ? out.files : [],
+    library: Array.isArray(out.library) ? out.library : [],
     timers: Array.isArray(out.timers) ? out.timers : [],
     nextIds: out.nextIds && typeof out.nextIds === 'object' ? out.nextIds : {},
   };

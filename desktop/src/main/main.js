@@ -34,6 +34,7 @@ const LrwTools = require('../lib/lrw-tools');
 const Dashboard = require('../lib/dashboard');
 const Pages = require('../lib/pages');
 const OwnEmail = require('../lib/own-email');
+const Library = require('../lib/library');
 const { LocationRules, PageRules } = Pages;
 
 const VERSION = require('../../package.json').version;
@@ -864,6 +865,19 @@ function registerIpc() {
     return { facts, tasks, bots, skills, chats, handoffs, files: listedFiles, fileRecords, path: path.join(appDataDir(), 'memory.json'), syncFolder: path.join(appDataDir(), 'sync'), incognito: inc };
   });
 
+  ipcMain.handle('rook:library', () => {
+    if (mode === ABLITERATED) return { ok: true, incognito: true, items: [], bots: [] };
+    const db = store.load();
+    const bots = (db.bots || []).map((b) => ({ id: b.id, name: b.name, color: b.color, archived: !!b.archived }));
+    return { ok: true, incognito: false, items: syncService.libraryItems(), bots };
+  });
+  ipcMain.handle('rook:libraryPin', async (e, { id, pinned } = {}) => syncService.libraryPin(id, !!pinned));
+  ipcMain.handle('rook:libraryRename', async (e, { id, title } = {}) => syncService.libraryRename(id, title));
+  ipcMain.handle('rook:libraryDelete', async (e, { id } = {}) => {
+    if (mode === ABLITERATED) return { ok: false, error: 'Library is off in Abliterated mode.' };
+    return syncService.libraryDelete(id);
+  });
+
   ipcMain.handle('rook:botChat', (e, { botId }) => {
     if (mode === ABLITERATED) return { ok: false, error: 'Bot chats are off in Abliterated mode.' };
     const bot = activeBots().find((b) => Number(b.id) === Number(botId));
@@ -1255,6 +1269,9 @@ function registerIpc() {
     const out = await Pages.publishDraft(draft, service, Date.now(), keys);
     pageStore.upsert(out);
     if (!out.published) return { ok: false, error: out.error || 'Could not publish the page. The content is saved on this laptop.', page: out };
+    try {
+      await syncService.recordLibraryItem({ botId: 1, kind: 'page', title: Library.titleFromText(clean), ref: out.url, preview: out.url, createdAt: Date.now() });
+    } catch (e) { /* library record is best effort; the page itself is saved */ }
     const opts = {
       type: 'info',
       title: 'Page published',

@@ -392,6 +392,7 @@ class MainActivity : AppCompatActivity() {
         adapter.onRetryItem = { index -> retryFrom(index) }
         adapter.onShareText = { text -> shareBubbleText(text) }
         adapter.onSharePage = { text -> sharePageFromAnswer(text) }
+        adapter.onSaveResult = { text -> saveResultToLibrary(text) }
         adapter.onDeleteItem = { index -> deleteBubble(index) }
         chatList.layoutManager = LinearLayoutManager(this)
         chatList.adapter = adapter
@@ -764,6 +765,7 @@ class MainActivity : AppCompatActivity() {
         adapter.onRetryItem = null
         adapter.onShareText = null
         adapter.onSharePage = null
+        adapter.onSaveResult = null
         adapter.onDeleteItem = null
         adapter.imageLoader = null
         AskBridge.show = null
@@ -864,6 +866,7 @@ class MainActivity : AppCompatActivity() {
                                 depth = 0,
                                 onFileMade = { file -> offerMadeFile(file) },
                                 onSkillUsed = { },
+                                libraryAdd = { b, k, t, r, p, at -> db.addLibrary(b, k, t, r, p, at).also { SyncHooks.saved() } },
                                 lrwStore = lrwStore,
                                 incognito = { store.isIncognito() }
                             )
@@ -2723,11 +2726,11 @@ class MainActivity : AppCompatActivity() {
     }
 
     /** Adds a real Open/Share card for a file just made by make_file. */
-    private fun offerMadeFile(file: File) {
+    private fun offerMadeFile(file: File, botId: Long = activeBot.id) {
         if (isFinishing || isDestroyed) return
         if (!store.isIncognito()) {
             try {
-                db.recordFile(file.name, activeBot.id, System.currentTimeMillis())
+                db.recordFile(file.name, botId, System.currentTimeMillis())
                 SyncHooks.saved()
             } catch (e: Exception) {
             }
@@ -3165,7 +3168,8 @@ class MainActivity : AppCompatActivity() {
                                 delegation = targetOps,
                                 agentName = target.name,
                                 depth = depth,
-                                onFileMade = { file -> offerMadeFile(file) },
+                                onFileMade = { file -> offerMadeFile(file, target.id) },
+                                libraryAdd = { b, k, t, r, p, at -> db.addLibrary(b, k, t, r, p, at).also { SyncHooks.saved() } },
                                 onSkillUsed = { name -> usedSkills.add(name) }
                             )
                             val targetSystem = BotPrompt.delegated(
@@ -3230,6 +3234,7 @@ class MainActivity : AppCompatActivity() {
                             agentName = helperName,
                             depth = depth,
                             onFileMade = { file -> offerMadeFile(file) },
+                            libraryAdd = { b, k, t, r, p, at -> db.addLibrary(b, k, t, r, p, at).also { SyncHooks.saved() } },
                             onSkillUsed = { name -> usedSkills.add(name) },
                             locationQuery = locationQuery
                         )
@@ -3329,6 +3334,7 @@ class MainActivity : AppCompatActivity() {
                     agentName = "main",
                     depth = 0,
                     onFileMade = { file -> offerMadeFile(file) },
+                    libraryAdd = { b, k, t, r, p, at -> db.addLibrary(b, k, t, r, p, at).also { SyncHooks.saved() } },
                     onSkillUsed = { name -> usedSkills.add(name) },
                     lrwStore = lrwStore,
                     incognito = { store.isIncognito() },
@@ -3822,6 +3828,24 @@ class MainActivity : AppCompatActivity() {
             }
         }
     }
+    /** Long-press Save result: keep the finished answer in the active bot's Library. */
+    private fun saveResultToLibrary(answer: String) {
+        val clean = answer.trim()
+        if (store.mode != Mode.NORMAL || store.isIncognito()) {
+            Toast.makeText(this, "Save result is off in Abliterated mode.", Toast.LENGTH_SHORT).show()
+            return
+        }
+        if (clean.isEmpty()) { Toast.makeText(this, "There is nothing to save.", Toast.LENGTH_SHORT).show(); return }
+        val bot = activeBot
+        try {
+            db.addLibrary(bot.id, LibraryRules.RESULT, LibraryRules.titleFromText(clean), clean, LibraryRules.previewLine(clean), System.currentTimeMillis())
+            SyncHooks.saved()
+            Toast.makeText(this, "Saved result in ${bot.name}'s Library.", Toast.LENGTH_SHORT).show()
+        } catch (e: Exception) {
+            Toast.makeText(this, "Could not save the result.", Toast.LENGTH_SHORT).show()
+        }
+    }
+
     /** Long-press Share on a finished answer: make a public GitHub Pages page and show the link only inside the app. */
     private fun sharePageFromAnswer(answer: String) {
         if (store.mode != Mode.NORMAL || store.isIncognito()) {
@@ -3831,6 +3855,7 @@ class MainActivity : AppCompatActivity() {
         val clean = answer.trim()
         if (clean.isEmpty()) { Toast.makeText(this, "There is nothing to share.", Toast.LENGTH_SHORT).show(); return }
         Toast.makeText(this, "Making page...", Toast.LENGTH_SHORT).show()
+        val pageBotId = activeBot.id
         lifecycleScope.launch {
             val pages = SharedPagesStore(File(filesDir, "shared_pages.json"))
             val draft = SharePages.createDraft(clean)
@@ -3839,6 +3864,12 @@ class MainActivity : AppCompatActivity() {
             val service = PagesService()
             val out = withContext(Dispatchers.IO) { SharePages.publish(draft, service) }
             pages.upsert(out)
+            if (out.published && out.url.isNotBlank() && store.mode == Mode.NORMAL && !store.isIncognito()) {
+                try {
+                    db.addLibrary(pageBotId, LibraryRules.PAGE, LibraryRules.titleFromText(clean), out.url, out.url, System.currentTimeMillis())
+                    SyncHooks.saved()
+                } catch (e: Exception) { }
+            }
             if (store.mode == Mode.NORMAL) showSharePageDialog(out)
         }
     }
