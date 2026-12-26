@@ -463,12 +463,13 @@ class LrwActivity : AppCompatActivity() {
                     }
                 }
             }
-            b.show()
+            val d = b.show()
+            styleDialogText(d)
             return
         }
         val subject = dr.optString("subject")
         val text = dr.optString("text")
-        AlertDialog.Builder(this)
+        val dialog = AlertDialog.Builder(this)
             .setTitle("Approve email?")
             .setMessage("To: $to\nSubject: $subject\n\n$text")
             .setNegativeButton("Deny") { _, _ ->
@@ -504,5 +505,16 @@ class LrwActivity : AppCompatActivity() {
                 }
             }
             .show()
+        styleDialogText(dialog)
+    }
+
+    /** Keeps approval text readable on the default light dialog background. */
+    private fun styleDialogText(dialog: androidx.appcompat.app.AlertDialog) {
+        val ink = 0xFF111827.toInt()
+        dialog.window?.findViewById<android.widget.TextView>(android.R.id.message)?.setTextColor(ink)
+        val titleId = resources.getIdentifier("alertTitle", "id", "android")
+        if (titleId != 0) dialog.window?.findViewById<android.widget.TextView>(titleId)?.setTextColor(ink)
+        val titleId2 = resources.getIdentifier("androidx.appcompat.R.id.alertTitle", "id", "android")
+        if (titleId2 != 0) dialog.window?.findViewById<android.widget.TextView>(titleId2)?.setTextColor(ink)
     }
 }
