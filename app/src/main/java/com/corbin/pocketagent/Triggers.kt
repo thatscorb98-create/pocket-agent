@@ -364,9 +364,16 @@ class TriggerEngine(
 
     private suspend fun pollGitHub(t: TriggerItem): Boolean {
         val repo = TriggerRules.splitRepo(t.repo) ?: return false
-        val token = githubToken() ?: return false
+        val token = githubToken()
+        // Use the stored GitHub connection when there is one; public repositories also work without a token.
+        val headers = mutableMapOf(
+            "Accept" to "application/vnd.github+json",
+            "User-Agent" to "Rook/1.29",
+            "X-GitHub-Api-Version" to "2022-11-28"
+        )
+        if (token != null) headers["Authorization"] = "Bearer $token"
         val res = http("GET", "https://api.github.com/repos/${repo.first}/${repo.second}/events?per_page=30",
-            mapOf("Authorization" to "Bearer $token", "Accept" to "application/vnd.github+json", "User-Agent" to "Rook/1.29", "X-GitHub-Api-Version" to "2022-11-28"), null, 20_000)
+            headers, null, 20_000)
         if (res.code !in 200..299) return false
         val arr = try { JSONArray(res.body) } catch (e: Exception) { return false }
         if (arr.length() == 0) return false

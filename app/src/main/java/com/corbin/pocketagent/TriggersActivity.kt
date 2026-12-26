@@ -208,7 +208,7 @@ class TriggersActivity : RookScreen("Triggers") {
             }
             cg.addView(use, LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, dp(38)).apply { setMargins(0, dp(4), 0, 0) })
         } else {
-            cg.addView(label(if (GitHubSession.store?.token().isNullOrBlank()) "GitHub is not connected. Use the repo owner/name above." else "Your GitHub repositories are loading. You can type owner/repo now.", 12f, palette.textSecondary).apply { setPadding(0, dp(4), 0, 0) })
+            cg.addView(label(if (GitHubSession.store?.token().isNullOrBlank()) "GitHub is not connected on this phone. Type owner/repo above; public repos still fire real GitHub events." else "Your GitHub repositories are loading. You can type owner/repo now.", 12f, palette.textSecondary).apply { setPadding(0, dp(4), 0, 0) })
         }
         cg.addView(label("Event", 12f, palette.textSecondary, true).apply { setPadding(0, dp(8), 0, 2) })
         eventSpinner = Spinner(this).apply {
