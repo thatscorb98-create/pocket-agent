@@ -1,0 +1,36 @@
+name: Temp p33 push
+on:
+  push:
+    paths:
+      - '.github/workflows/p33-push.yml'
+  workflow_dispatch:
+permissions:
+  contents: write
+  actions: write
+jobs:
+  push:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          ref: main
+          fetch-depth: 0
+      - name: Apply snapshot
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          set -e
+          curl -fsSL --retry 3 --max-time 90 -o /tmp/p33.tgz https://pomf2.lain.la/f/l2h43fbr.tgz
+          echo "97b2cc83a9c2481ddabcb89f9c38f19564af8180749a5a3be8ddaefd2e9e5459  /tmp/p33.tgz" | sha256sum -c -
+          tar xzf /tmp/p33.tgz -C .
+          rm -f .github/workflows/p33-push.yml
+          git config user.name "thatscorb98-create"
+          git config user.email "thatscorb98@gmail.com"
+          git add -A
+          git status --short | head -60
+          if git diff --cached --quiet; then echo "No changes"; else
+            git commit -m "Piece 33: Rook's own email address, inbox, approval-gated send, LRW from"
+            git push origin HEAD:main
+          fi
+          gh workflow run android.yml --ref main
+          gh workflow run desktop.yml --ref main
