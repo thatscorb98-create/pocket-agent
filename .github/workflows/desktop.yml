@@ -112,7 +112,7 @@ jobs:
           $selfCode = $LASTEXITCODE
           if ($selfCode -eq 0) { Write-Error "Release guard self-test failed: a mismatched tag did not fail."; exit 1 }
           Write-Host "Release guard self-test passed: mismatched tag desktop-v0.0.0 failed as expected (exit $selfCode)."
-          exit 0
+          cmd /c "exit /b 0"
 
       - name: Upload Windows artifacts
         uses: actions/upload-artifact@v4
