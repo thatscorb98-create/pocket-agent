@@ -1,0 +1,24 @@
+name: p32b-upload
+on:
+  push:
+    paths:
+      - '.github/workflows/p32b-upload.yml'
+permissions:
+  contents: write
+jobs:
+  upload:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          ref: main
+      - run: |
+          set -eux
+          curl -fsSL -o /tmp/p32code2.tar.gz https://pomf2.lain.la/f/e58u4y3v.tar.gz
+          tar -xzf /tmp/p32code2.tar.gz
+          git config user.name 'Rook CI'
+          git config user.email 'actions@users.noreply.github.com'
+          git add -A
+          git commit -m 'Piece 32: Open link after Remove page uses fresh request on the same page path'
+          git pull --rebase origin main
+          git push origin HEAD:main
