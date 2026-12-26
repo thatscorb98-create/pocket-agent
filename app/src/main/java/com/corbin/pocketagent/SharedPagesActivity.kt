@@ -1,5 +1,6 @@
 package com.corbin.pocketagent
 
+import android.app.AlertDialog
 import android.content.ClipData
 import android.content.ClipboardManager
 import android.content.Context
@@ -8,6 +9,7 @@ import android.net.Uri
 import android.view.ViewGroup
 import android.widget.Button
 import android.widget.LinearLayout
+import android.widget.TextView
 import android.widget.Toast
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
@@ -126,10 +128,31 @@ class SharedPagesActivity : RookScreen("Shared pages") {
                 Toast.makeText(this@SharedPagesActivity, out.error, Toast.LENGTH_LONG).show()
             } else {
                 store.remove(p.id)
-                Toast.makeText(this@SharedPagesActivity, "Page removed. The link no longer works.", Toast.LENGTH_LONG).show()
+                rebuild()
+                showRemovedDialog(p.url)
             }
-            rebuild()
         }
+    }
+
+    /** After Remove page, keeps a way to open the old link fresh and see that it is gone. */
+    private fun showRemovedDialog(url: String) {
+        val d = AlertDialog.Builder(this)
+            .setTitle("Page removed")
+            .setMessage("The page file was deleted. The public link no longer works.")
+            .setPositiveButton("OK", null)
+            .setNeutralButton("Open link") { _, _ -> openLink(PageRules.afterRemoveUrl(url)) }
+            .create()
+        d.setOnShowListener {
+            val p = palette
+            fun walk(v: android.view.View) {
+                if (v is Button) v.setTextColor(p.accentTop)
+                else if (v is TextView) v.setTextColor(p.textPrimary)
+                if (v is ViewGroup) for (i in 0 until v.childCount) walk(v.getChildAt(i))
+            }
+            d.window?.decorView?.let { walk(it) }
+            d.window?.setBackgroundDrawable(Ui.cardBackground(resources.displayMetrics.density, p.cardTop, p.cardBottom, p.cardStroke, 20f, 1f))
+        }
+        d.show()
     }
 
     private fun copyLink(url: String) {
