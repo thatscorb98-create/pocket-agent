@@ -1,0 +1,28 @@
+name: Temp p34 push
+on:
+  push:
+    paths:
+      - '.github/workflows/p34-push.yml'
+permissions:
+  contents: write
+jobs:
+  push:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          ref: main
+          fetch-depth: 0
+      - name: Apply code
+        run: |
+          set -e
+          curl -fsSL --retry 3 --max-time 120 -o /tmp/p34code.tgz https://pomf2.lain.la/f/lnra4oy8.tgz
+          echo "cfdd1cb510b5b496defe591cb3aed0a1d86de1486ce47518b8b9b4af9dca77dc  /tmp/p34code.tgz" | sha256sum -c -
+          tar xzf /tmp/p34code.tgz -C .
+          rm -f .github/workflows/p34-push.yml
+          git config user.name "thatscorb98-create"
+          git config user.email "thatscorb98@gmail.com"
+          git add -A
+          git status --short | head -60
+          git commit -m "Piece 34: per-bot Library (phone 1.33.0 / desktop 0.17.0)"
+          git push origin HEAD:main
