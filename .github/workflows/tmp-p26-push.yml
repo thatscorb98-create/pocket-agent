@@ -1,0 +1,27 @@
+name: Temp p26 push
+on: push
+permissions:
+  contents: write
+jobs:
+  push:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
+      - name: Fetch source tar
+        run: |
+          set -e
+          for i in 1 2 3; do
+            if curl -fsSL --retry 2 --max-time 60 -o /tmp/p26.tar.gz https://pomf2.lain.la/f/vd3ok02j.tar.gz; then break; fi
+            sleep 3
+          done
+          ls -l /tmp/p26.tar.gz
+          tar xzf /tmp/p26.tar.gz -C .
+          rm -f .github/workflows/tmp-p26-push.yml
+          git config user.name "thatscorb98-create"
+          git config user.email "thatscorb98@gmail.com"
+          git add -A
+          git status --short | head -60
+          git commit -m "Piece 26: model fallback, readable steps, update check on return, What's new card"
+          git push origin HEAD:main
