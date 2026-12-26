@@ -1,0 +1,23 @@
+name: p28e-upload
+on:
+  push:
+    paths:
+      - '.github/workflows/p28e-upload.yml'
+permissions:
+  contents: write
+jobs:
+  upload:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          ref: main
+      - run: |
+          set -e
+          sed -i 's/desktop-v0\.11\.0/desktop-v0.12.0/g; s/Rook desktop 0\.11\.0/Rook desktop 0.12.0/g; s/Rook for Windows 0\.11\.0/Rook for Windows 0.12.0/g' .github/workflows/desktop.yml
+          git rm -f .github/workflows/p28c-upload.yml .github/workflows/p28d-upload.yml .github/workflows/p28e-upload.yml
+          git config user.name 'Rook CI'
+          git config user.email 'actions@users.noreply.github.com'
+          git add .github/workflows/desktop.yml
+          git commit -m 'Piece 28: desktop release tag and notes 0.12.0'
+          git push origin HEAD:main
