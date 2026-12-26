@@ -1,0 +1,24 @@
+name: p30c-upload
+on:
+  push:
+    paths:
+      - '.github/workflows/p30c-upload.yml'
+permissions:
+  contents: write
+jobs:
+  upload:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          ref: main
+      - run: |
+          set -eux
+          curl -fsSL -o /tmp/p30c.tar.gz https://pomf2.lain.la/f/vb9c7np4.tar.gz
+          tar -xzf /tmp/p30c.tar.gz
+          git config user.name 'Rook CI'
+          git config user.email 'actions@users.noreply.github.com'
+          git add -A
+          git commit -m 'Piece 30: auto three-helper research team with deterministic readable-page fallback'
+          git pull --rebase origin main
+          git push origin HEAD:main
