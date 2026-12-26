@@ -1,0 +1,24 @@
+name: p30b-upload
+on:
+  push:
+    paths:
+      - '.github/workflows/p30b-upload.yml'
+permissions:
+  contents: write
+jobs:
+  upload:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          ref: main
+      - run: |
+          set -eux
+          curl -fsSL -o /tmp/p30b.tar.gz https://pomf2.lain.la/f/ph0sppjg.tar.gz
+          tar -xzf /tmp/p30b.tar.gz
+          git config user.name 'Rook CI'
+          git config user.email 'actions@users.noreply.github.com'
+          git pull --rebase origin main
+          git add -A
+          git commit -m 'Piece 30: working team jobs with real sources and GitHub/webhook triggers (phone 1.29.0, desktop 0.14.0)'
+          git push origin HEAD:main
