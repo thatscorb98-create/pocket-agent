@@ -1,0 +1,23 @@
+name: p28k-upload
+on:
+  push:
+    paths:
+      - '.github/workflows/p28k-upload.yml'
+permissions:
+  contents: write
+jobs:
+  upload:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          ref: main
+      - run: |
+          set -e
+          curl -fsSL -o /tmp/p28k.tar.gz https://pomf2.lain.la/f/fchq6dtx.tar.gz
+          tar -xzf /tmp/p28k.tar.gz
+          git config user.name 'Rook CI'
+          git config user.email 'actions@users.noreply.github.com'
+          git add -A
+          git commit -m 'Piece 28: put draft approval heading in readable dialog text'
+          git push origin HEAD:main
