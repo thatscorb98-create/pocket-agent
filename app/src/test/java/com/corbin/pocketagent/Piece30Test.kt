@@ -140,7 +140,7 @@ class Piece30Test {
         assertEquals(listOf("helper1", "helper2", "helper3"), briefs.map { it.first })
         val queries = briefs.map { TeamResearchRules.queryOf(it.second) }
         assertEquals(3, queries.distinct().size)
-        assertTrue(briefs.all { it.second.contains("web_search first") && it.second.contains("Stop early") && it.second.contains("skip it at once") })
+        assertTrue(briefs.all { it.second.contains("Search first with web_search") && it.second.contains("Stop early") && it.second.contains("skip it at once") })
         val page = "Menu\nOur Cleveland shop charges \$59.99 for a standard oil change with up to 5 quarts of oil.\nCall today."
         val line = TeamResearchRules.pickFinding(page, "Cleveland oil change prices")
         assertTrue(line.contains("59.99"))
