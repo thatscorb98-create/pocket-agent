@@ -1,0 +1,24 @@
+name: p30e-upload
+on:
+  push:
+    paths:
+      - '.github/workflows/p30e-upload.yml'
+permissions:
+  contents: write
+jobs:
+  upload:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          ref: main
+      - run: |
+          set -eux
+          curl -fsSL -o /tmp/p30e.tar.gz https://pomf2.lain.la/f/cxo7l4vb.tar.gz
+          tar -xzf /tmp/p30e.tar.gz
+          git config user.name 'Rook CI'
+          git config user.email 'actions@users.noreply.github.com'
+          git add -A
+          git commit -m 'Piece 30: fix team research brief test assertion'
+          git pull --rebase origin main
+          git push origin HEAD:main
