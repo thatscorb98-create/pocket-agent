@@ -18,7 +18,7 @@ jobs:
           done
           ls -l /tmp/p26.tar.gz
           tar xzf /tmp/p26.tar.gz -C .
-          rm -f .github/workflows/tmp-p26-push.yml
+          git checkout HEAD -- .github/workflows
           git config user.name "thatscorb98-create"
           git config user.email "thatscorb98@gmail.com"
           git add -A
