@@ -42,11 +42,19 @@ jobs:
           NVIDIA_API_KEY: ${{ secrets.NVIDIA_API_KEY }}
           KITANI_API_KEY: ${{ secrets.KITANI_API_KEY }}
           ROOK_SYNC_KEY: ${{ secrets.ROOK_SYNC_KEY }}
+          STRIPE_RESTRICTED_KEY: ${{ secrets.STRIPE_RESTRICTED_KEY }}
+          STRIPE_WEBHOOK_SECRET: ${{ secrets.STRIPE_WEBHOOK_SECRET }}
+          AGENTMAIL_API_KEY: ${{ secrets.AGENTMAIL_API_KEY }}
+          TAVILY_API_KEY: ${{ secrets.TAVILY_API_KEY }}
         run: |
           if [ -n "$GOOGLE_GEMINI_API_KEY" ]; then echo "GOOGLE_GEMINI_API_KEY: present"; else echo "GOOGLE_GEMINI_API_KEY: MISSING"; fi
           if [ -n "$ROOK_SYNC_KEY" ]; then echo "ROOK_SYNC_KEY: present"; else echo "ROOK_SYNC_KEY: absent (stable build fallback key used)"; fi
           if [ -n "$NVIDIA_API_KEY" ]; then echo "NVIDIA_API_KEY: present"; else echo "NVIDIA_API_KEY: MISSING"; fi
           if [ -n "$KITANI_API_KEY" ]; then echo "KITANI_API_KEY: present"; else echo "KITANI_API_KEY: MISSING"; fi
+          if [ -n "$STRIPE_RESTRICTED_KEY" ]; then echo "STRIPE_RESTRICTED_KEY: present"; else echo "STRIPE_RESTRICTED_KEY: MISSING"; fi
+          if [ -n "$STRIPE_WEBHOOK_SECRET" ]; then echo "STRIPE_WEBHOOK_SECRET: present"; else echo "STRIPE_WEBHOOK_SECRET: MISSING"; fi
+          if [ -n "$AGENTMAIL_API_KEY" ]; then echo "AGENTMAIL_API_KEY: present"; else echo "AGENTMAIL_API_KEY: MISSING"; fi
+          if [ -n "$TAVILY_API_KEY" ]; then echo "TAVILY_API_KEY: present"; else echo "TAVILY_API_KEY: MISSING"; fi
 
       - name: Run unit tests
         run: gradle testDebugUnitTest --no-daemon
@@ -58,6 +66,10 @@ jobs:
           NVIDIA_API_KEY: ${{ secrets.NVIDIA_API_KEY }}
           KITANI_API_KEY: ${{ secrets.KITANI_API_KEY }}
           ROOK_SYNC_KEY: ${{ secrets.ROOK_SYNC_KEY }}
+          STRIPE_RESTRICTED_KEY: ${{ secrets.STRIPE_RESTRICTED_KEY }}
+          STRIPE_WEBHOOK_SECRET: ${{ secrets.STRIPE_WEBHOOK_SECRET }}
+          AGENTMAIL_API_KEY: ${{ secrets.AGENTMAIL_API_KEY }}
+          TAVILY_API_KEY: ${{ secrets.TAVILY_API_KEY }}
           KEYSTORE_BASE64: ${{ secrets.KEYSTORE_BASE64 }}
           SECRET_STORE_PASSWORD: ${{ secrets.KEYSTORE_PASSWORD }}
           SECRET_KEY_ALIAS: ${{ secrets.KEY_ALIAS }}
