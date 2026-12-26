@@ -116,8 +116,14 @@ object TriggerRules {
         val type = ev.optString("type")
         val payload = ev.optJSONObject("payload") ?: JSONObject()
         val actor = ev.optJSONObject("actor")?.optString("login").orEmpty().ifBlank { "someone" }
-        val repo = ev.optJSONObject("repo")?.optString("name").orEmpty()
-            .ifBlank { ev.optString("repo") }.ifBlank { t.repo }
+        val repoRaw = ev.opt("repo")
+        val repo = when (repoRaw) {
+            is JSONObject -> repoRaw.optString("name").ifBlank { t.repo }
+            is String -> if (repoRaw.trimStart().startsWith("{")) {
+                try { JSONObject(repoRaw).optString("name").ifBlank { t.repo } } catch (e: Exception) { repoRaw.ifBlank { t.repo } }
+            } else repoRaw.ifBlank { t.repo }
+            else -> t.repo
+        }
         val whenText = ev.optString("created_at").orEmpty()
         return when (t.event) {
             EVENT_ISSUE -> {

@@ -169,6 +169,8 @@ class Piece30Test {
     fun githubEventsMatchIssuePrAndBranchPush() {
         val issue = JSONObject("""{"id":"1","type":"IssuesEvent","repo":{"name":"thatscorb98-create/pocket-agent"},"created_at":"2026-12-26T13:00:00Z","actor":{"login":"corbin"},"payload":{"action":"opened","issue":{"number":42,"title":"Test trigger","body":"please check","html_url":"https://github.com/thatscorb98-create/pocket-agent/issues/42"}}}""")
         val m = TriggerRules.matchGitHub(gh("1"), issue)
+        val issueJsonTextRepo = JSONObject(issue.toString().replace("\"repo\":{\"name\":\"thatscorb98-create/pocket-agent\"}", "\"repo\":\"{\\\"name\\\":\\\"thatscorb98-create/pocket-agent\\\"}\""))
+        assertTrue(TriggerRules.matchGitHub(gh("1"), issueJsonTextRepo)!!.contains("issue opened in thatscorb98-create/pocket-agent: #42 Test trigger"))
         assertNotNull(m)
         assertTrue(m!!.contains("issue opened"))
         assertTrue(m.contains("issue opened in thatscorb98-create/pocket-agent: #42 Test trigger"))

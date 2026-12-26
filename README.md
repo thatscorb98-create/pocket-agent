@@ -13,6 +13,14 @@ Built and signed in the cloud by GitHub Actions. No desktop needed.
 
 The APK contains the built-in model keys, so keep the APK link to yourself.
 
+## What is in version 1.29.0
+
+- **Team jobs that return real sources**: a research or price question starts three helpers with different short briefs and different search queries. Each helper searches first, opens one readable page, skips cookie walls, blocked pages and near-empty pages at once, and stops early when it has a usable finding. Every accepted helper answer has a real URL it read and a one line finding from that page.
+- **Checks and one retry**: the main bot checks the three answers for duplicate links and links that do not load, and replaces a failed helper with one more try on a different query. Hard time limits stay. The result shows the three findings and their links, plus a plain line that says how many helpers came back with a real source.
+- **GitHub triggers**: pick a repository, pick issue opened, pull request opened, or commit on a branch, and say in plain words what Rook should do. When signed in to GitHub the phone shows a repo picker from that connection; public repositories also work without a phone token. Real events start the saved instruction or workflow and show in the trigger list with real times.
+- **Webhook triggers**: make a private link and token, shown once with a Copy link button. Any service that posts text to the link starts the run with the posted text passed in. You can make a new link (the old link stops working), turn it off, or leave the screen so the link is hidden again.
+- **Any target**: a trigger can start any workflow or any saved instruction, not only Local Reach Workshop. Abliterated mode keeps triggers off and writes nothing.
+
 ## What is in version 1.28.0
 
 - **Local Reach Workshop dashboard (phone and desktop)**: open it from the Dashboard button in the workshop, from the main menu on the phone, or from the desktop Dashboard tab. Six parts: short summary row, Money, Funnel, Runs, Work and Money over time.
