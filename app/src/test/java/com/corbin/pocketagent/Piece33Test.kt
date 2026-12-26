@@ -79,8 +79,8 @@ class Piece33Test {
                     posts++
                     val body = JSONObject(b!!)
                     assertEquals("rook-own-inbox-v1", body.getString("client_id"))
-                    if (body.has("username")) HttpX.Res(409, """{"error":"username taken"}""")
-                    else HttpX.Res(200, """{"inbox_id":"inbox-new","email":"rook7@agentmail.to"}""")
+                    if (body.has("username")) HttpX.Res(403, """{"name":"IsTakenError","code":"resource_taken","message":"Inbox is taken"}""")
+                    else HttpX.Res(200, """{"inbox_id":"inbox-new","email":"rook7@agentmail.to","display_name":"Rook","client_id":"rook-own-inbox-v1"}""")
                 }
                 else -> HttpX.Res(404, "{}")
             }
@@ -99,6 +99,17 @@ class Piece33Test {
         assertEquals("rook7@agentmail.to", reused!!.address)
         assertEquals("inbox-new", reused.inboxId)
         assertTrue(http2.calls.none { it.first == "POST" })
+
+        // The list can omit client_id; the exact display name Rook is enough to reuse the same inbox.
+        val http3 = FakeHttp()
+        http3.handler = { m, u, _, _ ->
+            if (m == "GET" && u.endsWith("/v0/inboxes?limit=100")) HttpX.Res(200, """{"inboxes":[{"inbox_id":"other","email":"other@agentmail.to","display_name":"Rivet"},{"inbox_id":"inbox-new","email":"rook7@agentmail.to","display_name":"Rook"}]}""")
+            else HttpX.Res(500, "{}")
+        }
+        val reusedNoClientId = service(http3).ensureInbox()
+        assertEquals("rook7@agentmail.to", reusedNoClientId!!.address)
+        assertEquals("inbox-new", reusedNoClientId.inboxId)
+        assertTrue(http3.calls.none { it.first == "POST" })
     }
 
     @Test

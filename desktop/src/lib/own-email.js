@@ -45,7 +45,10 @@ function ownFromInboxList(body) {
   const list = Array.isArray(body) ? body : (body && Array.isArray(body.inboxes) ? body.inboxes : []);
   for (const own of list) {
     if (!own || typeof own !== 'object') continue;
-    if (String(own.client_id || '') !== CLIENT_ID) continue;
+    // AgentMail's list can omit client_id; a missing client_id is matched by the exact display name "Rook".
+    const cid = String(own.client_id || '').trim();
+    const mine = cid ? cid === CLIENT_ID : String(own.display_name || '').trim() === DISPLAY_NAME;
+    if (!mine) continue;
     const inboxId = String(own.inbox_id || own.id || own.email || '').trim();
     const address = String(own.email || own.inbox_id || own.id || '').trim();
     if (!inboxId || !address) continue;
@@ -197,7 +200,7 @@ class OwnEmailService {
         }
         return this.unavailable();
       }
-      if (i === 0 && ![400, 409, 422].includes(res.status)) return this.unavailable();
+      if (i === 0 && ![400, 403, 409, 422].includes(res.status)) return this.unavailable();
     }
     return this.unavailable();
   }

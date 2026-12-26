@@ -146,9 +146,14 @@ object OwnEmailRules {
         }
     }
 
-    /** Returns the inbox only when it carries our own client_id. Other inboxes are ignored. */
+    /**
+     * Returns the inbox only when it is Rook's own. AgentMail's list can omit client_id,
+     * so a missing client_id is matched by the exact display name "Rook". Other inboxes are ignored.
+     */
     fun ownFromInboxObject(o: JSONObject): OwnInbox? {
-        if (o.optString("client_id").trim() != CLIENT_ID) return null
+        val cid = o.optString("client_id").trim()
+        val mine = if (cid.isNotBlank()) cid == CLIENT_ID else o.optString("display_name").trim() == DISPLAY_NAME
+        if (!mine) return null
         val address = o.optString("email").trim().ifBlank { o.optString("inbox_id").trim() }
         val inboxId = o.optString("inbox_id").trim().ifBlank { o.optString("id").trim() }.ifBlank { address }
         if (address.isBlank() || inboxId.isBlank()) return null
@@ -310,7 +315,7 @@ class OwnEmailService(
                 return@withLock it
             }
             var res = callIo("POST", "${OwnEmailRules.BASE}/inboxes", OwnEmailRules.createBody(OwnEmailRules.PREFERRED_USERNAME), 30_000)
-            if (res.code !in 200..299 && res.code in listOf(400, 409, 422)) {
+            if (res.code !in 200..299 && res.code in listOf(400, 403, 409, 422)) {
                 // Username may already be taken. Retry with the same client_id, without a username.
                 res = callIo("POST", "${OwnEmailRules.BASE}/inboxes", OwnEmailRules.createBody(null), 30_000)
             }
