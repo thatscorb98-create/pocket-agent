@@ -93,6 +93,22 @@ jobs:
       - name: List artifacts
         run: dir dist
 
+      - name: Guard release tag, package version and installer version
+        shell: pwsh
+        run: |
+          $version = (Get-Content package.json -Raw | ConvertFrom-Json).version
+          $tag = "desktop-v$version"
+          $exes = @(Get-ChildItem dist -Filter 'Rook-Setup-*.exe' -File)
+          if ($exes.Count -ne 1) { Write-Error "Expected exactly one Rook-Setup installer, found $($exes.Count)"; exit 1 }
+          $installerVersion = $exes[0].VersionInfo.ProductVersion
+          if (-not $installerVersion) { $installerVersion = $exes[0].VersionInfo.FileVersion }
+          Write-Host "Guard values: tag=$tag package=$version installer=$installerVersion"
+          node scripts/release-guard.js --tag $tag --package package.json --dist dist --installer-version "$installerVersion"
+          if ($LASTEXITCODE -ne 0) { Write-Error "Release guard failed for the real release values."; exit 1 }
+          node scripts/release-guard.js --tag "desktop-v0.0.0" --package package.json --dist dist --installer-version "$installerVersion"
+          if ($LASTEXITCODE -eq 0) { Write-Error "Release guard self-test failed: a mismatched tag did not fail."; exit 1 }
+          Write-Host "Release guard self-test passed: mismatched tag desktop-v0.0.0 failed as expected."
+
       - name: Upload Windows artifacts
         uses: actions/upload-artifact@v4
         with:
@@ -108,15 +124,16 @@ jobs:
         env:
           GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
         run: |
-          $tag = "desktop-v0.14.0"
-          $exe = @(Get-ChildItem dist -Filter *.exe -File | ForEach-Object { $_.FullName })
-          $zip = @(Get-ChildItem dist -Filter *.zip -File | ForEach-Object { $_.FullName })
-          if ($exe.Count -lt 1 -or $zip.Count -lt 1) { Write-Error "Missing installer or zip in dist"; exit 1 }
+          $version = (Get-Content package.json -Raw | ConvertFrom-Json).version
+          $tag = "desktop-v$version"
+          $exe = @(Get-ChildItem dist -Filter 'Rook-Setup-*.exe' -File | ForEach-Object { $_.FullName })
+          $zip = @(Get-ChildItem dist -Filter 'Rook-*-win.zip' -File | ForEach-Object { $_.FullName })
+          if ($exe.Count -ne 1 -or $zip.Count -ne 1) { Write-Error "Expected one installer and one portable zip in dist"; exit 1 }
           $files = @($exe[0], $zip[0])
           gh release view $tag --repo "$env:GITHUB_REPOSITORY" *> $null
           if ($LASTEXITCODE -eq 0) {
             gh release upload $tag @files --clobber --repo "$env:GITHUB_REPOSITORY"
           } else {
-            gh release create $tag @files --repo "$env:GITHUB_REPOSITORY" --target "$env:GITHUB_SHA" --title "Rook desktop 0.14.0" --notes "Rook for Windows 0.14.0 (x64): Triggers tab with GitHub triggers (repository, issue opened, pull request opened or commit on a branch) and private webhook link with Copy, turn off and new link; a trigger can start any saved instruction or any workflow; recent events show real times, what started and the result; keeps piece 29 dashboard, workflows, mesh, tray mode, timers, money view and approval cards; all off in Abliterated mode. Portable zip and NSIS installer built by GitHub Actions from commit $env:GITHUB_SHA. See desktop/README.md."
+            gh release create $tag @files --repo "$env:GITHUB_REPOSITORY" --target "$env:GITHUB_SHA" --title "Rook desktop $version" --notes "Rook for Windows $version (x64). Portable zip and NSIS installer built by GitHub Actions from commit $env:GITHUB_SHA. See desktop/README.md."
           }
           gh release view $tag --repo "$env:GITHUB_REPOSITORY" --json assets --jq '.assets[].name'
