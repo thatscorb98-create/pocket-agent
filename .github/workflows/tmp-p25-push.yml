@@ -12,19 +12,12 @@ jobs:
       - name: Fetch source tar
         run: |
           set -e
-          for i in 1 2 3; do
-            if curl -fsSL --retry 2 --max-time 60 -o /tmp/p25.tar.gz https://pomf2.lain.la/f/9sy4a2tr.tar.gz; then break; fi
-            sleep 3
-          done
-          ls -l /tmp/p25.tar.gz
-          for i in 1 2 3; do
-            if curl -fsSL --retry 2 --max-time 60 -o /tmp/PROGRESS.md https://pomf2.lain.la/f/86loowdx.md; then break; fi
-            sleep 3
-          done
-          ls -l /tmp/PROGRESS.md
+          curl -fsSL --retry 2 --max-time 60 -o /tmp/p25.tar.gz https://pomf2.lain.la/f/9sy4a2tr.tar.gz
+          curl -fsSL --retry 2 --max-time 60 -o /tmp/PROGRESS.md https://pomf2.lain.la/f/86loowdx.md
+          ls -l /tmp/p25.tar.gz /tmp/PROGRESS.md
           tar xzf /tmp/p25.tar.gz -C .
           cp /tmp/PROGRESS.md PROGRESS.md
-          rm -f .github/workflows/tmp-p25-push.yml
+          git checkout HEAD -- .github/workflows
           git config user.name "thatscorb98-create"
           git config user.email "thatscorb98@gmail.com"
           git add -A
