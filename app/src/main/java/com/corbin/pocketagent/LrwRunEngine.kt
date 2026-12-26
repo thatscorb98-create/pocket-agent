@@ -28,13 +28,25 @@ class LrwRunEngine(private val context: Context) {
             val w = WorkflowRules.find(ws, id)
             if (w != null) WorkflowRules.saveWorkflow(ws, w)
         }
+        // Tools write leads, demos, drafts, money and memory through their own workspace load.
+        // Merge those real saved fields before each save so this run never overwrites them.
+        fun saveAll() {
+            try {
+                val disk = store.load()
+                for (k in listOf("leads", "demos", "drafts", "money", "memory", "runs")) {
+                    val v = disk.opt(k)
+                    if (v != null) ws.put(k, v)
+                }
+            } catch (e: Exception) { }
+            saveAll()
+        }
         if (wf != null) {
             wf.put("lastResult", "Running now")
             WorkflowRules.saveWorkflow(ws, wf)
         }
         // Study is the first step and starts before the first model choice.
         WorkflowRules.setNode(ws, id, "study", "running", "Reading the workshop memory")
-        store.save(ws)
+        saveAll()
         onUpdate("Reading Local Reach Workshop memory")
 
         if (ModePrefs.isAbliterated(context)) {
@@ -80,7 +92,7 @@ class LrwRunEngine(private val context: Context) {
                     changed = true
                 }
             }
-            if (changed) { WorkflowRules.saveWorkflow(ws, w); store.save(ws) }
+            if (changed) { WorkflowRules.saveWorkflow(ws, w); saveAll() }
         }
 
         fun setRunning(nodeId: String, detail: String = "Running now") {
@@ -93,7 +105,7 @@ class LrwRunEngine(private val context: Context) {
             nodeStartedAt = System.currentTimeMillis()
             WorkflowRules.setNode(ws, id, nodeId, "running", detail)
             syncWf()
-            store.save(ws)
+            saveAll()
             onUpdate(detail)
         }
 
@@ -112,7 +124,7 @@ class LrwRunEngine(private val context: Context) {
                     // Attach the chat step row index to the node that is running when possible.
                     val node = WorkflowRules.mapToolToNode(currentTool ?: "")
                     if (node != null) WorkflowRules.setNode(ws, id, node, "running", "", stepIndex = idx)
-                    syncWf(); store.save(ws)
+                    syncWf(); saveAll()
                     steps.add(StepRec(label, "running", ""))
                     onUpdate(label)
                 },
@@ -136,7 +148,7 @@ class LrwRunEngine(private val context: Context) {
                         } else {
                             WorkflowRules.setNode(ws, id, node, if (ok) "done" else "failed", detail, ms)
                         }
-                        syncWf(); store.save(ws)
+                        syncWf(); saveAll()
                     }
                 },
                 onToolStart = { call ->
@@ -159,7 +171,7 @@ class LrwRunEngine(private val context: Context) {
                             else -> "Running now"
                         }
                         WorkflowRules.setNode(ws, id, node, "running", detail)
-                        syncWf(); store.save(ws)
+                        syncWf(); saveAll()
                         onUpdate(detail)
                     }
                 },
@@ -186,7 +198,7 @@ class LrwRunEngine(private val context: Context) {
                 lastRun.put("steps", stepsJson(steps))
                 lastRun.put("auto", trigger == "auto" || trigger == "alarm" || trigger == "service")
             }
-            store.save(ws)
+            saveAll()
             onUpdate("Finished")
             finalSummary
         } catch (e: Exception) {
