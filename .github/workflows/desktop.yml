@@ -96,6 +96,8 @@ jobs:
       - name: Guard release tag, package version and installer version
         shell: pwsh
         run: |
+          $ErrorActionPreference = 'Continue'
+          $PSNativeCommandUseErrorActionPreference = $false
           $version = (Get-Content package.json -Raw | ConvertFrom-Json).version
           $tag = "desktop-v$version"
           $exes = @(Get-ChildItem dist -Filter 'Rook-Setup-*.exe' -File)
@@ -104,10 +106,12 @@ jobs:
           if (-not $installerVersion) { $installerVersion = $exes[0].VersionInfo.FileVersion }
           Write-Host "Guard values: tag=$tag package=$version installer=$installerVersion"
           node scripts/release-guard.js --tag $tag --package package.json --dist dist --installer-version "$installerVersion"
-          if ($LASTEXITCODE -ne 0) { Write-Error "Release guard failed for the real release values."; exit 1 }
+          $realCode = $LASTEXITCODE
+          if ($realCode -ne 0) { Write-Error "Release guard failed for the real release values (exit $realCode)."; exit 1 }
           node scripts/release-guard.js --tag "desktop-v0.0.0" --package package.json --dist dist --installer-version "$installerVersion"
-          if ($LASTEXITCODE -eq 0) { Write-Error "Release guard self-test failed: a mismatched tag did not fail."; exit 1 }
-          Write-Host "Release guard self-test passed: mismatched tag desktop-v0.0.0 failed as expected."
+          $selfCode = $LASTEXITCODE
+          if ($selfCode -eq 0) { Write-Error "Release guard self-test failed: a mismatched tag did not fail."; exit 1 }
+          Write-Host "Release guard self-test passed: mismatched tag desktop-v0.0.0 failed as expected (exit $selfCode)."
 
       - name: Upload Windows artifacts
         uses: actions/upload-artifact@v4
