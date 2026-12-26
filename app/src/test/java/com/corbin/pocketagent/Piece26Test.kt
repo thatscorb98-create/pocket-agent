@@ -195,7 +195,10 @@ class Piece26Test {
         assertFalse(UpdateRules.shouldShowWhatsNew("1.25.0", "1.25.0", false))
         assertTrue(UpdateRules.shouldShowWhatsNew("1.24.0", "1.25.0", false))
         assertFalse(UpdateRules.shouldShowWhatsNew("1.24.0", "1.25.0", true))
-        assertFalse(UpdateRules.shouldShowWhatsNew("", "1.25.0", false))
+        // Fresh install or upgrade from a build that saved no seen version: show once, then not again.
+        assertTrue(UpdateRules.shouldShowWhatsNew("", "1.25.0", false))
+        assertTrue(UpdateRules.shouldShowWhatsNew("", "1.25.0", false))
+        assertFalse(UpdateRules.shouldShowWhatsNew("1.25.0", "1.25.0", false))
     }
 
     @Test

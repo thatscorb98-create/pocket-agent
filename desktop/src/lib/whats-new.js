@@ -28,11 +28,15 @@ function notesFor(version) {
   return Array.isArray(list) && list.length ? list.slice() : DEFAULT_NOTES.slice();
 }
 
-/** Only show when an older version was seen before, the version changed, and mode is Normal. */
+/**
+ * Show once per version, only in Normal mode. A blank seen version means a fresh install
+ * or an upgrade from a build that did not save it, so the card shows once on that first
+ * start too and then not again for the same version.
+ */
 function shouldShow(seenVersion, currentVersion, mode) {
   const seen = String(seenVersion || '').trim();
   const cur = String(currentVersion || '').trim();
-  if (!seen || !cur) return false;
+  if (!cur) return false;
   if (seen === cur) return false;
   if (String(mode || '').toUpperCase() === 'ABLITERATED') return false;
   return true;

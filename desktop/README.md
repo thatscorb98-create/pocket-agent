@@ -1,6 +1,6 @@
-# Rook for Windows (desktop 0.6.0)
+# Rook for Windows (desktop 0.10.1)
 
-Rook 0.6.0 for Windows 10 and 11 x64. Same look, free models, tools and behaviour as the Rook Android app, the same shared memory as the phone, Save as skill with a long-press menu, laptop control, and agent delegation between bots. Plain JavaScript Electron app, no build step.
+Rook 0.10.1 for Windows 10 and 11 x64. Same look, free models, tools and behaviour as the Rook Android app, the same shared memory as the phone, Save as skill with a long-press menu, laptop control, and agent delegation between bots. Plain JavaScript Electron app, no build step.
 
 All desktop code is in this `desktop/` folder. One workflow, `.github/workflows/desktop.yml`, builds and releases it. No Android file is changed.
 
@@ -15,7 +15,15 @@ All desktop code is in this `desktop/` folder. One workflow, `.github/workflows/
 
 Windows may show "Windows protected your PC" because the installer is not code-signed. Click **More info** then **Run anyway**.
 
-## What is in 0.6.0
+## What is in 0.10.1
+
+- **Automatic model fallback**: when a model returns 503 or 429, times out, sends an empty reply or cannot connect, Rook retries it once, then switches to the next model (chosen first, then Gemini, then NVIDIA, then Kitani) and continues the same task. A failed provider is skipped for the rest of the turn, so it cannot loop. One plain step line says it switched and why. If every model fails, one plain line gives the reason. Abliterated mode stays on its own endpoint only.
+- **Readable steps**: every tool call is a plain row such as "Opening page: insa.com menu", with the model's short thinking above it and a short result line after. The tool name and raw JSON are hidden by default. A closed **Details** toggle shows the raw call for debugging.
+- **Update check on return**: checks on app ready, window focus and activate/second-instance, throttled (10 minutes, or 30 seconds away). Never interrupts a running job or a download. **Skip** hides that version. No update card in Abliterated mode.
+- **What's new card**: one-time card after an update, with bundled offline notes for the installed version and a Close button. Not shown again for the same version, never in Abliterated mode.
+- **Version**: 0.10.1 (tag `desktop-v0.10.1`).
+
+## What was in 0.6.0
 
 - **Real pictures and edits (piece 15)**: `make_image` generates a picture from Corbin's words or edits an existing picture (`source` names a picture in Rook's folder). Same unified tool as the phone. Pollinations Free API Classic is live and keyless, model `sana`, 768x768 max; size/style words like `wide`, `portrait`, `4:3` and `small` are honoured. Edits rewrite the instruction and source picture into one prompt with the baked Normal vision model, then generate with `sana` (true img2img is not available with baked keys). Failing steps are named (`source picture`, `image generation`, `image edit`) and errors never leave a text stand-in.
 - **Chat and Memory**: real image thumbnail in file cards, click opens a full-size lightbox, saved to Rook's folder under Documents, Memory shows Rook files and shared synced file records. `rook:fileDataUrl` serves safe base64 previews only for images inside Rook's folders.

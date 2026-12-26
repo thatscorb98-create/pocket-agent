@@ -14,7 +14,9 @@ test('What\'s new shows once for a new version, only in Normal mode, with offlin
   assert.equal(c.notes.join(' ').includes('Gemini'), true);
   assert.equal(WhatsNew.shouldShow('0.10.1', '0.10.1', 'NORMAL'), false);
   assert.equal(WhatsNew.shouldShow('0.10.0', '0.10.1', 'ABLITERATED'), false);
-  assert.equal(WhatsNew.shouldShow('', '0.10.1', 'NORMAL'), false);
+  // Fresh install or upgrade from a build that saved no seen version: show once, then not again.
+  assert.equal(WhatsNew.shouldShow('', '0.10.1', 'NORMAL'), true);
+  assert.equal(WhatsNew.shouldShow('', '0.10.1', 'ABLITERATED'), false);
   assert.deepEqual(WhatsNew.card('0.10.1', '0.10.1', 'NORMAL'), { show: false, version: '0.10.1', title: "What's new in Rook 0.10.1", notes: [] });
   // Even an unknown version gets a sensible offline card.
   assert.deepEqual(WhatsNew.notesFor('9.9.9'), ['Small fixes and improvements.']);

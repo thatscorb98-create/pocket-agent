@@ -25,10 +25,13 @@ object UpdateRules {
         return true
     }
 
-    /** What's new appears once per version after an update, only in Normal mode. */
+    /**
+     * What's new appears once per version after an update, only in Normal mode.
+     * A blank seen version means a fresh install or an upgrade from a build that did not save it,
+     * so the card shows once on that first start too and then never again for the same version.
+     */
     fun shouldShowWhatsNew(lastSeenVersion: String, currentVersion: String, abliterated: Boolean): Boolean {
         if (abliterated) return false
-        if (lastSeenVersion.isBlank()) return false
         if (currentVersion.isBlank()) return false
         return lastSeenVersion.trim() != currentVersion.trim()
     }
