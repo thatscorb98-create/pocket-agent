@@ -22,6 +22,7 @@ class SharedPagesActivity : RookScreen("Shared pages") {
 
     override fun onCreateScreen() {
         GitHubSession.store = GitHubSession.store ?: PrefsGitHubStore(this)
+        GitHubSession.store?.let { DebugGitHubSeed.apply(this, it) }
         store = SharedPagesStore(File(filesDir, "shared_pages.json"))
         rebuild()
     }

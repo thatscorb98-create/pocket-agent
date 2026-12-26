@@ -6,7 +6,7 @@ const fs = require('node:fs');
 const path = require('node:path');
 
 const REPO = 'thatscorb98-create/pocket-agent';
-const RELEASES_PATH = `/repos/${REPO}/releases?per_page=30`;
+const RELEASES_PATH = `/repos/${REPO}/releases?per_page=100`;
 const ASSET_PREFIX = 'Rook-Setup-';
 
 function apiBase() {
@@ -38,32 +38,39 @@ function compareVersions(a, b) {
   return 0;
 }
 
-/** Picks the newest published desktop-v* release that is newer than currentVersion. */
+/**
+ * Picks the newest published desktop-v* release by version, not by list order.
+ * A release is ignored as stale when its tag version is not plain x.y.z, when it is a draft or
+ * prerelease, or when it has no Rook-Setup-<tag version>.exe asset. Extra assets for other
+ * versions in an old tag (the old desktop-v0.14.0 mistake) never make that tag newer.
+ */
 function pickUpdate(releases, currentVersion) {
   if (!Array.isArray(releases)) return { error: 'The releases list was not readable.' };
   let best = null;
+  const ignored = [];
   for (const rel of releases) {
-    if (!rel || rel.draft) continue;
-    const tag = String(rel.tag_name || '');
+    if (!rel || rel.draft || rel.prerelease) continue;
+    const tag = String(rel.tag_name || '').trim();
     if (!tag.startsWith('desktop-v')) continue;
     const version = tag.slice('desktop-v'.length);
-    if (!parseVersion(version)) continue;
-    if (!best || compareVersions(version, best.version) > 0) best = { version, release: rel };
+    if (!/^\d+\.\d+\.\d+$/.test(version) || !parseVersion(version)) { ignored.push(tag); continue; }
+    const assets = Array.isArray(rel.assets) ? rel.assets : [];
+    const wanted = `${ASSET_PREFIX}${version}.exe`;
+    const asset = assets.find((a) => a && a.name === wanted && a.browser_download_url);
+    if (!asset) { ignored.push(tag); continue; }
+    if (!best || compareVersions(version, best.version) > 0) {
+      best = { version, asset, wanted, release: rel };
+    }
   }
-  if (!best) return { available: false };
-  if (compareVersions(best.version, currentVersion) <= 0) return { available: false, version: best.version };
-  const assets = Array.isArray(best.release.assets) ? best.release.assets : [];
-  const wanted = `${ASSET_PREFIX}${best.version}.exe`;
-  const asset = assets.find((a) => a && a.name === wanted);
-  if (!asset || !asset.browser_download_url) {
-    return { error: `Update ${best.version} has no ${wanted} asset.` };
-  }
+  if (!best) return { available: false, ignored };
+  if (compareVersions(best.version, currentVersion) <= 0) return { available: false, version: best.version, ignored };
   return {
     available: true,
     version: best.version,
-    size: Number(asset.size) || 0,
-    name: wanted,
-    downloadUrl: String(asset.browser_download_url),
+    size: Number(best.asset.size) || 0,
+    name: best.wanted,
+    downloadUrl: String(best.asset.browser_download_url),
+    ignored,
   };
 }
 

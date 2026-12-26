@@ -347,6 +347,7 @@ class MainActivity : AppCompatActivity() {
         activeBot = BotRules.resolveActive(db.bots(), BotPrefs.active(this))
         memory = MemoryService(db, incognito = { store.isIncognito() }, botId = activeBot.id)
         GitHubSession.store = PrefsGitHubStore(this)
+        GitHubSession.store?.let { DebugGitHubSeed.apply(this, it) }
         CloudStore.prefs = CloudPrefs(this)
         try {
             val meta = packageManager.getApplicationInfo(packageName, android.content.pm.PackageManager.GET_META_DATA).metaData
@@ -3888,6 +3889,10 @@ class MainActivity : AppCompatActivity() {
                     .setTitle("Page removed")
                     .setMessage("The page file was deleted. The public link no longer works.")
                     .setPositiveButton("OK", null)
+                    .setNeutralButton("Open link") { _, _ ->
+                        try { startActivity(Intent(Intent.ACTION_VIEW, Uri.parse(page.url))) }
+                        catch (e: Exception) { Toast.makeText(this@MainActivity, "Could not open the browser.", Toast.LENGTH_SHORT).show() }
+                    }
                     .create()
                 styleAlert(d)
                 d.show()
