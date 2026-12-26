@@ -2,6 +2,16 @@
 
 Newest first. Each entry says what changed, what passed, and what is open.
 
+## 2026-12-26 - Piece 27: Local Reach Workshop money and memory half (phone v1.26.0, desktop v0.11.0)
+
+1. Backup branch `backup-before-p27-lrw-money` at main tip `8dbeb902b902f9cbd91d5bfcff9a39ff005ac47e` before any edit.
+2. Keys and tools: baked four secrets at build time in `app/build.gradle.kts` and desktop `keys.generated.js`; `BuiltInKeys.mask` / `Keys.maskSecrets` hide keys in errors; CI key check prints present/MISSING only. `LrwTools.kt` (phone) and `lrw-tools.js` (desktop) add Tavily search, Stripe payment link/list/get/refund, AgentMail inbox/read/draft/send, all own-inbox-only, approval card first for every payment link, refund and send, plain step labels, Abliterated refusals that save nothing.
+3. Workspace and money view: `Lrw.kt`, `LrwActivity.kt`, `LrwDemoActivity.kt` (phone) and desktop workspace/tab; separate memory file survives restart; reserved `lrw-workspace` record in tasks sync kind with matching JSON; plain money view zeros default; workflow stored as 9 nodes and 8 links with live statuses ready for piece 28.
+4. First money loop and auto-start: `LrwPrompt.kt` + `lrw_*` tools run study, pick, real Tavily search, real leads, premium demo HTML written to Rook files and opened in the in-chat browser card, 150-word outreach draft saved for approval, and a summary that says "Nothing was sent." Daily schedule check in `MainActivity` and desktop timer starts once a day by itself only when Normal, online and idle, with one plain line; Run now uses the same path. Draft approval dialog sends only after an explicit yes.
+5. Note: the repo named in the request (`local-reach-leads`) returned 404; the real public repo is `thatscorb98-create/local-reach-workshop` (Cleveland web shop: website $349, review replies $99, social $199/month, design $149; target Cleveland and northeast Ohio), and the workspace brief uses those facts.
+6. Tests: phone `Piece27Test` 12 tests (workspace defaults/persistence/Abliterated, schedule rules, Stripe approval gating and exact amounts, refund limits, mail approval showing recipient/subject/text, own-inbox-only, Abliterated refusals, masked errors, LRW lead/demo/draft flow, step labels); desktop `lrw.test.js` 9 tests, `npm test` 126 tests total.
+7. Version bump: phone `1.26.0` (versionCode 45), desktop `0.11.0`. CI run ids, asset sizes, sha256 and live proof are recorded in `PROOF-v1260.md`.
+
 ## 2026-12-26 - Piece 26: model fallback, readable steps, update check on return, What's new card (phone v1.25.0, desktop v0.10.1)
 
 Status: built, phone unit tests green; CI and releases pending at time of writing.

@@ -1,6 +1,8 @@
 package com.corbin.pocketagent
 
 import android.util.Base64
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.withContext
 import org.json.JSONArray
 import org.json.JSONObject
 import java.io.File
@@ -28,6 +30,10 @@ class LrwToolbox(
     private fun mask(s: String): String = BuiltInKeys.mask(s)
 
     private fun fail(msg: String) = ToolResult("Error: " + mask(msg), false)
+
+    /** Network calls never run on the UI thread. */
+    private suspend fun httpIo(method: String, url: String, headers: Map<String, String>, body: String?, timeoutMs: Int): HttpX.Res =
+        withContext(Dispatchers.IO) { http(method, url, headers, body, timeoutMs) }
 
     fun handles(name: String): Boolean = name in LRW_TOOL_NAMES
 
@@ -60,14 +66,14 @@ class LrwToolbox(
 
     // ---------- web search (Tavily) ----------
 
-    private fun webSearch(a: JSONObject): ToolResult {
+    private suspend fun webSearch(a: JSONObject): ToolResult {
         val q = a.optString("query", a.optString("q", "")).trim()
         if (q.isEmpty()) return fail("web_search needs a query.")
         val key = keys.tavily
         if (key.isEmpty()) return fail("Web search is not set in this build.")
         val n = a.optInt("max_results", 6).coerceIn(1, 10)
         val body = JSONObject().put("query", q).put("max_results", n).put("search_depth", "basic").toString()
-        val res = http("POST", "https://api.tavily.com/search",
+        val res = httpIo("POST", "https://api.tavily.com/search",
             mapOf("Authorization" to "Bearer $key", "Content-Type" to "application/json"), body, 30_000)
         if (res.code !in 200..299) return fail("Web search failed (HTTP ${res.code}). ${mask(res.body).take(240)}")
         val root = try { JSONObject(res.body) } catch (e: Exception) { return fail("Web search returned an unreadable answer.") }
@@ -133,7 +139,7 @@ class LrwToolbox(
             "line_items[0][price_data][unit_amount]" to cents.toString(),
             "line_items[0][quantity]" to "1"
         ).joinToString("&") { URLEncoder.encode(it.first, "UTF-8") + "=" + URLEncoder.encode(it.second, "UTF-8") }
-        val res = http("POST", "https://api.stripe.com/v1/payment_links",
+        val res = httpIo("POST", "https://api.stripe.com/v1/payment_links",
             mapOf("Authorization" to stripeAuth(key), "Content-Type" to "application/x-www-form-urlencoded"), form, 30_000)
         if (res.code !in 200..299) return fail("Stripe refused the payment link (HTTP ${res.code}). ${mask(extractError(res.body)).take(240)}")
         val o = JSONObject(res.body)
@@ -142,12 +148,12 @@ class LrwToolbox(
         return ToolResult("Payment link created for ${usd(cents)}: $url", true)
     }
 
-    private fun stripeListPayments(a: JSONObject): ToolResult {
+    private suspend fun stripeListPayments(a: JSONObject): ToolResult {
         if (incognito()) return fail("Abliterated mode: Stripe is off. Nothing is read or saved.")
         val key = keys.stripe
         if (key.isEmpty()) return fail("Stripe is not set in this build.")
         val n = a.optInt("limit", 10).coerceIn(1, 25)
-        val res = http("GET", "https://api.stripe.com/v1/payment_intents?limit=$n",
+        val res = httpIo("GET", "https://api.stripe.com/v1/payment_intents?limit=$n",
             mapOf("Authorization" to stripeAuth(key)), null, 25_000)
         if (res.code !in 200..299) return fail("Stripe refused the payment list (HTTP ${res.code}). ${mask(extractError(res.body)).take(240)}")
         val data = try { JSONObject(res.body).optJSONArray("data") ?: JSONArray() } catch (e: Exception) { return fail("Stripe returned an unreadable answer.") }
@@ -160,13 +166,13 @@ class LrwToolbox(
         return ToolResult(out.toString().trim(), true)
     }
 
-    private fun stripeGetPayment(a: JSONObject): ToolResult {
+    private suspend fun stripeGetPayment(a: JSONObject): ToolResult {
         if (incognito()) return fail("Abliterated mode: Stripe is off. Nothing is read or saved.")
         val key = keys.stripe
         if (key.isEmpty()) return fail("Stripe is not set in this build.")
         val id = a.optString("id", a.optString("payment_id", a.optString("payment_intent", ""))).trim()
         if (id.isEmpty()) return fail("stripe_get_payment needs a payment id like pi_...")
-        val res = http("GET", "https://api.stripe.com/v1/payment_intents/" + URLEncoder.encode(id, "UTF-8"),
+        val res = httpIo("GET", "https://api.stripe.com/v1/payment_intents/" + URLEncoder.encode(id, "UTF-8"),
             mapOf("Authorization" to stripeAuth(key)), null, 25_000)
         if (res.code !in 200..299) return fail("Stripe could not read payment $id (HTTP ${res.code}). ${mask(extractError(res.body)).take(240)}")
         return try { ToolResult(formatPayment(JSONObject(res.body)), true) } catch (e: Exception) { fail("Stripe returned an unreadable answer.") }
@@ -190,7 +196,7 @@ class LrwToolbox(
         if (key.isEmpty()) return fail("Stripe is not set in this build.")
         val id = a.optString("payment_intent", a.optString("payment_id", a.optString("id", ""))).trim()
         if (id.isEmpty()) return fail("stripe_refund needs a payment_intent id like pi_...")
-        val read = http("GET", "https://api.stripe.com/v1/payment_intents/" + URLEncoder.encode(id, "UTF-8"),
+        val read = httpIo("GET", "https://api.stripe.com/v1/payment_intents/" + URLEncoder.encode(id, "UTF-8"),
             mapOf("Authorization" to stripeAuth(key)), null, 25_000)
         if (read.code !in 200..299) return fail("Stripe could not read payment $id (HTTP ${read.code}). ${mask(extractError(read.body)).take(240)}")
         val p = try { JSONObject(read.body) } catch (e: Exception) { return fail("Stripe returned an unreadable answer.") }
@@ -219,7 +225,7 @@ class LrwToolbox(
         val fields = mutableListOf("payment_intent" to id, "amount" to cents.toString())
         if (reason.isNotBlank()) fields.add("reason" to reason)
         val form = fields.joinToString("&") { URLEncoder.encode(it.first, "UTF-8") + "=" + URLEncoder.encode(it.second, "UTF-8") }
-        val res = http("POST", "https://api.stripe.com/v1/refunds",
+        val res = httpIo("POST", "https://api.stripe.com/v1/refunds",
             mapOf("Authorization" to stripeAuth(key), "Content-Type" to "application/x-www-form-urlencoded"), form, 30_000)
         if (res.code !in 200..299) return fail("Stripe refused the refund (HTTP ${res.code}). ${mask(extractError(res.body)).take(240)}")
         val o = JSONObject(res.body)
@@ -243,8 +249,8 @@ class LrwToolbox(
     private fun amHeaders(key: String) = mapOf("Authorization" to "Bearer $key", "Content-Type" to "application/json")
 
     /** Finds Rook's own inbox only. No tool accepts another inbox id. */
-    private fun ownInbox(key: String): String? {
-        val res = http("GET", "https://api.agentmail.to/v0/inboxes", amHeaders(key), null, 25_000)
+    private suspend fun ownInbox(key: String): String? {
+        val res = httpIo("GET", "https://api.agentmail.to/v0/inboxes", amHeaders(key), null, 25_000)
         if (res.code !in 200..299) return null
         return try {
             val trimmed = res.body.trim()
@@ -265,13 +271,13 @@ class LrwToolbox(
         } catch (e: Exception) { null }
     }
 
-    private fun mailInbox(a: JSONObject): ToolResult {
+    private suspend fun mailInbox(a: JSONObject): ToolResult {
         if (incognito()) return fail("Abliterated mode: mail is off. Nothing is read or saved.")
         val key = keys.agentmail
         if (key.isEmpty()) return fail("AgentMail is not set in this build.")
         val inbox = ownInbox(key) ?: return fail("Could not read Rook's AgentMail inbox list.")
         val n = a.optInt("limit", 10).coerceIn(1, 25)
-        val res = http("GET", "https://api.agentmail.to/v0/inboxes/" + URLEncoder.encode(inbox, "UTF-8") + "/messages?limit=$n", amHeaders(key), null, 25_000)
+        val res = httpIo("GET", "https://api.agentmail.to/v0/inboxes/" + URLEncoder.encode(inbox, "UTF-8") + "/messages?limit=$n", amHeaders(key), null, 25_000)
         if (res.code !in 200..299) return fail("AgentMail refused the inbox list (HTTP ${res.code}). ${mask(extractError(res.body)).take(240)}")
         val arr = try {
             val o = JSONObject(res.body)
@@ -290,14 +296,14 @@ class LrwToolbox(
         return ToolResult(out.toString().trim(), true)
     }
 
-    private fun mailRead(a: JSONObject): ToolResult {
+    private suspend fun mailRead(a: JSONObject): ToolResult {
         if (incognito()) return fail("Abliterated mode: mail is off. Nothing is read or saved.")
         val key = keys.agentmail
         if (key.isEmpty()) return fail("AgentMail is not set in this build.")
         val id = a.optString("id", a.optString("message_id", "")).trim()
         if (id.isEmpty()) return fail("mail_read needs a message id.")
         val inbox = ownInbox(key) ?: return fail("Could not read Rook's AgentMail inbox list.")
-        val res = http("GET", "https://api.agentmail.to/v0/inboxes/${URLEncoder.encode(inbox, "UTF-8")}/messages/${URLEncoder.encode(id, "UTF-8")}", amHeaders(key), null, 25_000)
+        val res = httpIo("GET", "https://api.agentmail.to/v0/inboxes/${URLEncoder.encode(inbox, "UTF-8")}/messages/${URLEncoder.encode(id, "UTF-8")}", amHeaders(key), null, 25_000)
         if (res.code !in 200..299) return fail("AgentMail could not read message $id (HTTP ${res.code}). ${mask(extractError(res.body)).take(240)}")
         val m = try { JSONObject(res.body) } catch (e: Exception) { return fail("AgentMail returned an unreadable answer.") }
         val from = m.optString("from_").ifBlank { m.optString("from") }
@@ -308,7 +314,7 @@ class LrwToolbox(
 
     private fun validEmail(s: String): Boolean = Regex("^[^\\s@]+@[^\\s@]+\\.[^\\s@]+$").matches(s.trim())
 
-    private fun mailDraft(a: JSONObject): ToolResult {
+    private suspend fun mailDraft(a: JSONObject): ToolResult {
         if (incognito()) return fail("Abliterated mode: mail is off. Nothing is drafted or saved.")
         val key = keys.agentmail
         if (key.isEmpty()) return fail("AgentMail is not set in this build.")
@@ -320,7 +326,7 @@ class LrwToolbox(
         val inbox = ownInbox(key) ?: return fail("Could not read Rook's AgentMail inbox list.")
         val body = JSONObject().put("subject", subject).put("text", text)
         if (to.isNotEmpty()) body.put("to", JSONArray().put(to))
-        val res = http("POST", "https://api.agentmail.to/v0/inboxes/${URLEncoder.encode(inbox, "UTF-8")}/drafts", amHeaders(key), body.toString(), 25_000)
+        val res = httpIo("POST", "https://api.agentmail.to/v0/inboxes/${URLEncoder.encode(inbox, "UTF-8")}/drafts", amHeaders(key), body.toString(), 25_000)
         if (res.code !in 200..299) return fail("AgentMail refused the draft (HTTP ${res.code}). ${mask(extractError(res.body)).take(240)}")
         val o = try { JSONObject(res.body) } catch (e: Exception) { JSONObject() }
         val did = o.optString("draft_id").ifBlank { o.optString("id") }.ifBlank { "draft" }
@@ -349,7 +355,7 @@ class LrwToolbox(
         if (!yes) return ToolResult("Denied: the email was not sent. The draft can still be sent after your yes.", false)
         val inbox = ownInbox(key) ?: return fail("Could not read Rook's AgentMail inbox list.")
         val body = JSONObject().put("to", JSONArray().put(to)).put("subject", subject).put("text", text)
-        val res = http("POST", "https://api.agentmail.to/v0/inboxes/${URLEncoder.encode(inbox, "UTF-8")}/messages/send", amHeaders(key), body.toString(), 30_000)
+        val res = httpIo("POST", "https://api.agentmail.to/v0/inboxes/${URLEncoder.encode(inbox, "UTF-8")}/messages/send", amHeaders(key), body.toString(), 30_000)
         if (res.code !in 200..299) return fail("AgentMail refused the send (HTTP ${res.code}). ${mask(extractError(res.body)).take(240)}")
         return ToolResult("Email sent to $to · Subject: $subject", true)
     }

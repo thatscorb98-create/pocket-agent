@@ -13,7 +13,17 @@ Built and signed in the cloud by GitHub Actions. No desktop needed.
 
 The APK contains the built-in model keys, so keep the APK link to yourself.
 
-## What is in version 1.25.0
+## What is in version 1.26.0
+
+- **Local Reach Workshop**: a workspace inside Rook with its own memory (separate from chat memory): what the business sells, prices, Cleveland area, real leads, demos, drafts, what worked, what failed, and money in so far. It survives restart and syncs between phone and Windows.
+- **Plain money view**: total earned, pending, and real counts of leads, demos and drafts. It shows `$0.00` and zeros until real money or leads happen.
+- **Real tools with approval cards**: Tavily web search, Stripe payment link/list/read/refund, and AgentMail inbox/drafts/sends. Any payment link, refund or send needs your yes on an approval card with the exact amount and purpose, or the full recipient, subject and text.
+- **Auto-start**: a daily run at a time you can change (default 09:00), plus **Run now**. It starts only in Normal mode, with a network, and when no other turn is running. One plain line says when a run starts by itself and why.
+- **First money loop**: finds real Cleveland-area businesses with a real gap, saves the leads, builds one premium demo page and opens it in the browser card, and writes an outreach draft for approval. Nothing is sent by itself.
+- **Abliterated mode**: Stripe, mail and Local Reach Workshop are off and save nothing.
+- **Workflow model**: each workflow is stored as nodes and links, ready for the visual canvas in piece 28. Model fallback from 1.25.0 still carries a run through.
+
+## What was in version 1.25.0
 
 - **Automatic model fallback**: if a model is busy (503, 429), times out, sends an empty reply or cannot connect, Rook retries it once and then switches to the next model (chosen first, then Gemini, then NVIDIA, then Kitani) and finishes the task. It shows one plain line when it switches. Abliterated mode stays on its own endpoint only.
 - **Readable steps**: tool calls show as plain rows like "Opening page: insa.com menu", with the model's short thinking above and a short result line after. A **Details** toggle shows the raw call for debugging.

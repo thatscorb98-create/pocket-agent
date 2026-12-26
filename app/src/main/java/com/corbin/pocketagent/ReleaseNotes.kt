@@ -6,6 +6,14 @@ package com.corbin.pocketagent
  */
 object ReleaseNotes {
     private val BUNDLED: Map<String, List<String>> = mapOf(
+        "1.26.0" to listOf(
+            "Local Reach Workshop workspace with its own memory, separate from chat memory: what it sells, prices, Cleveland area, real leads, demos, drafts, what worked, what failed, and run history.",
+            "Plain money view shows total earned, pending, and the real count of leads, demos and drafts. It shows $0.00 and zeros until real money or real leads happen.",
+            "Real tools: Tavily web search, Stripe payment link/list/read/refund, and AgentMail inbox, drafts and sends. Any send, payment link or refund waits for your yes on an approval card with the exact amount, recipient, subject and full text.",
+            "Daily auto-start at a time you can change, plus Run now. It starts only in Normal mode with a network when no other turn is running, and never in Abliterated mode.",
+            "First money loop: real Cleveland leads, one premium demo page opened in the browser card, and an outreach draft waiting for approval. Nothing is sent by itself.",
+            "Workflow is stored as nodes and links, ready for the visual canvas in piece 28. Model fallback from 1.25.0 still carries a run through when a provider fails."
+        ),
         "1.25.0" to listOf(
             "If a model is busy or does not answer, Rook now retries it once and then switches to another model (Gemini, then NVIDIA, then Kitani) and finishes your task.",
             "Tool steps now read like plain English, for example Opening page: insa.com menu. You can tap Details on a step to see the technical detail.",

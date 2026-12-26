@@ -2,6 +2,21 @@
 
 All versions of Rook (formerly Fixer) for Android (`com.corbin.pocketagent`). Newest first.
 
+## 1.26.0 / desktop 0.11.0 - 2026-12-26
+
+Piece 27: Local Reach Workshop money and memory half, real keys and tools, approval cards, auto-start, and workflow stored as nodes and links.
+
+- **Keys (phone and desktop)**: `STRIPE_RESTRICTED_KEY`, `STRIPE_WEBHOOK_SECRET`, `AGENTMAIL_API_KEY`, `TAVILY_API_KEY` are baked from GitHub Actions secrets into BuildConfig (phone) and `keys.generated.js` (desktop) at build time, never committed, never logged, never written to Rook files. Any error text masks all keys (and key-like tokens) as `[hidden]`. CI checks print only present/MISSING.
+- **Real tools, plain steps**: `web_search` (Tavily) shows "Searching the web for: ..." and returns real titles, links and snippets. Stripe tools: `stripe_payment_link`, `stripe_list_payments`, `stripe_get_payment`, `stripe_refund`. AgentMail tools: `mail_inbox`, `mail_read`, `mail_draft`, `mail_send`, always Rook's own inbox only. Every payment link, refund, and send shows an approval card first with exact amount and purpose (or full recipient, subject and text); nothing happens until Corbin taps Approve.
+- **Abliterated**: Stripe, mail and Local Reach Workshop tools refuse plainly and save nothing; no workspace file is read or written; auto-start never runs.
+- **Local Reach Workshop workspace (phone and desktop)**: separate memory saved to a file that survives restart and syncs through reserved `lrw-workspace` record in the tasks kind: what it sells, prices, Cleveland and northeast Ohio area, leads with real names/addresses/links, demos, drafts, what worked, what failed, money earned/pending and run history. Screen shows a readable list.
+- **Plain money view**: total earned, pending, counts of leads, demos and drafts. Real numbers only; zeros and `$0.00` until something real happens.
+- **Auto-start and Run now**: daily schedule (default 09:00, changeable) checks while the app is open; when due it starts by itself only in Normal mode, with a network, and when no other turn is running. One plain line in the chat says a run started on its own and why. Run now starts the same run.
+- **First money loop**: system prompt and `lrw_*` tools study the workspace, pick Website ($349) and one Cleveland niche, find real Cleveland-area businesses with a real gap through Tavily, save real leads, build a real premium one-page demo file into Rook's files, open it in the in-chat browser card, write a 150-word outreach draft in LRW pitch style, and finish with a summary that says plainly "Nothing was sent." Nothing sends or charges on its own; no mail is posted and no payment link is made in the run.
+- **Workflow data model**: first money loop stored as 9 nodes and 8 links with live statuses, ready for the visual canvas in piece 28 (no canvas drawn in this piece).
+- **Fallback**: piece 26 model fallback still carries an LRW run through when a provider fails. Phone `1.26.0` (versionCode 45), desktop `0.11.0` (tags `v1.26.0`, `desktop-v0.11.0`).
+- **Backup**: branch `backup-before-p27-lrw-money` at `8dbeb902b902f9cbd91d5bfcff9a39ff005ac47e`.
+
 ## 1.25.0 / desktop 0.10.1 - 2026-12-26
 
 Piece 26: automatic model fallback, readable steps with the model's thinking, update checks on return, and a one-time What's new card.
