@@ -2,6 +2,15 @@
 
 Newest first. Each entry says what changed, what passed, and what is open.
 
+## 2026-12-26 - Piece 29: Local Reach Workshop dashboard (phone v1.28.0, desktop v0.13.0)
+
+1. Backup branch `backup-before-p29-dashboard` at main tip `839bf73636ee817f219a5f0e141fa591697b6f5d`.
+2. Dashboard: phone `DashboardActivity` + `Dashboard.kt` reachable from Local Reach Workshop and main menu; desktop Dashboard tab + `desktop/src/lib/dashboard.js` + IPC. Summary row, Money (earned, pending, this month, last month, average per deal), Funnel (leads, demos, drafts, sent, replies, deals with step percents), Runs (done, failed, last run/result, average length, auto/manual), Work (top niche/service, top source, waiting yes), Money over time canvas chart by month. Every number tappable to real items; unknown shows dash with one line reason; zero money says the zero is real; Abliterated shows off and reads/writes nothing; dark black-blue Normal, dark red Abliterated, no pink; Refresh.
+3. Run history: new runs save real `durationMs` and `status` across phone chat Run now, background engine/stop and desktop Run now; stopped-early summaries save as failed and count as failed.
+4. Bugs found during proof and fixed: missing `DashboardActivity` manifest entry (crash fixed); MainActivity LRW run path not saving length/status; phone lead detail default light dialog replaced with dark card dialog.
+5. Proof data: one real Dec 26 run saved 3 leads, 1 demo, 1 draft, $0.00 money, 54s, done. The Nov 2026 chart month is a seeded copy of that real run with its timestamp moved to Nov 26 (`seeded:true`) because shifted-clock Nov 26 and Jan 1 run attempts failed TLS; disclosed in `PROOF-v1280.md`. Phone Abliterated workspace hash unchanged before/after opening Dashboard.
+6. Tests: phone Gradle `Piece27Test`, `Piece28Test`, `Piece29Test` pass; desktop `npm test` 138 tests, 135 pass, 3 skipped. CI: Android runs 51945773083 and 51945834285 success; desktop run 51942964023 success. Proofs, sizes, sha256 and unverified items are in `PROOF-v1280.md` (Electron runtime on Windows unverified; Chromium renderer harness used for desktop proof).
+
 ## 2026-12-26 - Piece 28: workflows, live mesh canvas, closed-app auto-start, two piece 27 gaps (phone v1.27.0, desktop v0.12.0)
 
 1. Workflows: list with name, trigger, last run/result, on/off and Run now; builder with triggers (daily time, every N hours, on open, manual) and 9 named step types, reorder/add/remove/off, editable Local Reach Workshop default, persisted, synced, and never written in Abliterated.
