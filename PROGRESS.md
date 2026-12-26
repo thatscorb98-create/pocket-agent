@@ -2,6 +2,15 @@
 
 Newest first. Each entry says what changed, what passed, and what is open.
 
+## 2026-12-26 - Piece 28: workflows, live mesh canvas, closed-app auto-start, two piece 27 gaps (phone v1.27.0, desktop v0.12.0)
+
+1. Workflows: list with name, trigger, last run/result, on/off and Run now; builder with triggers (daily time, every N hours, on open, manual) and 9 named step types, reorder/add/remove/off, editable Local Reach Workshop default, persisted, synced, and never written in Abliterated.
+2. Mesh: real canvas with rounded boxes, curved arrows, reading-order grid layout (2 columns phone, 3 columns wide, 4 columns extra wide) with no overlaps at 390x844, live waiting/running/done/failed/skipped statuses with moving mark on the running node, one-line detail, detail card with what/instruction/last result/duration/state/Show step in chat. Holds 20 nodes; normal black-blue, Abliterated dark red, no pink.
+3. Closed-app auto-start: exact system alarm (`USE_EXACT_ALARM`) starts a foreground service with notification even when Rook is closed; at most one automatic run a day, 20 minute cap, skip when offline, never in Abliterated, alarm rescheduled after reboot, summary and last automatic run shown when Rook opens. Desktop keeps running in tray when the window closes and has a Start with Windows switch; schedule and last automatic run are in the workspace.
+4. Gaps: GitHub connection used to check the real repos; `local-reach-leads` is absent and `thatscorb98-create/local-reach-workshop` is the live repo, so the workspace keeps using the workshop facts and never invents prices. Leads with no email now carry a real contact route (contact form URL or listed phone/listing) in the draft and approval card; Rook never calls or sends on its own. Dialogs keep readable text.
+5. Bug fixed during proof: `LrwRunEngine.saveAll()` recursively called itself and lost tool-written leads, demos and drafts. It now saves the merged workspace. Background runs keep real leads, demos, drafts, phone contact route and money zeros.
+6. Tests: phone `Piece27Test` 12 tests and `Piece28Test` 6 tests pass (18). Desktop `npm test` 133 tests, 130 pass, 3 skipped. CI ids, sizes, sha256, screenshots, unverified items and needs from Corbin are in `PROOF-v1270.md`.
+
 ## 2026-12-26 - Piece 27: Local Reach Workshop money and memory half (phone v1.26.0, desktop v0.11.0)
 
 1. Backup branch `backup-before-p27-lrw-money` at main tip `8dbeb902b902f9cbd91d5bfcff9a39ff005ac47e` before any edit.
