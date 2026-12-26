@@ -78,20 +78,22 @@ class Piece30Test {
     fun duplicateLinkIsNotAcceptedAndHelperRetriesWithDifferentQuery() = runBlocking {
         var team: AgentTeam? = null
         val briefs = mutableListOf<String>()
-        var helper2Calls = 0
+        val calls = mutableMapOf<String, Int>()
         team = AgentTeam(
             scope = this,
             memory = MemoryService(InMemoryBackend()),
             isNormal = true,
             runHelper = { name, brief, _ ->
                 briefs.add(brief)
-                if (name == "helper1") {
-                    "First shop charges \$49. Link: https://same.example.com/oil"
-                } else if (helper2Calls++ == 0) {
-                    // helper2 first gives the same link, then after the retry a different one
-                    "Same shop charges \$49. Link: https://same.example.com/oil"
-                } else {
+                val n = calls[name] ?: 0
+                calls[name] = n + 1
+                if (n > 0) {
+                    // Either helper can lose the duplicate race; the retry returns a different link.
                     "Another shop charges \$65. Link: https://other.example.com/oil"
+                } else if (name == "helper1") {
+                    "First shop charges \$49. Link: https://same.example.com/oil"
+                } else {
+                    "Same shop charges \$49. Link: https://same.example.com/oil"
                 }
             }
         )
