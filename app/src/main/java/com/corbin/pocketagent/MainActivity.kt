@@ -630,6 +630,9 @@ class MainActivity : AppCompatActivity() {
                 if (!store.isIncognito() && store.mode == Mode.NORMAL) runLrwNow()
             }
         }
+        if (intent.hasExtra("show_step_index")) {
+            mainHandler.postDelayed({ handleShowStep(intent) }, 350L)
+        }
     }
 
     override fun onResume() {
@@ -663,7 +666,17 @@ class MainActivity : AppCompatActivity() {
             mainHandler.removeCallbacks(syncPoll)
             mainHandler.postDelayed(syncPoll, SyncRules.INTERVAL_MS)
         }
-        // Local Reach Workshop daily schedule check. Cold start with no network does nothing.
+        // Local Reach Workshop daily schedule check and closed-app alarm.
+        if (!store.isIncognito() && store.mode == Mode.NORMAL) {
+            try {
+                val ws = lrwStore.load()
+                LrwAlarmScheduler.schedule(this, ws)
+                showAutoRunIfNew()
+            } catch (e: Exception) { }
+        }
+        if (intent.hasExtra("show_step_index")) {
+            mainHandler.postDelayed({ handleShowStep(intent) }, 350L)
+        }
         maybeAutoStartLrw()
         mainHandler.removeCallbacks(lrwPoll)
         mainHandler.postDelayed(lrwPoll, 30_000)
@@ -1940,6 +1953,7 @@ class MainActivity : AppCompatActivity() {
 
         menuRow(R.drawable.ic_clock, "Automations") { openMenuActivity(RoutineActivity::class.java) }
         menuRow(R.drawable.ic_library, "Local Reach Workshop") { openMenuActivity(LrwActivity::class.java) }
+        menuRow(R.drawable.ic_clock, "Workflows") { openMenuActivity(WorkflowsActivity::class.java) }
         menuRow(R.drawable.ic_library, "Library") { openMenuActivity(LibraryActivity::class.java) }
         menuRow(R.drawable.ic_folder, "Projects") {
             if (store.isIncognito()) {
@@ -3329,6 +3343,68 @@ class MainActivity : AppCompatActivity() {
             lrwTrigger = "auto",
             autoLine = line
         )
+    }
+
+    /** Shows the summary and steps of an automatic closed-app run when Corbin opens Rook. */
+    private fun showAutoRunIfNew() {
+        if (store.isIncognito() || store.mode != Mode.NORMAL) return
+        val ws = lrwStore.load()
+        val sched = ws.optJSONObject("schedule") ?: return
+        val runs = ws.optJSONArray("runs") ?: return
+        val last = runs.optJSONObject(runs.length() - 1) ?: return
+        if (!last.optBoolean("auto", false)) return
+        val at = last.optLong("at", 0L)
+        if (at <= 0L || at <= sched.optLong("lastAutoShownAt", 0L)) return
+        val whenText = java.text.SimpleDateFormat("MMM d, HH:mm", java.util.Locale.US).format(java.util.Date(at))
+        val summary = last.optString("summary", "").trim()
+        store.items().add(UiItem.Agent("Local Reach Workshop ran on its own at $whenText while Rook was closed.\n\n$summary"))
+        val steps = last.optJSONArray("steps")
+        if (steps != null) {
+            for (i in 0 until steps.length()) {
+                val st = steps.optJSONObject(i) ?: continue
+                val state = when (st.optString("state")) {
+                    "failed" -> StepState.FAILED
+                    "running" -> StepState.RUNNING
+                    else -> StepState.DONE
+                }
+                store.items().add(UiItem.Step(st.optString("label"), state, result = st.optString("detail"), raw = ""))
+            }
+        }
+        sched.put("lastAutoShownAt", at)
+        lrwStore.save(ws)
+        adapter.notifyDataSetChanged()
+        notifyAndScroll()
+    }
+
+    /** Scrolls the chat to the step row represented by a mesh node. */
+    private fun handleShowStep(intent: Intent) {
+        val wanted = intent.getIntExtra("show_step_index", -1)
+        val label = intent.getStringExtra("step_label").orEmpty()
+        intent.removeExtra("show_step_index")
+        if (store.isIncognito() || store.mode != Mode.NORMAL) return
+        val items = store.items()
+        var stepCount = 0
+        var match = -1
+        for (i in items.indices) {
+            val it = items[i]
+            if (it is UiItem.Step) {
+                if (wanted >= 0 && stepCount == wanted) { match = i; break }
+                if (label.isNotBlank() && it.label.contains(label, ignoreCase = true)) { match = i; break }
+                stepCount++
+            }
+        }
+        if (match < 0) {
+            for (i in items.indices.reversed()) {
+                val it = items[i]
+                if (it is UiItem.Step && (label.isBlank() || it.label.contains(label, ignoreCase = true))) { match = i; break }
+            }
+        }
+        if (match >= 0) {
+            adapter.notifyDataSetChanged()
+            chatList.post { (chatList.layoutManager as? LinearLayoutManager)?.scrollToPositionWithOffset(match, 80) }
+        } else {
+            android.widget.Toast.makeText(this, "That step is in the latest run summary. Open Workflows > Mesh for details.", android.widget.Toast.LENGTH_LONG).show()
+        }
     }
 
     /** Manual Run now button from the Local Reach Workshop screen. */

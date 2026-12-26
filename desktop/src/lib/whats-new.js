@@ -6,6 +6,12 @@ const fs = require('node:fs');
 const path = require('node:path');
 
 const NOTES = {
+  '0.12.0': [
+    'Workflows tab: build and edit workflows from plain steps, with daily, every-N-hours, on-open or manual triggers. First money loop is the default and editable the same way.',
+    'Visual mesh view: rounded nodes, curved links with arrows, live waiting/running/done/failed/skipped states, tap a node for its detail card and step link.',
+    'Tray mode: closing the window hides Rook to the tray and the daily Local Reach Workshop run keeps going. New Start with Windows switch in Settings starts Rook hidden in the tray.',
+    'Leads with no public email now carry the real contact route (contact form URL or listed phone) into the draft and approval card. Never invented.',
+  ],
   '0.11.0': [
     'Local Reach Workshop tab: separate memory, plain money view (earned, pending, leads, demos, drafts), daily auto-start with Run now, and workflow steps stored as nodes and links.',
     'Real Tavily web search, Stripe payment links and refunds with an approval card first, and AgentMail inbox, drafts and approval-gated sends.',

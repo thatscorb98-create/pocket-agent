@@ -6,6 +6,14 @@ package com.corbin.pocketagent
  */
 object ReleaseNotes {
     private val BUNDLED: Map<String, List<String>> = mapOf(
+        "1.27.0" to listOf(
+            "Workflows screen: make and edit your own workflows from plain steps. Pick a trigger (daily at a time, every N hours, on open, or manual), add, remove, reorder and turn steps on or off. The Local Reach Workshop flow is the default and edits the same way.",
+            "Mesh view: a real canvas draws each workflow as rounded nodes and curved links with arrows. Nodes show waiting, running, done, failed or skipped, with one line of what happened last time.",
+            "Tap any node for a detail card: what it is, its instruction, last result, how long it took, and a link to the matching step row in chat.",
+            "Closed-app auto-start: Android now uses a system alarm and a foreground service with a notification, so the daily Local Reach Workshop run starts even when Rook is closed. It stops after 20 minutes at most, skips if there is no network, and never runs in Abliterated mode. The schedule comes back after a reboot.",
+            "Healthier outreach: when a lead has no public email, the run uses the real contact route it has (contact form URL or listed phone) and shows it on the draft and approval card. It never makes up an email and never calls or sends by itself.",
+            "Local Reach Workshop repo: no local-reach-leads repo exists; Rook keeps using the public local-reach-workshop repo."
+        ),
         "1.26.0" to listOf(
             "Local Reach Workshop workspace with its own memory, separate from chat memory: what it sells, prices, Cleveland area, real leads, demos, drafts, what worked, what failed, and run history.",
             "Plain money view shows total earned, pending, and the real count of leads, demos and drafts. It shows $0.00 and zeros until real money or real leads happen.",

@@ -5,7 +5,7 @@
 const path = require('node:path');
 const fs = require('node:fs');
 const os = require('node:os');
-const { app, BrowserWindow, ipcMain, dialog, shell, clipboard, Notification, net } = require('electron');
+const { app, BrowserWindow, ipcMain, dialog, shell, clipboard, Notification, net, Tray, Menu, nativeImage } = require('electron');
 
 const keysLib = require('../lib/keys');
 const Endpoints = require('../lib/endpoints');
@@ -36,6 +36,8 @@ const NORMAL = 'NORMAL';
 const ABLITERATED = 'ABLITERATED';
 
 let win = null;
+let tray = null;
+let isQuitting = false;
 let mode = NORMAL;
 let busy = false;
 let abort = null;
@@ -626,6 +628,73 @@ function maybeAutoStartLrw() {
   return true;
 }
 
+/** Runs a custom workflow's plain steps where a real tool exists. No send or charge without approval. */
+async function runCustomWorkflow(id) {
+  const ws0 = lrwWorkspace.load();
+  const wf0 = Lrw.listWorkflows(ws0).find((x) => x.id === id);
+  if (!wf0) return { ok: false, error: 'That workflow was not found.' };
+  const started = Date.now();
+  const runner = new Tools.ToolRunner({
+    memory, files, readers: Readers, keys, lrw: lrwWorkspace,
+    approve: (details) => askApproval(details && details.action, details),
+    openDemo: async (file, demo) => { const err = await shell.openPath(file); return err ? `Could not open demo: ${err}` : `Demo for ${demo && demo.lead ? demo.lead : ''} opened.`; },
+  });
+  const results = [];
+  await lrwWorkspace.update((w) => { for (const n of w.workflows.find((x) => x.id === id).nodes) { if (n.enabled) { n.status = 'waiting'; n.detail = ''; } } });
+  sendEvent({ type: 'lrwUpdated' });
+  let stopped = false;
+  for (const node of wf0.nodes) {
+    if (!node.enabled) {
+      await lrwWorkspace.update((w) => { Lrw.setWorkflowNode(w, id, node.id, 'skipped', 'Step is off'); });
+      sendEvent({ type: 'lrwUpdated' });
+      continue;
+    }
+    const t0 = Date.now();
+    await lrwWorkspace.update((w) => { Lrw.setWorkflowNode(w, id, node.id, 'running', 'Running now'); });
+    sendEvent({ type: 'lrwUpdated' });
+    let status = 'done';
+    let detail = '';
+    try {
+      if (node.type === 'search_web') {
+        const r = await LrwTools.run(runner, 'web_search', { query: node.instruction || node.label, max_results: 5 });
+        status = r && r.ok ? 'done' : 'failed';
+        detail = r ? String(r.text).split('\n').filter(Boolean)[0].slice(0, 160) : 'No result';
+      } else if (node.type === 'open_demo') {
+        const r = await LrwTools.run(runner, 'lrw_open_demo', {});
+        status = r && r.ok ? 'done' : 'failed';
+        detail = r ? String(r.text).slice(0, 160) : 'No demo';
+      } else if (node.type === 'wait_yes') {
+        status = 'waiting';
+        detail = 'Waiting for your yes';
+        stopped = true;
+      } else if (node.type === 'payment_link') {
+        const m = String(node.instruction || '').match(/\$?\s*(\d+(?:\.\d{1,2})?)/);
+        const amount = m ? m[1] : '349';
+        const r = await LrwTools.run(runner, 'stripe_payment_link', { amount, description: node.instruction || node.label });
+        status = r && r.ok ? 'done' : 'failed';
+        detail = r ? String(r.text).slice(0, 160) : 'No result';
+      } else if (node.type === 'mail_draft') {
+        status = 'skipped';
+        detail = 'Run this step in a Local Reach Workshop run';
+      } else {
+        status = 'skipped';
+        detail = 'Run this step in chat';
+      }
+    } catch (err) {
+      status = 'failed';
+      detail = Keys.maskSecrets(err && err.message ? err.message : 'step failed', keys).slice(0, 160);
+    }
+    results.push(`${node.label}: ${status}${detail ? ' — ' + detail : ''}`);
+    await lrwWorkspace.update((w) => { Lrw.setWorkflowNode(w, id, node.id, status, detail, Date.now() - t0); });
+    sendEvent({ type: 'lrwUpdated' });
+    if (stopped) break;
+  }
+  const summary = results.join(' | ').slice(0, 390) || 'Finished.';
+  await lrwWorkspace.recordWorkflowRun(id, summary, Date.now() - started);
+  sendEvent({ type: 'lrwUpdated' });
+  return { ok: true, summary };
+}
+
 function registerIpc() {
   ipcMain.handle('rook:init', () => state());
 
@@ -949,6 +1018,24 @@ function registerIpc() {
     const ws = lrwWorkspace.load();
     const draft = (ws.drafts || []).find((d) => d.id === id);
     if (!draft) return { ok: false, error: 'That draft was not found.' };
+    if (!/^[^@\s]+@[^@\s]+\.[^@\s]+$/.test(String(draft.to || ''))) {
+      const route = draft.contactRoute ? `Real contact route (${draft.contactType || 'contact'}): ${draft.contactRoute}` : 'No real contact route was found in the listing.';
+      const details = {
+        title: 'Approve draft for contact', action: 'lrw_contact',
+        asked: `Draft for ${draft.lead || 'the lead'}: ${draft.subject || '(no subject)'}`,
+        detail: `To: no email yet\nSubject: ${draft.subject || ''}\n\n${draft.text || ''}\n\n${route}`,
+        extra: 'Nothing is sent automatically. Approve marks this draft ready for you to call or use the real contact route. Deny leaves it pending.',
+      };
+      const yes = await askApproval(details.asked, details);
+      if (!yes) return { ok: false, error: 'Denied. Nothing was sent.' };
+      await lrwWorkspace.update((w) => {
+        const d = w.drafts.find((x) => x.id === id);
+        if (d) d.status = 'ready_to_contact';
+        Lrw.setWorkflowNode(w, 'money-loop', 'approval', 'done', draft.contactRoute ? `Approved contact route: ${draft.contactRoute}` : 'Approved by Corbin');
+      });
+      sendEvent({ type: 'lrwUpdated' });
+      return { ok: true, message: `Approved. Nothing was sent. ${route}` };
+    }
     const runner = new Tools.ToolRunner({
       memory, files, readers: Readers, keys, lrw: lrwWorkspace,
       approve: (details) => askApproval(details && details.action, details),
@@ -970,6 +1057,71 @@ function registerIpc() {
     if (!file || !files.isInside(target) || !fs.existsSync(target)) return { ok: false, error: 'That demo page was not found in Rook\'s folder.' };
     const err = await shell.openPath(target);
     return err ? { ok: false, error: err } : { ok: true };
+  });
+
+  ipcMain.handle('rook:workflowsGet', () => {
+    if (mode === ABLITERATED) return { ok: true, off: true, line: 'Abliterated mode: Local Reach Workshop is off. Nothing is read or written.', workflows: [] };
+    const ws = lrwWorkspace.load();
+    return { ok: true, off: false, workflows: Lrw.listWorkflows(ws), legacy: ws.workflow };
+  });
+
+  ipcMain.handle('rook:workflowSave', async (e, { workflow }) => {
+    if (mode === ABLITERATED) return { ok: false, error: 'Abliterated mode: Workflows are off. Nothing is saved.' };
+    if (!workflow || typeof workflow !== 'object') return { ok: false, error: 'No workflow given.' };
+    const ws = lrwWorkspace.load();
+    const id = String(workflow.id || '');
+    const exists = (ws.workflows || []).some((x) => x.id === id) || (!id && false);
+    let saved;
+    await lrwWorkspace.update((w) => {
+      saved = exists ? Lrw.updateWorkflow(w, id, workflow) : Lrw.addWorkflow(w, { ...workflow, id: workflow.id || undefined });
+      if (!exists && !id) saved = w.workflows[w.workflows.length - 1];
+      if (saved && saved.id === 'money-loop') Lrw.syncLegacyWorkflow(w, saved);
+    });
+    sendEvent({ type: 'lrwUpdated' });
+    return { ok: true, workflow: saved, workflows: Lrw.listWorkflows(lrwWorkspace.load()) };
+  });
+
+  ipcMain.handle('rook:workflowDelete', async (e, { id }) => {
+    if (mode === ABLITERATED) return { ok: false, error: 'Abliterated mode: Workflows are off. Nothing is saved.' };
+    let ok = false;
+    await lrwWorkspace.update((w) => { ok = Lrw.deleteWorkflow(w, id); });
+    if (ok) sendEvent({ type: 'lrwUpdated' });
+    return { ok, error: ok ? '' : 'That workflow cannot be deleted.' };
+  });
+
+  ipcMain.handle('rook:workflowToggle', async (e, { id, enabled }) => {
+    if (mode === ABLITERATED) return { ok: false, error: 'Abliterated mode: Workflows are off. Nothing is saved.' };
+    let wf = null;
+    await lrwWorkspace.update((w) => { wf = Lrw.updateWorkflow(w, id, { enabled: enabled !== false }); });
+    if (wf) sendEvent({ type: 'lrwUpdated' });
+    return { ok: !!wf, workflow: wf, error: wf ? '' : 'That workflow was not found.' };
+  });
+
+  ipcMain.handle('rook:workflowRun', async (e, { id }) => {
+    if (mode === ABLITERATED) return { ok: false, error: 'Abliterated mode: Local Reach Workshop is off. Nothing is read or written.' };
+    if (busy || updating) return { ok: false, error: 'Wait for the current task to finish first.' };
+    const ws = lrwWorkspace.load();
+    const wf = Lrw.listWorkflows(ws).find((x) => x.id === id);
+    if (!wf) return { ok: false, error: 'That workflow was not found.' };
+    if (!wf.enabled) return { ok: false, error: 'Turn this workflow on first.' };
+    if (id === 'money-loop') return runLrwTurn('manual');
+    return runCustomWorkflow(id);
+  });
+
+  ipcMain.handle('rook:appSettingsGet', () => {
+    let startWithWindows = false;
+    try { if (process.platform === 'win32') startWithWindows = !!app.getLoginItemSettings().openAtLogin; } catch (e) { startWithWindows = false; }
+    return { ok: true, platform: process.platform, startWithWindows, trayActive: !!tray, version: VERSION };
+  });
+
+  ipcMain.handle('rook:startWithWindowsSet', (e, { enabled }) => {
+    if (process.platform !== 'win32') return { ok: false, error: 'Start with Windows is only available on Windows.' };
+    try {
+      app.setLoginItemSettings({ openAtLogin: !!enabled, args: ['--hidden'] });
+      return { ok: true, startWithWindows: !!app.getLoginItemSettings().openAtLogin };
+    } catch (err) {
+      return { ok: false, error: 'Could not change the start with Windows setting.' };
+    }
   });
 
   ipcMain.handle('rookApproval:get', (e) => {
@@ -1012,7 +1164,7 @@ function stopSyncTimer() {
 function startLrwTimer() {
   if (lrwTimer) return;
   lrwTimer = setInterval(() => {
-    if (win && !win.isDestroyed()) maybeAutoStartLrw();
+    maybeAutoStartLrw();
   }, 60000);
   if (lrwTimer.unref) lrwTimer.unref();
   setTimeout(() => { maybeAutoStartLrw(); }, 1500);
@@ -1036,6 +1188,9 @@ function createWindow() {
   });
   win.setMenuBarVisibility(false);
   win.loadFile(path.join(__dirname, '..', 'renderer', 'index.html'));
+  win.on('close', (e) => {
+    if (!isQuitting && tray) { e.preventDefault(); win.hide(); }
+  });
   // Pull on open and on a short interval while the window is in front.
   win.on('focus', () => {
     leftAt = 0;
@@ -1046,8 +1201,29 @@ function createWindow() {
   });
   win.on('blur', () => { stopSyncTimer(); leftAt = Date.now(); });
   win.on('closed', () => { stopSyncTimer(); leftAt = Date.now(); win = null; });
+  if (process.argv.includes('--hidden')) { try { win.hide(); } catch (e) { /* ignore */ } }
   syncService.pull();
   startControlTimer();
+}
+
+function createTray() {
+  if (tray) return;
+  try {
+    let icon = nativeImage.createEmpty();
+    try {
+      const p = path.join(__dirname, '..', 'renderer', 'tray.png');
+      if (fs.existsSync(p)) icon = nativeImage.createFromPath(p);
+    } catch (e) { /* empty icon fallback */ }
+    tray = new Tray(icon);
+    tray.setToolTip('Rook');
+    tray.setContextMenu(Menu.buildFromTemplate([
+      { label: 'Open Rook', click: () => { if (win && !win.isDestroyed()) { win.show(); win.focus(); } else createWindow(); } },
+      { label: 'Run Local Reach Workshop now', click: () => { runLrwTurn('manual').catch(() => {}); } },
+      { type: 'separator' },
+      { label: 'Quit Rook', click: () => { isQuitting = true; app.quit(); } },
+    ]));
+    tray.on('click', () => { if (win && !win.isDestroyed()) { win.show(); win.focus(); } else createWindow(); });
+  } catch (e) { tray = null; }
 }
 
 app.setName('Rook');
@@ -1072,6 +1248,7 @@ if (!gotSingleLock) {
 
 // Abliterated mode deletes its temp files and history when the app exits. Nothing is saved to memory.
 app.on('before-quit', () => {
+  isQuitting = true;
   if (lrwTimer) { clearInterval(lrwTimer); lrwTimer = null; }
   syncService.stop();
   stopSyncTimer();
@@ -1090,6 +1267,7 @@ app.whenReady().then(() => {
   if (!gotSingleLock) return;
   registerIpc();
   initWhatsNew();
+  createTray();
   createWindow();
   startLrwTimer();
   // Re-arm saved timers on every app start so they survive restarts.
@@ -1104,5 +1282,6 @@ app.whenReady().then(() => {
 });
 
 app.on('window-all-closed', () => {
+  if (tray) return;
   if (process.platform !== 'darwin') app.quit();
 });

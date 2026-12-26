@@ -429,6 +429,7 @@ class LrwToolbox(
             .put("address", address)
             .put("url", url)
             .put("phone", a.optString("phone", "").trim())
+            .put("contactForm", a.optString("contact_form", a.optString("contactForm", "")).trim())
             .put("gap", gap)
             .put("niche", niche)
             .put("service", service)
@@ -522,10 +523,16 @@ class LrwToolbox(
             .put("subject", subject)
             .put("text", text)
             .put("status", "pending")
+            .put("contactRoute", a.optString("contact_route", a.optString("contactRoute", "")).trim())
+            .put("contactType", a.optString("contact_type", a.optString("contactType", "")).trim())
             .put("createdAt", clock())
         drafts.put(draft)
         LrwRules.setNode(ws, LrwRules.NODE_DRAFT, "done", "Draft ready: $subject")
-        LrwRules.setNode(ws, LrwRules.NODE_APPROVAL, "done", "Draft waits for Corbin's yes on the approval card")
+        val route = draft.optString("contactRoute")
+        val approvalDetail = if (to.isBlank()) {
+            if (route.isNotBlank()) "Waiting for your yes: reach lead via $route" else "Waiting for your yes: no email or contact route yet"
+        } else "Waiting for your yes: draft to $to"
+        LrwRules.setNode(ws, LrwRules.NODE_APPROVAL, "pending", approvalDetail)
         store.save(ws)
         // Also make a real AgentMail draft in Rook's own inbox when a recipient email is known.
         var mailNote = "Saved in the workspace. No email was sent."
@@ -543,7 +550,8 @@ class LrwToolbox(
                 mailNote = "AgentMail draft was not made. The draft is saved in the workspace. No email was sent."
             }
         }
-        return ToolResult("Saved draft ${draft.optString("id")} for ${lead.ifBlank { "lead" }} · To: ${to.ifBlank { "no email yet" }} · Subject: $subject · $words words. $mailNote", true)
+        val routeNote = if (route.isNotBlank()) " · Contact route: $route" else ""
+        return ToolResult("Saved draft ${draft.optString("id")} for ${lead.ifBlank { "lead" }} · To: ${to.ifBlank { "no email yet" }}$routeNote · Subject: $subject · $words words. $mailNote", true)
     }
 
     private fun lrwNote(a: JSONObject): ToolResult {

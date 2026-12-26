@@ -89,6 +89,7 @@ object LrwRules {
             .put("lastRunDay", "")
             .put("lastRunAt", 0))
         .put("workflow", workflow())
+        .put("workflows", JSONArray().put(WorkflowRules.defaultLrwWorkflow()))
         .put("runs", JSONArray())
 
     /** Parses saved JSON and fills in any missing top-level parts. Never invents leads or sales. */
@@ -108,6 +109,7 @@ object LrwRules {
             if (out.optJSONArray("demos") == null) out.put("demos", JSONArray())
             if (out.optJSONArray("drafts") == null) out.put("drafts", JSONArray())
             if (out.optJSONArray("runs") == null) out.put("runs", JSONArray())
+            WorkflowRules.migrate(out)
             out
         } catch (e: Exception) {
             base
@@ -156,15 +158,8 @@ object LrwRules {
     }
 
     fun setNode(ws: JSONObject, nodeId: String, status: String, detail: String = "") {
-        val wf = ws.optJSONObject("workflow") ?: workflow().also { ws.put("workflow", it) }
-        val nodes = wf.optJSONArray("nodes") ?: workflowNodes().also { wf.put("nodes", it) }
-        for (i in 0 until nodes.length()) {
-            val n = nodes.optJSONObject(i) ?: continue
-            if (n.optString("id") == nodeId) {
-                n.put("status", status)
-                if (detail.isNotBlank()) n.put("detail", detail.take(180))
-            }
-        }
+        if (ws.optJSONObject("workflow") == null) ws.put("workflow", workflow())
+        WorkflowRules.setNode(ws, WorkflowRules.LRW_ID, nodeId, status, detail)
     }
 
     /** Adds a real lead. Duplicate URLs are updated, never doubled. */
@@ -334,6 +329,19 @@ class LrwStore(
             .put("demos", ws.optJSONArray("demos")?.length() ?: 0)
             .put("drafts", ws.optJSONArray("drafts")?.length() ?: 0))
         while (runs.length() > 30) runs.remove(0)
+        val wf = WorkflowRules.find(ws, WorkflowRules.LRW_ID)
+        if (wf != null) {
+            WorkflowRules.markFinished(wf, summary, now)
+            WorkflowRules.saveWorkflow(ws, wf)
+        }
+        val schedNow = ws.optJSONObject("schedule")
+        if (schedNow != null) {
+            if (trigger == "auto" || trigger == "alarm" || trigger == "service") {
+                schedNow.put("lastAutoRunAt", now)
+                schedNow.put("lastAutoResult", summary.take(240))
+            }
+            schedNow.put("lastTrigger", trigger)
+        }
         save(ws)
         return ws
     }

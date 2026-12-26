@@ -276,6 +276,7 @@ async function runLrw(runner, name, a, keys) {
         niche: clean(a.niche || '', 100),
         service: clean(a.service || 'Website', 100),
         source: clean(a.source || 'Tavily', 100),
+        contactForm: /^https?:\/\//i.test(clean(a.contact_form || a.contactForm || '', 500)) ? clean(a.contact_form || a.contactForm, 500) : '',
         foundAt: now,
       });
       Lrw.markNode(w, 'search', 'done', 'Real search results found');
@@ -323,6 +324,8 @@ async function runLrw(runner, name, a, keys) {
   if (name === 'lrw_save_draft') {
     const lead = clean(a.lead || a.business || '', 140);
     const to = clean(a.to || a.recipient || a.email || '', 200);
+    const contactRoute = clean(a.contact_route || a.contactRoute || '', 500);
+    const contactType = clean(a.contact_type || a.contactType || '', 40);
     const subject = clean(a.subject || '', 160);
     const text = String(a.text != null ? a.text : (a.body != null ? a.body : a.message) || '').trim();
     if (!subject) return result('Error: lrw_save_draft needs a subject.', false);
@@ -345,12 +348,12 @@ async function runLrw(runner, name, a, keys) {
     }
     const now = Date.now();
     const ws = await runner.lrw.update((w) => {
-      w.drafts.push({ id: `draft-${now}-${w.drafts.length + 1}`, lead, to, subject, text, status: 'pending', createdAt: now, providerDraft });
+      w.drafts.push({ id: `draft-${now}-${w.drafts.length + 1}`, lead, to, subject, text, status: 'pending', createdAt: now, providerDraft, contactRoute, contactType });
       Lrw.markNode(w, 'draft', 'done', subject);
-      Lrw.markNode(w, 'approval', 'blocked', 'Waiting for Corbin on the approval card. Nothing was sent.');
+      Lrw.markNode(w, 'approval', 'blocked', contactRoute ? `Waiting for your yes · contact route: ${contactRoute}` : 'Waiting for your yes');
     });
     if (!ws) return result(ABL_LRW, false);
-    return result(`Draft saved in Local Reach Workshop for ${to || lead || 'the lead'}. Subject: ${subject}. Nothing was sent. It waits for Corbin's approval.${providerDraft ? ' AgentMail draft: ' + providerDraft + '.' : ''}${note}`);
+    return result(`Draft saved in Local Reach Workshop for ${to || lead || 'the lead'}. Subject: ${subject}. Nothing was sent. It waits for Corbin's approval.${contactRoute ? ' Contact route: ' + contactRoute + '.' : ''}${providerDraft ? ' AgentMail draft: ' + providerDraft + '.' : ''}${note}`);
   }
   if (name === 'lrw_note') {
     const worked = clean(a.worked || '', 400);

@@ -22,25 +22,199 @@ const DEFAULT_BRIEF = {
   pitchRule: 'Say something true from the listing or page. Name one price in USD once. One ask: a short call. No hype or deadlines. Max 150 words. Opt-out line: If you would rather not hear from me, reply stop and I will not write again.',
 };
 
+const NODE_TYPES = ['search_web', 'open_page', 'read_page', 'ask_model', 'make_file', 'edit_file', 'open_demo', 'mail_draft', 'wait_yes', 'payment_link', 'save_leads'];
+const NODE_TYPE_LABELS = {
+  search_web: 'Search the web', open_page: 'Open a page', read_page: 'Read a page', ask_model: 'Ask a model',
+  make_file: 'Make a file', edit_file: 'Edit a file', open_demo: 'Open demo in browser', mail_draft: 'Write a mail draft',
+  wait_yes: 'Wait for my yes', payment_link: 'Make a payment link', save_leads: 'Save real leads',
+};
 const WORKFLOW_NODES = [
-  ['study', 'Study what LRW sells'],
-  ['pick', 'Pick service and niche'],
-  ['search', 'Search real Cleveland leads'],
-  ['save_leads', 'Save real leads'],
-  ['demo', 'Build premium demo page'],
-  ['show_demo', 'Open demo page'],
-  ['draft', 'Write outreach draft'],
-  ['approval', 'Corbin approval for any send or payment'],
-  ['payment', 'Collect payment via Stripe'],
+  ['study', 'ask_model', 'Study what LRW sells', 'Read the Local Reach Workshop memory: what it sells, prices and area.'],
+  ['pick', 'ask_model', 'Pick service and niche', 'Pick the Website service at $349 one time and one Cleveland, Ohio niche.'],
+  ['search', 'search_web', 'Search real Cleveland leads', 'Search the web for real Cleveland businesses in the niche with no site, a broken site, no booking or a slow page.'],
+  ['save_leads', 'save_leads', 'Save real leads', 'Save 3 real leads with names, addresses, links and gaps. Never invent a business.'],
+  ['demo', 'make_file', 'Build premium demo page', 'Build one real one-page demo site for the best lead from real facts only.'],
+  ['show_demo', 'open_demo', 'Open demo page', 'Open the demo page in the browser.'],
+  ['draft', 'mail_draft', 'Write outreach draft', 'Write the outreach message (150 words or less) and save it for approval. Nothing is sent.'],
+  ['approval', 'wait_yes', 'Corbin approval for any send or payment', 'Wait for your yes on the approval card before any send or payment.'],
+  ['payment', 'payment_link', 'Collect payment via Stripe', 'Make a Stripe payment link for $349 only after your yes.'],
 ];
-
+const LEGACY_TO_MESH = { pending: 'waiting', blocked: 'waiting', waiting: 'waiting', running: 'running', done: 'done', failed: 'failed', skipped: 'skipped' };
+function meshStatus(s) { return LEGACY_TO_MESH[String(s || 'waiting')] || 'waiting'; }
+function defaultWorkflowNode([id, type, label, instruction]) {
+  return { id, type, label, instruction, enabled: true, status: 'waiting', detail: '', lastMs: 0, stepIndex: -1 };
+}
 function defaultWorkflow() {
+  const nodes = WORKFLOW_NODES.map(defaultWorkflowNode);
   return {
-    id: 'money-loop',
-    name: 'First money loop',
-    nodes: WORKFLOW_NODES.map(([id, label]) => ({ id, label, status: id === 'approval' ? 'pending' : 'pending', detail: '' })),
+    id: 'money-loop', name: 'First money loop', enabled: true,
+    trigger: { type: 'daily', time: DEFAULT_TIME, hours: 4 },
+    nodes,
     links: WORKFLOW_NODES.slice(1).map((n, i) => ({ from: WORKFLOW_NODES[i][0], to: n[0] })),
+    lastRunAt: 0, lastResult: '',
   };
+}
+function makeWorkflow(id, name, trigger = {}) {
+  const wf = defaultWorkflow();
+  wf.id = cleanId(id || ('wf-' + Date.now()));
+  wf.name = cleanText(name || 'New workflow', 90) || 'New workflow';
+  wf.trigger = normalizeTrigger(trigger);
+  wf.nodes = [defaultWorkflowNode(['step_1', 'search_web', 'Search the web', 'Search for something real.'])];
+  wf.links = [];
+  wf.lastRunAt = 0; wf.lastResult = '';
+  return wf;
+}
+function cleanId(v) { return String(v == null ? '' : v).toLowerCase().replace(/[^a-z0-9_-]+/g, '-').replace(/^-+|-+$/g, '').slice(0, 60) || 'workflow'; }
+function normalizeTrigger(t) {
+  const o = t && typeof t === 'object' ? t : {};
+  const type = ['daily', 'hours', 'open', 'manual'].includes(o.type) ? o.type : 'manual';
+  return {
+    type,
+    time: /^([01]\d|2[0-3]):[0-5]\d$/.test(String(o.time || '')) ? String(o.time) : DEFAULT_TIME,
+    hours: Math.max(1, Math.min(24, Math.round(Number(o.hours) || 4))),
+  };
+}
+function normalizeWorkflow(wf, now = Date.now()) {
+  const o = wf && typeof wf === 'object' ? wf : {};
+  const def = defaultWorkflow();
+  const src = Array.isArray(o.nodes) ? o.nodes : def.nodes;
+  const nodes = src.filter((n) => n && typeof n === 'object').map((n, i) => ({
+    id: cleanText(n.id || ('step_' + (i + 1)), 60),
+    type: NODE_TYPES.includes(n.type) ? n.type : 'search_web',
+    label: cleanText(n.label || NODE_TYPE_LABELS[n.type] || 'Step', 80) || 'Step',
+    instruction: cleanText(n.instruction || n.text || '', 600),
+    enabled: n.enabled !== false,
+    status: meshStatus(n.status),
+    detail: cleanText(n.detail || '', 200),
+    lastMs: Math.max(0, Number(n.lastMs) || 0),
+    stepIndex: Number.isFinite(Number(n.stepIndex)) ? Number(n.stepIndex) : -1,
+  }));
+  const ids = new Set(nodes.map((n) => n.id));
+  let links = (Array.isArray(o.links) ? o.links : []).map((l) => ({ from: cleanText(l && l.from, 60), to: cleanText(l && l.to, 60) })).filter((l) => l.from && l.to && ids.has(l.from) && ids.has(l.to));
+  if (!links.length && nodes.length > 1) links = nodes.slice(1).map((n, i) => ({ from: nodes[i].id, to: n.id }));
+  return {
+    id: cleanId(o.id || def.id),
+    name: cleanText(o.name || def.name, 90) || def.name,
+    enabled: o.enabled !== false,
+    trigger: normalizeTrigger(o.trigger),
+    nodes, links,
+    lastRunAt: Number(o.lastRunAt) || 0,
+    lastResult: cleanText(o.lastResult || '', 400),
+    updatedAt: Number(o.updatedAt) || now,
+  };
+}
+function defaultWorkflows(now = Date.now()) { return [normalizeWorkflow(defaultWorkflow(), now)]; }
+function listWorkflows(ws) {
+  const w = ws && typeof ws === 'object' ? ws : defaultWorkspace();
+  return Array.isArray(w.workflows) && w.workflows.length ? w.workflows : defaultWorkflows();
+}
+function addWorkflow(ws, wf) {
+  if (!ws || typeof ws !== 'object') return null;
+  if (!Array.isArray(ws.workflows)) ws.workflows = defaultWorkflows();
+  const next = normalizeWorkflow(wf || makeWorkflow());
+  if (ws.workflows.some((x) => x.id === next.id)) next.id = next.id + '-' + (ws.workflows.length + 1);
+  ws.workflows.push(next);
+  return next;
+}
+function updateWorkflow(ws, id, patch) {
+  if (!ws || typeof ws !== 'object') return null;
+  if (!Array.isArray(ws.workflows)) ws.workflows = defaultWorkflows();
+  const idx = ws.workflows.findIndex((x) => x.id === id);
+  if (idx < 0) return null;
+  const next = normalizeWorkflow({ ...ws.workflows[idx], ...(patch || {}), id: ws.workflows[idx].id });
+  ws.workflows[idx] = next;
+  if (next.id === 'money-loop') syncLegacyWorkflow(ws, next);
+  return next;
+}
+function deleteWorkflow(ws, id) {
+  if (!ws || !Array.isArray(ws.workflows) || id === 'money-loop') return false;
+  const before = ws.workflows.length;
+  ws.workflows = ws.workflows.filter((x) => x.id !== id);
+  return ws.workflows.length !== before;
+}
+function syncLegacyWorkflow(ws, wf) {
+  if (!ws || !wf || wf.id !== 'money-loop') return;
+  const legacyToJava = { waiting: 'pending' };
+  ws.workflow = {
+    id: 'money-loop', name: wf.name,
+    nodes: wf.nodes.map((n) => ({ id: n.id, label: n.label, status: n.status === 'waiting' ? (n.type === 'wait_yes' ? 'blocked' : 'pending') : n.status, detail: n.detail })),
+    links: wf.links.map((l) => ({ from: l.from, to: l.to })),
+  };
+}
+function addNode(wf, type = 'search_web', label = '') {
+  if (!wf) return null;
+  const n = wf.nodes.length + 1;
+  const id = 'step_' + n;
+  const node = defaultWorkflowNode([id, NODE_TYPES.includes(type) ? type : 'search_web', label || NODE_TYPE_LABELS[type] || 'Step', '']);
+  wf.nodes.push(node);
+  if (wf.nodes.length > 1) wf.links.push({ from: wf.nodes[wf.nodes.length - 2].id, to: id });
+  return node;
+}
+function removeNode(wf, id) {
+  if (!wf || wf.nodes.length <= 1) return false;
+  wf.nodes = wf.nodes.filter((n) => n.id !== id);
+  wf.links = wf.links.filter((l) => l.from !== id && l.to !== id);
+  return true;
+}
+function moveNode(wf, id, dir) {
+  if (!wf) return false;
+  const i = wf.nodes.findIndex((n) => n.id === id);
+  const j = i + (dir < 0 ? -1 : 1);
+  if (i < 0 || j < 0 || j >= wf.nodes.length) return false;
+  const tmp = wf.nodes[i]; wf.nodes[i] = wf.nodes[j]; wf.nodes[j] = tmp;
+  rebuildChain(wf);
+  return true;
+}
+function toggleNode(wf, id, enabled) {
+  if (!wf) return false;
+  const n = wf.nodes.find((x) => x.id === id);
+  if (!n) return false;
+  n.enabled = typeof enabled === 'boolean' ? enabled : !n.enabled;
+  return true;
+}
+function rebuildChain(wf) {
+  const ids = wf.nodes.map((n) => n.id);
+  wf.links = ids.slice(1).map((id, i) => ({ from: ids[i], to: id }));
+}
+function setWorkflowNode(ws, wfId, nodeId, status, detail = '', lastMs = null, stepIndex = null) {
+  if (!ws || typeof ws !== 'object') return false;
+  if (!Array.isArray(ws.workflows)) ws.workflows = defaultWorkflows();
+  const wf = ws.workflows.find((x) => x.id === wfId) || (wfId === 'money-loop' ? ws.workflows[0] : null);
+  if (!wf) return false;
+  const n = wf.nodes.find((x) => x.id === nodeId);
+  if (!n) return false;
+  n.status = meshStatus(status);
+  if (detail) n.detail = cleanText(detail, 200);
+  if (lastMs != null) n.lastMs = Math.max(0, Number(lastMs) || 0);
+  if (stepIndex != null) n.stepIndex = Number(stepIndex);
+  wf.updatedAt = Date.now();
+  if (wf.id === 'money-loop') syncLegacyWorkflow(ws, wf);
+  return true;
+}
+const TOOL_TO_NODE = {
+  web_search: 'search', lrw_save_lead: 'save_leads', lrw_make_demo: 'demo', lrw_open_demo: 'show_demo',
+  lrw_save_draft: 'draft', mail_draft: 'draft', mail_send: 'approval', stripe_payment_link: 'payment',
+  lrw_workspace_read: 'study', lrw_note: 'study',
+};
+function mapToolToNode(toolName) { return TOOL_TO_NODE[String(toolName || '')] || ''; }
+/** Layout in reading order: rows of cols boxes, no overlaps. Computed once per size/workflow change. */
+function layoutNodes(nodes, width = 820, opts = {}) {
+  const list = Array.isArray(nodes) ? nodes : [];
+  const w = Math.max(240, Number(width) || 820);
+  const cols = opts.cols || (w < 500 ? 2 : (w < 760 ? 2 : 3));
+  const pad = opts.pad != null ? opts.pad : 14;
+  const gapX = opts.gapX != null ? opts.gapX : 26;
+  const gapY = opts.gapY != null ? opts.gapY : 30;
+  const nodeH = opts.nodeH != null ? opts.nodeH : 78;
+  const nodeW = Math.floor((w - pad * 2 - gapX * (cols - 1)) / cols);
+  const pos = new Map();
+  list.forEach((n, i) => {
+    const row = Math.floor(i / cols);
+    const col = i % cols;
+    pos.set(n.id, { x: pad + col * (nodeW + gapX), y: pad + row * (nodeH + gapY), w: nodeW, h: nodeH, row, col, index: i });
+  });
+  const rows = Math.ceil(list.length / cols);
+  return { width: w, height: pad * 2 + rows * nodeH + Math.max(0, rows - 1) * gapY, cols, nodeW, nodeH, positions: pos };
 }
 
 function defaultWorkspace(now = Date.now()) {
@@ -56,6 +230,7 @@ function defaultWorkspace(now = Date.now()) {
     drafts: [],
     schedule: { enabled: true, time: DEFAULT_TIME, lastRunDay: '', lastRunAt: 0 },
     workflow: defaultWorkflow(),
+    workflows: defaultWorkflows(now),
     runs: [],
   };
 }
@@ -102,6 +277,7 @@ function normalize(raw, now = Date.now()) {
     niche: cleanText(x.niche, 100),
     service: cleanText(x.service, 100),
     source: cleanText(x.source, 100),
+    contactForm: cleanText(x.contactForm || '', 500),
     foundAt: Number(x.foundAt) || 0,
   })).filter((x) => x.name) : [];
   ws.demos = Array.isArray(o.demos) ? o.demos.filter((x) => x && typeof x === 'object').map((x, i) => ({
@@ -120,6 +296,8 @@ function normalize(raw, now = Date.now()) {
     status: cleanText(x.status || 'pending', 30),
     createdAt: Number(x.createdAt) || 0,
     providerDraft: cleanText(x.providerDraft, 160),
+    contactRoute: cleanText(x.contactRoute || x.phone || '', 500),
+    contactType: cleanText(x.contactType || '', 40),
   })) : [];
   const s = o.schedule && typeof o.schedule === 'object' ? o.schedule : {};
   ws.schedule = {
@@ -127,19 +305,31 @@ function normalize(raw, now = Date.now()) {
     time: /^\d{2}:\d{2}$/.test(String(s.time || '')) ? String(s.time) : DEFAULT_TIME,
     lastRunDay: cleanText(s.lastRunDay, 20),
     lastRunAt: Number(s.lastRunAt) || 0,
+    lastAutoAt: Number(s.lastAutoAt) || 0,
+    lastAutoResult: cleanText(s.lastAutoResult || '', 300),
   };
-  const wf = o.workflow && typeof o.workflow === 'object' ? o.workflow : {};
-  const def = defaultWorkflow();
-  const nodes = Array.isArray(wf.nodes) ? wf.nodes : def.nodes;
-  ws.workflow = {
-    id: cleanText(wf.id || def.id, 60),
-    name: cleanText(wf.name || def.name, 100),
-    nodes: def.nodes.map((d) => {
-      const got = nodes.find((n) => n && n.id === d.id);
-      return { id: d.id, label: cleanText((got && got.label) || d.label, 120), status: ['pending', 'running', 'done', 'blocked'].includes(got && got.status) ? got.status : 'pending', detail: cleanText((got && got.detail) || '', 300) };
-    }),
-    links: (Array.isArray(wf.links) && wf.links.length ? wf.links : def.links).map((l) => ({ from: cleanText(l.from, 60), to: cleanText(l.to, 60) })).filter((l) => l.from && l.to),
-  };
+  const defWf = defaultWorkflow();
+  const rawList = Array.isArray(o.workflows) && o.workflows.length ? o.workflows : null;
+  ws.workflows = rawList ? rawList.filter((x) => x && typeof x === 'object').map((x) => normalizeWorkflow(x, now)) : defaultWorkflows(now);
+  if (!ws.workflows.some((w) => w.id === 'money-loop')) ws.workflows.unshift(normalizeWorkflow({ ...defWf, ...(o.workflow && typeof o.workflow === 'object' ? o.workflow : {}) }, now));
+  // Migrate old piece 27 workspace.workflow (nodes/links) into money-loop if workflows were absent.
+  const legacy = o.workflow && typeof o.workflow === 'object' ? o.workflow : null;
+  if (!rawList && legacy && Array.isArray(legacy.nodes) && legacy.nodes.length) {
+    const ml = ws.workflows.find((w) => w.id === 'money-loop');
+    ml.name = cleanText(legacy.name || ml.name, 90) || ml.name;
+    ml.nodes = legacy.nodes.filter((n) => n && typeof n === 'object').map((n, i) => {
+      const base = ml.nodes.find((x) => x.id === n.id) || ml.nodes[i] || defaultWorkflowNode(['step_' + (i + 1), 'search_web', 'Step', '']);
+      return { ...base, id: cleanText(n.id || base.id, 60), label: cleanText(n.label || base.label, 80), status: meshStatus(n.status), detail: cleanText(n.detail || '', 200) };
+    });
+    if (Array.isArray(legacy.links) && legacy.links.length) ml.links = legacy.links.map((l) => ({ from: cleanText(l.from, 60), to: cleanText(l.to, 60) })).filter((l) => l.from && l.to);
+    else ml.links = ml.nodes.slice(1).map((n, i) => ({ from: ml.nodes[i].id, to: n.id }));
+  }
+  const moneyWf = ws.workflows.find((w) => w.id === 'money-loop');
+  ws.workflow = moneyWf ? {
+    id: 'money-loop', name: moneyWf.name,
+    nodes: moneyWf.nodes.map((n) => ({ id: n.id, label: n.label, status: n.status === 'waiting' ? (n.type === 'wait_yes' ? 'blocked' : 'pending') : n.status, detail: n.detail })),
+    links: moneyWf.links.map((l) => ({ from: l.from, to: l.to })),
+  } : { id: 'money-loop', name: defWf.name, nodes: defWf.nodes.map((n) => ({ id: n.id, label: n.label, status: 'pending', detail: '' })), links: defWf.links };
   ws.runs = Array.isArray(o.runs) ? o.runs.filter((x) => x && typeof x === 'object').slice(-30).map((x) => ({
     at: Number(x.at) || 0,
     trigger: cleanText(x.trigger || 'manual', 40),
@@ -169,16 +359,33 @@ function isDue(ws, now = Date.now()) {
   return localTime(now) >= ws.schedule.time;
 }
 
+function triggerLine(wf) {
+  const t = (wf && wf.trigger) ? wf.trigger : (wf || {});
+  if (t.type === 'daily') return `Daily at ${t.time || DEFAULT_TIME}`;
+  if (t.type === 'hours') return `Every ${t.hours || 4} hours`;
+  if (t.type === 'open') return 'On open';
+  return 'Manual';
+}
 function autoStartLine(ws) {
   return `Local Reach Workshop started on its own: daily run at ${(ws && ws.schedule && ws.schedule.time) || DEFAULT_TIME}.`;
 }
 
 function markNode(ws, id, status, detail = '') {
-  if (!ws || !ws.workflow || !Array.isArray(ws.workflow.nodes)) return;
+  if (!ws) return;
+  if (!ws.workflow || !Array.isArray(ws.workflow.nodes)) ws.workflow = defaultWorkflow();
   const n = ws.workflow.nodes.find((x) => x.id === id);
-  if (!n) return;
-  n.status = status;
-  if (detail) n.detail = cleanText(detail, 300);
+  if (n) { n.status = status; if (detail) n.detail = cleanText(detail, 300); }
+  if (!Array.isArray(ws.workflows)) ws.workflows = defaultWorkflows();
+  const ml = ws.workflows.find((w) => w.id === 'money-loop');
+  if (ml) {
+    const m = ml.nodes.find((x) => x.id === id);
+    if (m) {
+      m.status = meshStatus(status);
+      if (detail) m.detail = cleanText(detail, 200);
+      if (m.type === 'wait_yes' && m.status === 'waiting') m.detail = /Waiting for your yes/i.test(detail) ? cleanText(detail, 200) : 'Waiting for your yes';
+    }
+    ml.updatedAt = Date.now();
+  }
 }
 
 function moneyView(ws) {
@@ -434,6 +641,17 @@ class LrwWorkspace {
     return { ok: true, workspace: ws };
   }
 
+  async recordWorkflowRun(id, summary = '', ms = 0) {
+    if (this.off()) return null;
+    return this.update((ws) => {
+      const wf = (ws.workflows || []).find((x) => x.id === id);
+      if (!wf) return;
+      wf.lastRunAt = Date.now();
+      wf.lastResult = String(summary || '').slice(0, 400);
+      wf.updatedAt = Date.now();
+    });
+  }
+
   async recordRun({ trigger = 'manual', summary = '' } = {}) {
     if (this.off()) return null;
     const now = this.clock();
@@ -445,12 +663,16 @@ class LrwWorkspace {
         leads: ws.leads.length, demos: ws.demos.length, drafts: ws.drafts.length,
       });
       if (ws.runs.length > 30) ws.runs = ws.runs.slice(-30);
+      if (trigger === 'auto') { ws.schedule.lastAutoAt = now; ws.schedule.lastAutoResult = String(summary || '').slice(0, 300); }
+      const ml = Array.isArray(ws.workflows) ? ws.workflows.find((x) => x.id === 'money-loop') : null;
+      if (ml) { ml.lastRunAt = now; ml.lastResult = String(summary || '').slice(0, 400); ml.updatedAt = now; }
     });
   }
 }
 
 module.exports = {
-  LRW_RECORD_ID, DEFAULT_TIME, DEFAULT_BRIEF, defaultWorkspace, defaultWorkflow, normalize,
+  LRW_RECORD_ID, DEFAULT_TIME, DEFAULT_BRIEF, NODE_TYPES, NODE_TYPE_LABELS, meshStatus, defaultWorkspace, defaultWorkflow, defaultWorkflows, makeWorkflow, normalizeWorkflow, listWorkflows, addWorkflow, updateWorkflow, deleteWorkflow, syncLegacyWorkflow, addNode, removeNode, moveNode, toggleNode, rebuildChain, setWorkflowNode, mapToolToNode, layoutNodes, triggerLine, normalize,
+  cleanText,
   localDay, localTime, isDue, autoStartLine, markNode, moneyView, summaryText, slugify,
   buildDemoHtml, LrwWorkspace,
 };

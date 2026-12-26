@@ -35,6 +35,7 @@ let updateState = null;
 let updateDismissed = false;
 let updateDismissedVersion = '';
 let whatsNewState = { show: false, version: '', title: '', notes: [] };
+let wfState = { list: [], selectedId: 'money-loop', detailId: '', edit: null, layout: null, layoutKey: '', canvas: null, poll: null, raf: null };
 
 function el(tag, cls, text) {
   const n = document.createElement(tag);
@@ -72,9 +73,11 @@ function applyMode(modeName) {
   // Abliterated never shows the update card or the What's new card.
   if (typeof renderUpdate === 'function') renderUpdate();
   if (typeof renderWhatsNew === 'function') renderWhatsNew();
-  const wtab = document.querySelector('.tab-btn[data-view="workshop"]');
-  if (wtab) wtab.classList.toggle('hidden', abl);
-  if (abl && currentView === 'workshop') showView('chat');
+  for (const name of ['workshop', 'workflows']) {
+    const tab = document.querySelector('.tab-btn[data-view="' + name + '"]');
+    if (tab) tab.classList.toggle('hidden', abl);
+    if (abl && currentView === name) showView('chat');
+  }
   $('attachStatus').classList.toggle('hidden', pendingAttachments.length === 0);
   renderAttachStatus();
 }
@@ -544,7 +547,7 @@ async function openBotChat(botId) {
   if (!r.ok) { toast(r.error || 'Could not open that bot chat.'); return; }
   botChat = r;
   currentView = 'botChat';
-  for (const v of ['chat', 'memory', 'settings', 'botChat', 'timers', 'workshop']) {
+  for (const v of ['chat', 'memory', 'settings', 'botChat', 'timers', 'workshop', 'workflows']) {
     $(v + 'View').classList.toggle('hidden', v !== 'botChat');
   }
   document.querySelectorAll('.tab-btn').forEach((b) => b.classList.remove('active'));
@@ -726,6 +729,7 @@ function handleEvent(ev) {
     scrollToBottom();
   } else if (ev.type === 'lrwUpdated') {
     if (currentView === 'workshop') renderWorkshop();
+    if (currentView === 'workflows') refreshWorkflowLive();
   } else if (ev.type === 'done') {
     if (live && live.step) live = null;
     if (live && !live.t.textContent.trim()) { live.row.remove(); live = null; }
@@ -791,7 +795,7 @@ async function switchMode(target) {
 
 function showView(view) {
   currentView = view;
-  for (const v of ['chat', 'memory', 'settings', 'botChat', 'timers', 'workshop']) {
+  for (const v of ['chat', 'memory', 'settings', 'botChat', 'timers', 'workshop', 'workflows']) {
     $(v + 'View').classList.toggle('hidden', v !== view);
   }
   if (view !== 'botChat') { botChat = null; }
@@ -802,6 +806,9 @@ function showView(view) {
   if (view === 'settings') renderSettings();
   if (view === 'timers') renderTimers();
   if (view === 'workshop') renderWorkshop();
+  if (view === 'workflows') renderWorkflows();
+  if (view !== 'workflows' && wfState.poll) { clearInterval(wfState.poll); wfState.poll = null; }
+  if (view !== 'workflows' && wfState.raf) { cancelAnimationFrame(wfState.raf); wfState.raf = null; }
 }
 
 async function renderWorkshop() {
@@ -870,7 +877,9 @@ async function renderWorkshop() {
   srow.appendChild(runBtn);
   sched.appendChild(srow);
   const lastDay = ws.schedule && ws.schedule.lastRunDay ? `Last run day: ${ws.schedule.lastRunDay}.` : 'No run has finished yet.';
-  sched.appendChild(el('div', 'muted', `Starts by itself once a day at the chosen time when Rook is open, idle and online. Never while another turn runs, never on a cold start without network, never in Abliterated mode. ${lastDay}`));
+  const lastAuto = ws.schedule && ws.schedule.lastAutoAt ? `Last automatic run: ${fmtDate(ws.schedule.lastAutoAt)} — ${String(ws.schedule.lastAutoResult || '').slice(0, 180)}` : 'Last automatic run: none yet.';
+  sched.appendChild(el('div', 'muted', `Starts by itself once a day at the chosen time. Rook keeps running in the tray when you close the window, and Start with Windows in Settings lets the daily run happen without opening Rook. Never during another turn, never without network, never in Abliterated mode. ${lastDay}`));
+  sched.appendChild(el('div', 'muted', lastAuto));
   body.appendChild(sched);
   // Leads
   body.appendChild(el('div', 'page-section-title', `Leads found (${(ws.leads || []).length})`));
@@ -892,7 +901,12 @@ async function renderWorkshop() {
   // Workflow nodes + links
   body.appendChild(el('div', 'page-section-title', 'Workflow mesh (nodes and links)'));
   const wcard = el('div', 'card');
-  wcard.appendChild(el('div', 'muted', `${ws.workflow.name} · ${ws.workflow.nodes.length} nodes · ${ws.workflow.links.length} links · canvas drawing comes in piece 28`));
+  const openMeshBtn = el('button', 'primary-btn', 'Open visual mesh and workflows');
+  openMeshBtn.type = 'button';
+  openMeshBtn.id = 'openWorkflowsBtn';
+  openMeshBtn.onclick = () => showView('workflows');
+  wcard.appendChild(openMeshBtn);
+  wcard.appendChild(el('div', 'muted', `${ws.workflow.name} · ${ws.workflow.nodes.length} nodes · ${ws.workflow.links.length} links`));
   for (const n of ws.workflow.nodes) {
     const row = el('div', 'lrw-node ' + n.status);
     row.appendChild(el('span', 'dot', n.status === 'done' ? '●' : n.status === 'blocked' ? '◐' : '○'));
@@ -925,9 +939,10 @@ async function renderWorkshop() {
   for (const d of (ws.drafts || [])) {
     const c = el('div', 'card');
     c.appendChild(el('h3', null, d.subject || '(no subject)'));
-    c.appendChild(el('div', 'muted', `To: ${d.to || '(no public email found — call instead)'} · ${d.lead || ''} · Status: ${d.status || 'pending'}`));
+    c.appendChild(el('div', 'muted', `To: ${d.to || '(no public email yet)'} · ${d.lead || ''} · Status: ${d.status || 'pending'}`));
+    if (d.contactRoute) c.appendChild(el('div', 'muted', `Real contact route (${d.contactType || 'contact'}): ${d.contactRoute}`));
     c.appendChild(el('pre', 'lrw-draft-text', d.text || ''));
-    if ((d.status || 'pending') !== 'sent') {
+    if ((d.status || 'pending') !== 'sent' && (d.status || 'pending') !== 'ready_to_contact') {
       const send = el('button', 'mini-btn', 'Approve & send');
       send.type = 'button';
       send.onclick = async () => {
@@ -939,7 +954,7 @@ async function renderWorkshop() {
       c.appendChild(send);
       c.appendChild(el('span', 'muted', '  Shows the approval card first. Nothing is sent without your yes.'));
     } else {
-      c.appendChild(el('div', 'muted', 'Sent after approval.'));
+      c.appendChild(el('div', 'muted', d.status === 'ready_to_contact' ? 'Approved for contact only. Nothing was sent.' : 'Sent after approval.'));
     }
     body.appendChild(c);
   }
@@ -961,6 +976,422 @@ async function renderWorkshop() {
   }
   const fileLine = el('div', 'muted', `Workspace file: ${r.file || ''}`);
   body.appendChild(fileLine);
+}
+
+
+/* ---------- Piece 28: workflows, mesh canvas and builder ---------- */
+const WF_TYPES = ['search_web', 'open_page', 'read_page', 'ask_model', 'make_file', 'edit_file', 'open_demo', 'mail_draft', 'wait_yes', 'payment_link', 'save_leads'];
+const WF_TYPE_LABELS = {
+  search_web: 'Search the web', open_page: 'Open a page', read_page: 'Read a page', ask_model: 'Ask a model',
+  make_file: 'Make a file', edit_file: 'Edit a file', open_demo: 'Open demo in browser', mail_draft: 'Write a mail draft',
+  wait_yes: 'Wait for my yes', payment_link: 'Make a payment link', save_leads: 'Save real leads',
+};
+function wfCss(name, fallback) {
+  try { const v = getComputedStyle(document.body).getPropertyValue(name).trim(); return v || fallback; } catch (e) { return fallback; }
+}
+function wfTriggerLine(t) {
+  const x = t || {};
+  if (x.type === 'daily') return `Daily at ${x.time || '09:00'}`;
+  if (x.type === 'hours') return `Every ${x.hours || 4} hours`;
+  if (x.type === 'open') return 'On open';
+  return 'Manual';
+}
+function wfSelected() {
+  const id = wfState.selectedId;
+  return wfState.list.find((w) => w.id === id) || wfState.list[0] || null;
+}
+function wfClone(o) { return JSON.parse(JSON.stringify(o)); }
+
+async function renderWorkflows() {
+  const body = $('workflowsBody');
+  if (!body) return;
+  body.innerHTML = '';
+  body.appendChild(el('div', 'page-lead', 'Set up workflows from plain steps and watch the mesh light up while a run goes. Local Reach Workshop is the default workflow and can be edited the same way. Nothing is sent and no charge is made without your yes.'));
+  if (mode === 'ABLITERATED') {
+    body.appendChild(el('div', 'card', 'Abliterated mode: workflows and Local Reach Workshop are off. Nothing is read or written.'));
+    return;
+  }
+  const r = await window.rook.workflowsGet();
+  if (!r || r.off) {
+    body.appendChild(el('div', 'card', (r && r.line) || 'Workflows are off. Nothing is read or written.'));
+    return;
+  }
+  wfState.list = r.workflows || [];
+  if (!wfState.list.some((w) => w.id === wfState.selectedId)) wfState.selectedId = wfState.list[0] ? wfState.list[0].id : 'money-loop';
+  const sel = wfSelected();
+
+  body.appendChild(el('div', 'page-section-title', `Workflows (${wfState.list.length})`));
+  const newBtn = el('button', 'primary-btn', 'New workflow');
+  newBtn.type = 'button'; newBtn.id = 'wfNewBtn';
+  newBtn.onclick = () => {
+    wfState.edit = { id: '', name: 'New workflow', enabled: true, trigger: { type: 'manual', time: '09:00', hours: 4 }, nodes: [{ id: 'step_1', type: 'search_web', label: 'Search the web', instruction: '', enabled: true, status: 'waiting', detail: '', lastMs: 0, stepIndex: -1 }], links: [], lastRunAt: 0, lastResult: '' };
+    renderWorkflows();
+  };
+  body.appendChild(newBtn);
+  for (const wf of wfState.list) {
+    const c = el('div', 'card wf-card' + (sel && sel.id === wf.id ? ' selected' : ''));
+    c.dataset.wfId = wf.id;
+    c.appendChild(el('h3', null, wf.name));
+    c.appendChild(el('div', 'muted', `${wfTriggerLine(wf.trigger)} · ${wf.nodes.length} steps · ${wf.enabled ? 'On' : 'Off'}`));
+    c.appendChild(el('div', 'muted', wf.lastRunAt ? `Last run ${fmtDate(wf.lastRunAt)} — ${wf.lastResult || 'finished'}` : 'Last run: never yet'));
+    const row = el('div', 'card-actions wf-actions');
+    const run = el('button', 'primary-btn', 'Run now'); run.type = 'button'; run.dataset.action = 'wf-run'; run.dataset.id = wf.id;
+    run.onclick = async () => {
+      run.disabled = true;
+      toast('Workflow started: ' + wf.name);
+      try {
+        const res = await window.rook.workflowRun(wf.id);
+        if (res && !res.ok) toast(res.error || 'Could not start the workflow.');
+        else if (res && res.summary) toast('Finished: ' + String(res.summary).slice(0, 120));
+      } catch (e) { toast('Workflow failed to start.'); }
+      run.disabled = false;
+      refreshWorkflowLive();
+    };
+    row.appendChild(run);
+    const edit = el('button', 'mini-btn', 'Edit'); edit.type = 'button'; edit.dataset.action = 'wf-edit'; edit.dataset.id = wf.id;
+    edit.onclick = () => { wfState.edit = wfClone(wf); wfState.selectedId = wf.id; renderWorkflows(); };
+    row.appendChild(edit);
+    const mesh = el('button', 'mini-btn', 'Mesh'); mesh.type = 'button'; mesh.dataset.action = 'wf-mesh'; mesh.dataset.id = wf.id;
+    mesh.onclick = () => { wfState.selectedId = wf.id; wfState.detailId = ''; wfState.layoutKey = ''; renderWorkflows(); const cv = $('workflowCanvas'); if (cv) cv.scrollIntoView({ block: 'center' }); };
+    row.appendChild(mesh);
+    const tog = el('button', 'mini-btn', wf.enabled ? 'Turn off' : 'Turn on'); tog.type = 'button'; tog.dataset.action = 'wf-toggle'; tog.dataset.id = wf.id;
+    tog.onclick = async () => { const res = await window.rook.workflowToggle(wf.id, !wf.enabled); if (!res.ok) toast(res.error || 'Could not change the workflow.'); renderWorkflows(); };
+    row.appendChild(tog);
+    if (wf.id !== 'money-loop') {
+      const del = el('button', 'mini-btn', 'Delete'); del.type = 'button'; del.dataset.action = 'wf-delete'; del.dataset.id = wf.id;
+      del.onclick = async () => { const res = await window.rook.workflowDelete(wf.id); if (!res.ok) toast(res.error || 'Could not delete the workflow.'); else { wfState.selectedId = 'money-loop'; } renderWorkflows(); };
+      row.appendChild(del);
+    }
+    c.appendChild(row);
+    body.appendChild(c);
+  }
+
+  body.appendChild(el('div', 'page-section-title', 'Workflow mesh'));
+  const selLine = el('div', 'muted', sel ? `${sel.name} · ${wfTriggerLine(sel.trigger)} · ${sel.nodes.length} nodes` : 'No workflow selected.');
+  body.appendChild(selLine);
+  const canvasCard = el('div', 'card wf-mesh-card');
+  const canvas = document.createElement('canvas');
+  canvas.id = 'workflowCanvas';
+  canvas.className = 'wf-canvas';
+  canvasCard.appendChild(canvas);
+  const detail = el('div', 'wf-detail hidden'); detail.id = 'wfDetail';
+  canvasCard.appendChild(detail);
+  body.appendChild(canvasCard);
+  const legend = el('div', 'wf-legend');
+  for (const [label, cls] of [['Waiting', 'waiting'], ['Running', 'running'], ['Done', 'done'], ['Failed', 'failed'], ['Skipped', 'skipped']]) {
+    const item = el('span', 'wf-legend-item'); item.appendChild(el('span', 'wf-legend-dot ' + cls)); item.appendChild(el('span', null, label)); legend.appendChild(item);
+  }
+  body.appendChild(legend);
+  wfState.canvas = canvas;
+  wfState.detail = detail;
+  wfState.layout = null; wfState.layoutKey = '';
+  if (sel) {
+    const avail = body.clientWidth || 840;
+    const width = Math.max(300, Math.min(840, avail));
+    const key = sel.id + '|' + width + '|' + sel.nodes.map((n) => n.id).join(',');
+    const layout = await window.rook.workflowLayout(sel.nodes, width, { pad: 14, gapX: 24, gapY: 28, nodeH: 76 });
+    wfState.layout = layout; wfState.layoutKey = key; wfState.layoutW = width;
+    const dpr = window.devicePixelRatio || 1;
+    canvas.style.width = width + 'px';
+    canvas.style.height = layout.height + 'px';
+    canvas.width = Math.round(width * dpr);
+    canvas.height = Math.round(layout.height * dpr);
+    canvas.onclick = (ev) => {
+      const rect = canvas.getBoundingClientRect();
+      const x = (ev.clientX - rect.left) * (width / rect.width);
+      const y = (ev.clientY - rect.top) * (layout.height / rect.height);
+      let hit = '';
+      for (const n of sel.nodes) {
+        const p = layout.positions.get(n.id);
+        if (p && x >= p.x && x <= p.x + p.w && y >= p.y && y <= p.y + p.h) { hit = n.id; break; }
+      }
+      wfState.detailId = hit;
+      updateWfDetail();
+      drawWorkflowMesh();
+    };
+    drawWorkflowMesh();
+    updateWfDetail();
+    ensureWfAnimation();
+  }
+  if (!wfState.poll) wfState.poll = setInterval(refreshWorkflowLive, 550);
+
+  if (wfState.edit) {
+    body.appendChild(el('div', 'page-section-title', wfState.edit.id ? 'Edit workflow' : 'New workflow'));
+    body.appendChild(renderWorkflowBuilder());
+  }
+}
+
+function updateWfDetail() {
+  const box = wfState.detail;
+  const wf = wfSelected();
+  if (!box) return;
+  box.innerHTML = '';
+  if (!wf || !wfState.detailId) { box.classList.add('hidden'); return; }
+  const n = wf.nodes.find((x) => x.id === wfState.detailId);
+  if (!n) { box.classList.add('hidden'); return; }
+  box.classList.remove('hidden');
+  box.dataset.nodeId = n.id;
+  box.appendChild(el('div', 'wf-detail-type', WF_TYPE_LABELS[n.type] || n.type));
+  box.appendChild(el('h3', null, n.label));
+  box.appendChild(el('div', 'muted', n.enabled ? 'Step is on.' : 'Step is turned off.'));
+  if (n.instruction) box.appendChild(el('div', 'wf-detail-row', 'Instruction: ' + n.instruction));
+  box.appendChild(el('div', 'wf-detail-row', 'Last result: ' + (n.detail || '(nothing yet)')));
+  box.appendChild(el('div', 'wf-detail-row', 'Took: ' + (n.lastMs ? `${(n.lastMs / 1000).toFixed(1)} s` : 'not run yet')));
+  box.appendChild(el('div', 'wf-detail-row', 'State: ' + n.status));
+  const row = el('div', 'card-actions');
+  const jump = el('button', 'mini-btn', 'Show step in chat'); jump.type = 'button'; jump.dataset.action = 'wf-step-link';
+  jump.onclick = () => {
+    showView('chat');
+    const rows = document.querySelectorAll('#messages .step-row');
+    const idx = Number(n.stepIndex);
+    const target = idx >= 0 && rows[idx] ? rows[idx] : rows[rows.length - 1];
+    if (target) { target.scrollIntoView({ block: 'center' }); target.classList.add('wf-flash'); setTimeout(() => target.classList.remove('wf-flash'), 1600); }
+    else toast('No matching step row in this chat yet.');
+  };
+  row.appendChild(jump);
+  const close = el('button', 'mini-btn', 'Close'); close.type = 'button';
+  close.onclick = () => { wfState.detailId = ''; updateWfDetail(); drawWorkflowMesh(); };
+  row.appendChild(close);
+  box.appendChild(row);
+}
+
+function wfRoundRect(ctx, x, y, w, h, r) {
+  const rr = Math.min(r, w / 2, h / 2);
+  ctx.beginPath();
+  ctx.moveTo(x + rr, y); ctx.lineTo(x + w - rr, y); ctx.quadraticCurveTo(x + w, y, x + w, y + rr);
+  ctx.lineTo(x + w, y + h - rr); ctx.quadraticCurveTo(x + w, y + h, x + w - rr, y + h);
+  ctx.lineTo(x + rr, y + h); ctx.quadraticCurveTo(x, y + h, x, y + h - rr);
+  ctx.lineTo(x, y + rr); ctx.quadraticCurveTo(x, y, x + rr, y); ctx.closePath();
+}
+function wfTruncate(ctx, text, maxW) {
+  let t = String(text || '');
+  if (ctx.measureText(t).width <= maxW) return t;
+  while (t.length > 1 && ctx.measureText(t + '…').width > maxW) t = t.slice(0, -1);
+  return t + '…';
+}
+function wfWrapLines(ctx, text, maxW, maxLines) {
+  const words = String(text || '').split(/\s+/).filter(Boolean);
+  const lines = [];
+  let cur = '';
+  for (const w of words) {
+    const test = cur ? cur + ' ' + w : w;
+    if (ctx.measureText(test).width <= maxW) { cur = test; continue; }
+    if (cur) lines.push(cur);
+    cur = w;
+    if (lines.length >= maxLines) break;
+  }
+  if (cur && lines.length < maxLines) lines.push(cur);
+  return lines;
+}
+function drawWorkflowMesh(now = 0) {
+  const canvas = wfState.canvas;
+  const layout = wfState.layout;
+  const wf = wfSelected();
+  if (!canvas || !layout || !wf) return;
+  const ctx = canvas.getContext('2d');
+  const dpr = window.devicePixelRatio || 1;
+  ctx.setTransform(dpr, 0, 0, dpr, 0, 0);
+  ctx.clearRect(0, 0, layout.width, layout.height);
+  const cText = wfCss('--text-on-card', '#F2F5FA');
+  const cSec = wfCss('--text-secondary', '#8A9AB3');
+  const cCardTop = wfCss('--card-top', '#182130');
+  const cCardBot = wfCss('--card-bottom', '#121925');
+  const cStroke = wfCss('--card-stroke', '#253246');
+  const cAccent = wfCss('--accent-top', '#2E9BFF');
+  const cDone = wfCss('--success-text', '#5AD38A');
+  const cFail = wfCss('--error-text', '#FF6B6B');
+  const cWarn = wfCss('--warning-text', '#FFC266');
+  const stateColor = (st) => st === 'done' ? cDone : st === 'failed' ? cFail : st === 'running' ? cAccent : st === 'waiting' ? cWarn : cSec;
+  const nodesById = new Map(wf.nodes.map((n) => [n.id, n]));
+  ctx.lineWidth = 2;
+  ctx.strokeStyle = cStroke;
+  ctx.fillStyle = cStroke;
+  for (const l of wf.links || []) {
+    const a = layout.positions.get(l.from), b = layout.positions.get(l.to);
+    if (!a || !b) continue;
+    const na = nodesById.get(l.from), nb = nodesById.get(l.to);
+    ctx.strokeStyle = (na && na.status === 'done') ? cDone : cStroke;
+    ctx.fillStyle = ctx.strokeStyle;
+    let sx, sy, ex, ey, cx, cy;
+    if (a.row === b.row && b.col > a.col) {
+      sx = a.x + a.w; sy = a.y + a.h / 2; ex = b.x - 3; ey = b.y + b.h / 2;
+      cx = (sx + ex) / 2; cy = sy;
+    } else if (b.row > a.row) {
+      sx = a.x + a.w / 2; sy = a.y + a.h; ex = b.x + b.w / 2; ey = b.y - 3;
+      cx = sx; cy = sy + (ey - sy) * 0.55;
+    } else {
+      sx = a.x + a.w / 2; sy = a.y; ex = b.x + b.w / 2; ey = b.y + b.h + 3;
+      cx = sx + 18; cy = (sy + ey) / 2;
+    }
+    ctx.beginPath(); ctx.moveTo(sx, sy); ctx.quadraticCurveTo(cx, cy, ex, ey); ctx.stroke();
+    const ang = Math.atan2(ey - cy, ex - cx);
+    ctx.beginPath(); ctx.moveTo(ex + 2, ey);
+    ctx.lineTo(ex - 9 * Math.cos(ang) + 5 * Math.sin(ang), ey - 9 * Math.sin(ang) - 5 * Math.cos(ang));
+    ctx.lineTo(ex - 9 * Math.cos(ang) - 5 * Math.sin(ang), ey - 9 * Math.sin(ang) + 5 * Math.cos(ang));
+    ctx.closePath(); ctx.fill();
+  }
+  for (const n of wf.nodes) {
+    const p = layout.positions.get(n.id);
+    if (!p) continue;
+    const col = stateColor(n.status);
+    const grad = ctx.createLinearGradient(0, p.y, 0, p.y + p.h);
+    grad.addColorStop(0, cCardTop); grad.addColorStop(1, cCardBot);
+    ctx.globalAlpha = n.enabled === false ? 0.45 : 1;
+    wfRoundRect(ctx, p.x, p.y, p.w, p.h, 14);
+    ctx.fillStyle = grad; ctx.fill();
+    ctx.lineWidth = n.status === 'running' ? 2.6 : 1.6;
+    ctx.strokeStyle = n.status === 'waiting' ? cStroke : col; ctx.stroke();
+    ctx.beginPath(); ctx.arc(p.x + 14, p.y + 16, 4, 0, Math.PI * 2); ctx.fillStyle = col; ctx.fill();
+    if (n.status === 'running') {
+      const phase = ((now || Date.now()) % 1100) / 1100;
+      const mx = p.x + p.w * phase;
+      ctx.beginPath(); ctx.arc(mx, p.y + p.h - 4, 3.4, 0, Math.PI * 2); ctx.fillStyle = cAccent; ctx.fill();
+      ctx.beginPath(); ctx.arc(mx, p.y + p.h - 4, 7 + 3 * Math.sin(phase * Math.PI), 0, Math.PI * 2);
+      ctx.strokeStyle = cAccent; ctx.lineWidth = 1.2; ctx.stroke();
+    }
+    ctx.textBaseline = 'top';
+    ctx.fillStyle = n.enabled === false ? cSec : cText;
+    ctx.font = '600 12.5px "Segoe UI", system-ui, sans-serif';
+    const lines = wfWrapLines(ctx, n.label, p.w - 24, 2);
+    lines.forEach((line, i) => ctx.fillText(line, p.x + 10, p.y + 27 + i * 14.5));
+    ctx.font = '11px "Segoe UI", system-ui, sans-serif';
+    ctx.fillStyle = cSec;
+    const detail = n.detail || (n.enabled === false ? 'Turned off' : 'Waiting');
+    ctx.fillText(wfTruncate(ctx, detail, p.w - 20), p.x + 10, p.y + p.h - 20);
+    ctx.globalAlpha = 1;
+  }
+}
+
+function wfHasRunning() {
+  const wf = wfSelected();
+  return !!(wf && wf.nodes.some((n) => n.enabled !== false && n.status === 'running'));
+}
+function ensureWfAnimation() {
+  if (!wfHasRunning()) { if (wfState.raf) { cancelAnimationFrame(wfState.raf); wfState.raf = null; } return; }
+  if (wfState.raf) return;
+  const tick = (t) => {
+    if (currentView !== 'workflows') { wfState.raf = null; return; }
+    drawWorkflowMesh(t);
+    if (wfHasRunning()) wfState.raf = requestAnimationFrame(tick); else wfState.raf = null;
+  };
+  wfState.raf = requestAnimationFrame(tick);
+}
+
+async function refreshWorkflowLive() {
+  if (currentView !== 'workflows' || mode === 'ABLITERATED') return;
+  let r;
+  try { r = await window.rook.workflowsGet(); } catch (e) { return; }
+  if (!r || !r.ok || r.off) return;
+  wfState.list = r.workflows || [];
+  const wf = wfSelected();
+  if (!wf || !wfState.layout) return;
+  const key = wf.id + '|' + (wfState.layoutW || 840) + '|' + wf.nodes.map((n) => n.id).join(',');
+  if (key !== wfState.layoutKey) {
+    wfState.layoutKey = '';
+    renderWorkflows();
+    return;
+  }
+  drawWorkflowMesh();
+  updateWfDetail();
+  ensureWfAnimation();
+}
+
+function renderWorkflowBuilder() {
+  const wf = wfState.edit;
+  const box = el('div', 'card wf-builder'); box.id = 'wfBuilder';
+  const nameLabel = el('label', 'wf-label', 'Workflow name'); nameLabel.htmlFor = 'wfName';
+  box.appendChild(nameLabel);
+  const name = document.createElement('input'); name.type = 'text'; name.id = 'wfName'; name.className = 'wf-input'; name.value = wf.name || '';
+  name.oninput = () => { wf.name = name.value; };
+  box.appendChild(name);
+  const trow = el('div', 'wf-trigger-row');
+  const tlabel = el('label', 'wf-label', 'Trigger'); tlabel.htmlFor = 'wfTrigger';
+  trow.appendChild(tlabel);
+  const tsel = document.createElement('select'); tsel.id = 'wfTrigger'; tsel.className = 'wf-input';
+  for (const [v, lab] of [['daily', 'Daily at a time'], ['hours', 'Every N hours'], ['open', 'On open'], ['manual', 'Manual']]) {
+    const o = document.createElement('option'); o.value = v; o.textContent = lab; if ((wf.trigger && wf.trigger.type) === v) o.selected = true; tsel.appendChild(o);
+  }
+  tsel.onchange = () => { wf.trigger = wf.trigger || {}; wf.trigger.type = tsel.value; renderWorkflows(); };
+  trow.appendChild(tsel);
+  if (wf.trigger && wf.trigger.type === 'daily') {
+    const ti = document.createElement('input'); ti.type = 'time'; ti.id = 'wfTime'; ti.className = 'wf-input wf-small-input'; ti.value = wf.trigger.time || '09:00';
+    ti.oninput = () => { wf.trigger.time = ti.value; };
+    trow.appendChild(ti);
+  }
+  if (wf.trigger && wf.trigger.type === 'hours') {
+    const hi = document.createElement('input'); hi.type = 'number'; hi.min = '1'; hi.max = '24'; hi.id = 'wfHours'; hi.className = 'wf-input wf-small-input'; hi.value = String(wf.trigger.hours || 4);
+    hi.oninput = () => { wf.trigger.hours = Math.max(1, Math.min(24, Number(hi.value) || 4)); };
+    trow.appendChild(hi);
+  }
+  box.appendChild(trow);
+  box.appendChild(el('label', 'wf-label', 'Steps (reorder with Up / Down, turn off or remove)'));
+  wf.nodes.forEach((n, idx) => {
+    const row = el('div', 'wf-step'); row.dataset.nodeId = n.id;
+    const head = el('div', 'wf-step-head');
+    head.appendChild(el('span', 'wf-step-num', String(idx + 1)));
+    const en = document.createElement('input'); en.type = 'checkbox'; en.checked = n.enabled !== false; en.className = 'wf-step-enabled'; en.title = 'Step on';
+    en.onchange = () => { n.enabled = en.checked; };
+    head.appendChild(en);
+    const tsel2 = document.createElement('select'); tsel2.className = 'wf-input wf-step-type';
+    for (const t of WF_TYPES) { const o = document.createElement('option'); o.value = t; o.textContent = WF_TYPE_LABELS[t]; if (n.type === t) o.selected = true; tsel2.appendChild(o); }
+    tsel2.onchange = () => { n.type = tsel2.value; if (!n.label) n.label = WF_TYPE_LABELS[n.type]; };
+    head.appendChild(tsel2);
+    const up = el('button', 'mini-btn', 'Up'); up.type = 'button'; up.dataset.action = 'wf-up'; up.dataset.id = n.id; up.disabled = idx === 0;
+    up.onclick = () => { if (idx > 0) { const t = wf.nodes[idx - 1]; wf.nodes[idx - 1] = wf.nodes[idx]; wf.nodes[idx] = t; renderWorkflows(); } };
+    head.appendChild(up);
+    const down = el('button', 'mini-btn', 'Down'); down.type = 'button'; down.dataset.action = 'wf-down'; down.dataset.id = n.id; down.disabled = idx === wf.nodes.length - 1;
+    down.onclick = () => { if (idx < wf.nodes.length - 1) { const t = wf.nodes[idx + 1]; wf.nodes[idx + 1] = wf.nodes[idx]; wf.nodes[idx] = t; renderWorkflows(); } };
+    head.appendChild(down);
+    const rem = el('button', 'mini-btn', 'Remove'); rem.type = 'button'; rem.dataset.action = 'wf-remove'; rem.dataset.id = n.id; rem.disabled = wf.nodes.length <= 1;
+    rem.onclick = () => { if (wf.nodes.length > 1) { wf.nodes.splice(idx, 1); renderWorkflows(); } };
+    head.appendChild(rem);
+    row.appendChild(head);
+    const lab = document.createElement('input'); lab.type = 'text'; lab.className = 'wf-input wf-step-label'; lab.placeholder = 'Short label'; lab.value = n.label || '';
+    lab.oninput = () => { n.label = lab.value; };
+    row.appendChild(lab);
+    const ins = document.createElement('textarea'); ins.className = 'wf-input wf-step-instruction'; ins.rows = 2; ins.placeholder = 'Short instruction for this step'; ins.value = n.instruction || '';
+    ins.oninput = () => { n.instruction = ins.value; };
+    row.appendChild(ins);
+    box.appendChild(row);
+  });
+  const addRow = el('div', 'wf-add-row');
+  const addSel = document.createElement('select'); addSel.id = 'wfAddType'; addSel.className = 'wf-input';
+  for (const t of WF_TYPES) { const o = document.createElement('option'); o.value = t; o.textContent = WF_TYPE_LABELS[t]; addSel.appendChild(o); }
+  addRow.appendChild(addSel);
+  const addBtn = el('button', 'mini-btn', 'Add step'); addBtn.type = 'button'; addBtn.id = 'wfAddStep';
+  addBtn.onclick = () => {
+    const type = addSel.value;
+    let n = wf.nodes.length + 1;
+    let id = 'step_' + n;
+    while (wf.nodes.some((x) => x.id === id)) { n++; id = 'step_' + n; }
+    wf.nodes.push({ id, type, label: WF_TYPE_LABELS[type] || 'Step', instruction: '', enabled: true, status: 'waiting', detail: '', lastMs: 0, stepIndex: -1 });
+    renderWorkflows();
+  };
+  addRow.appendChild(addBtn);
+  box.appendChild(addRow);
+  const actions = el('div', 'card-actions');
+  const save = el('button', 'primary-btn', 'Save workflow'); save.type = 'button'; save.id = 'wfSave';
+  save.onclick = async () => {
+    const clean = wfClone(wf);
+    clean.name = String(clean.name || '').trim() || 'New workflow';
+    clean.nodes = (clean.nodes || []).map((n) => ({ ...n, label: String(n.label || '').trim() || (WF_TYPE_LABELS[n.type] || 'Step'), instruction: String(n.instruction || '').trim() }));
+    clean.links = clean.nodes.slice(1).map((n, i) => ({ from: clean.nodes[i].id, to: n.id }));
+    if (!clean.id) clean.id = 'wf-' + Date.now();
+    const res = await window.rook.workflowSave(clean);
+    if (!res || !res.ok) { toast((res && res.error) || 'Could not save the workflow.'); return; }
+    wfState.edit = null;
+    wfState.selectedId = res.workflow ? res.workflow.id : clean.id;
+    wfState.layoutKey = '';
+    wfState.detailId = '';
+    toast('Workflow saved: ' + (res.workflow ? res.workflow.name : clean.name));
+    renderWorkflows();
+  };
+  actions.appendChild(save);
+  const cancel = el('button', 'mini-btn', 'Cancel'); cancel.type = 'button'; cancel.id = 'wfCancel';
+  cancel.onclick = () => { wfState.edit = null; renderWorkflows(); };
+  actions.appendChild(cancel);
+  box.appendChild(actions);
+  return box;
 }
 
 async function renderTimers() {
@@ -1306,6 +1737,27 @@ async function renderSettings() {
     lc.appendChild(help);
     body.appendChild(lc);
   }
+
+  // Piece 28: tray and start with Windows.
+  const appSet = (await window.rook.appSettingsGet()) || { platform: '', startWithWindows: false, trayActive: false };
+  const trayCard = el('div', 'card');
+  trayCard.appendChild(el('h3', null, 'Background running and Start with Windows'));
+  trayCard.appendChild(el('p', 'muted', appSet.trayActive ? 'Rook stays in the system tray when you close the window. The daily Local Reach Workshop run keeps going while Rook is in the tray.' : 'Tray is not active on this build. Keep the window open for the daily run.'));
+  const swRow = el('label', 'switch-row'); swRow.htmlFor = 'startWithWindowsSwitch';
+  const sw = document.createElement('input'); sw.type = 'checkbox'; sw.id = 'startWithWindowsSwitch'; sw.checked = !!appSet.startWithWindows;
+  if (appSet.platform !== 'win32') sw.disabled = true;
+  sw.onchange = async () => {
+    sw.disabled = true;
+    const r = await window.rook.startWithWindowsSet(sw.checked);
+    if (!r || !r.ok) { toast((r && r.error) || 'Could not change Start with Windows.'); sw.checked = !!appSet.startWithWindows; }
+    else toast(r.startWithWindows ? 'Rook will start with Windows in the tray.' : 'Rook will not start with Windows.');
+    sw.disabled = false;
+  };
+  swRow.appendChild(sw);
+  swRow.appendChild(el('span', null, 'Start with Windows (Rook starts hidden in the tray, so the daily run can happen without opening Rook)'));
+  trayCard.appendChild(swRow);
+  if (appSet.platform !== 'win32') trayCard.appendChild(el('div', 'muted', 'This switch works on Windows. On this test machine it is off.'));
+  body.appendChild(trayCard);
 
   const c = el('div', 'card');
   c.appendChild(el('h3', null, 'Model routing'));

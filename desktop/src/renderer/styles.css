@@ -455,3 +455,40 @@ pre.path { font-family: Consolas, "Cascadia Mono", monospace; font-size: 12px; c
 .lrw-url { color: #8FC2FF; word-break: break-all; font-size: 13px; }
 .lrw-link-btn { background: none; border: 0; color: #8FC2FF; padding: 0; cursor: pointer; text-align: left; font-size: 13px; word-break: break-all; }
 .lrw-link-btn:hover { text-decoration: underline; }
+
+/* Piece 28: workflows, mesh and builder */
+.wf-card.selected { border-color: var(--accent-top); box-shadow: 0 0 0 1px var(--accent-top); }
+.wf-actions { flex-wrap: wrap; align-items: center; }
+.wf-actions .primary-btn { padding: 7px 12px; font-size: 12.5px; }
+.wf-mesh-card { padding: 12px; overflow-x: auto; }
+.wf-canvas { display: block; max-width: 100%; height: auto; border-radius: 12px; background: var(--step-fill); border: 1px solid var(--step-stroke); cursor: pointer; }
+.wf-legend { display: flex; flex-wrap: wrap; gap: 12px; margin-top: 8px; font-size: 12px; color: var(--text-secondary); }
+.wf-legend-item { display: inline-flex; align-items: center; gap: 5px; }
+.wf-legend-dot { width: 9px; height: 9px; border-radius: 50%; display: inline-block; }
+.wf-legend-dot.waiting { background: var(--warning-text); }
+.wf-legend-dot.running { background: var(--accent-top); }
+.wf-legend-dot.done { background: var(--success-text); }
+.wf-legend-dot.failed { background: var(--error-text); }
+.wf-legend-dot.skipped { background: var(--text-secondary); }
+.wf-detail { margin-top: 10px; padding: 12px 14px; border-radius: 14px; background: var(--card-top); border: 1px solid var(--accent-top); }
+.wf-detail h3 { margin: 2px 0 4px; font-size: 15px; }
+.wf-detail-type { font-size: 11px; text-transform: uppercase; letter-spacing: 0.06em; color: var(--accent-top); font-weight: 700; }
+.wf-detail-row { margin-top: 6px; font-size: 13px; line-height: 1.45; color: var(--text-on-card); word-break: break-word; user-select: text; }
+.wf-detail .card-actions { flex-wrap: wrap; }
+.wf-builder .wf-label { display: block; font-size: 12.5px; color: var(--text-secondary); margin: 12px 0 4px; }
+.wf-input { width: 100%; border: 1px solid var(--input-stroke); border-radius: 10px; background: var(--input-fill); color: var(--input-text); font: inherit; font-size: 13.5px; padding: 8px 10px; }
+.wf-input:focus { outline: none; border-color: var(--accent-top); }
+.wf-trigger-row { display: flex; flex-wrap: wrap; align-items: center; gap: 8px; margin-top: 8px; }
+.wf-trigger-row .wf-label { margin: 0; }
+.wf-trigger-row .wf-input { width: auto; min-width: 170px; }
+.wf-small-input { min-width: 90px !important; width: 100px !important; }
+.wf-step { margin-top: 10px; padding: 10px; border-radius: 12px; background: var(--step-fill); border: 1px solid var(--step-stroke); }
+.wf-step-head { display: flex; flex-wrap: wrap; align-items: center; gap: 6px; margin-bottom: 6px; }
+.wf-step-num { width: 20px; height: 20px; border-radius: 50%; display: inline-flex; align-items: center; justify-content: center; background: var(--badge-fill); border: 1px solid var(--card-stroke); font-size: 11px; color: var(--text-secondary); }
+.wf-step-head .wf-step-type { width: auto; flex: 1 1 160px; padding: 5px 8px; font-size: 12.5px; }
+.wf-step-label { margin-bottom: 6px; }
+.wf-step-instruction { resize: vertical; min-height: 44px; }
+.wf-add-row { display: flex; flex-wrap: wrap; gap: 8px; margin-top: 10px; align-items: center; }
+.wf-add-row .wf-input { width: auto; flex: 1 1 180px; }
+.wf-flash { animation: wfFlash 1.4s ease; }
+@keyframes wfFlash { 0% { background: rgba(46, 155, 255, 0.28); } 100% { background: transparent; } }

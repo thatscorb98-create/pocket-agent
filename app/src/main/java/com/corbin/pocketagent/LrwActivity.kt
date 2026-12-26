@@ -86,8 +86,24 @@ class LrwActivity : AppCompatActivity() {
             textSize = 13f
             setTextColor(palette.textSecondary)
             setLineSpacing(dp(3).toFloat(), 1f)
-            setPadding(dp(2), dp(2), dp(2), dp(10))
+            setPadding(dp(2), dp(2), dp(2), dp(6))
         })
+        if (mode() == Mode.NORMAL) {
+            val shortcuts = LinearLayout(this).apply { orientation = LinearLayout.HORIZONTAL; gravity = Gravity.CENTER_VERTICAL; setPadding(0, 0, 0, dp(6)) }
+            val workflowsBtn = Button(this).apply { text = "Workflows"; isAllCaps = false }
+            Ui.primaryButton(workflowsBtn, palette, d, 13f)
+            workflowsBtn.setOnClickListener {
+                startActivity(Intent(this, WorkflowsActivity::class.java).putExtra("mode", Mode.NORMAL.name))
+            }
+            shortcuts.addView(workflowsBtn, LinearLayout.LayoutParams(0, dp(44), 1f))
+            val meshBtn = Button(this).apply { text = "Workflow mesh"; isAllCaps = false }
+            Ui.quietButton(meshBtn, palette, d, 13f)
+            meshBtn.setOnClickListener {
+                startActivity(Intent(this, WorkflowMeshActivity::class.java).putExtra("mode", Mode.NORMAL.name).putExtra("workflow_id", WorkflowRules.LRW_ID))
+            }
+            shortcuts.addView(meshBtn, LinearLayout.LayoutParams(0, dp(44), 1f).apply { marginStart = dp(6) })
+            column.addView(shortcuts)
+        }
 
         if (mode() == Mode.ABLITERATED) {
             column.addView(card(TextView(this).apply {
@@ -148,7 +164,8 @@ class LrwActivity : AppCompatActivity() {
             sched.put("time", t)
             sched.put("enabled", true)
             store.save(ws)
-            Toast.makeText(this, "Daily Local Reach Workshop run set to $t.", Toast.LENGTH_SHORT).show()
+            LrwAlarmScheduler.schedule(this, ws)
+            Toast.makeText(this, "Daily Local Reach Workshop run set to $t. The alarm is armed even when Rook is closed.", Toast.LENGTH_SHORT).show()
             refresh()
         }
         row.addView(saveBtn, LinearLayout.LayoutParams(ViewGroup.LayoutParams.WRAP_CONTENT, dp(44)).apply { marginStart = dp(8) })
@@ -180,7 +197,7 @@ class LrwActivity : AppCompatActivity() {
         }
         control.addView(runBtn, LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, dp(48)))
         control.addView(TextView(this).apply {
-            text = "Rook checks this schedule while the app is open. It starts by itself once a day when a turn is not already running, there is a network, and the app is in Normal mode. Every send or charge still waits for your yes on the approval card."
+            text = "Rook arms a system alarm and a foreground service, so this daily run starts even when Rook is closed. It runs at most once a day, stops after 20 minutes at most, skips if there is no network, and never runs in Abliterated mode. The schedule comes back after a reboot. Every send or charge still waits for your yes on the approval card."
             textSize = 12.5f
             setTextColor(palette.textSecondary)
             setLineSpacing(dp(2).toFloat(), 1f)
@@ -203,7 +220,13 @@ class LrwActivity : AppCompatActivity() {
 
     override fun onResume() {
         super.onResume()
-        if (mode() == Mode.NORMAL) refresh()
+        if (mode() == Mode.NORMAL) {
+            try {
+                val ws = store.load()
+                LrwAlarmScheduler.schedule(this, ws)
+            } catch (e: Exception) { }
+            refresh()
+        }
     }
 
     private fun dp(v: Int): Int = (v * d).toInt()
@@ -264,7 +287,11 @@ class LrwActivity : AppCompatActivity() {
         val lastAt = sched.optLong("lastRunAt", 0L)
         val lastDay = sched.optString("lastRunDay", "")
         val lastText = if (lastAt > 0L) java.text.SimpleDateFormat("MMM d, HH:mm", java.util.Locale.US).format(java.util.Date(lastAt)) else "never"
-        scheduleLine.text = "Daily run at ${sched.optString("time", LrwRules.DEFAULT_TIME)} · Last run: $lastText" + (if (lastDay.isNotBlank()) " ($lastDay)" else "")
+        val alarmAt = LrwAlarmScheduler.scheduledAt(this)
+        val alarmText = if (alarmAt > 0L) java.text.SimpleDateFormat("MMM d, HH:mm", java.util.Locale.US).format(java.util.Date(alarmAt)) else "not armed"
+        val autoAt = sched.optLong("lastAutoRunAt", 0L)
+        val autoText = if (autoAt > 0L) java.text.SimpleDateFormat("MMM d, HH:mm", java.util.Locale.US).format(java.util.Date(autoAt)) else "never"
+        scheduleLine.text = "Daily run at ${sched.optString("time", LrwRules.DEFAULT_TIME)} · Last run: $lastText" + (if (lastDay.isNotBlank()) " ($lastDay)" else "") + "\nNext system alarm: $alarmText · Last automatic run: $autoText"
         keyText.text = "Keys: " + BuiltInKeys.lrwStatusLine()
 
         list.removeAllViews()
@@ -348,8 +375,10 @@ class LrwActivity : AppCompatActivity() {
                     orientation = LinearLayout.VERTICAL
                     setPadding(0, dp(6), 0, dp(10))
                 }
+                val route = dr.optString("contactRoute")
+                val routeLine = if (route.isNotBlank()) "Contact route: ${dr.optString("contactType", "contact")} — $route" else "Contact route: none found yet"
                 box.addView(TextView(this).apply {
-                    text = "To: ${dr.optString("to").ifBlank { "no email yet" }}\nSubject: ${dr.optString("subject")}\nStatus: ${dr.optString("status", "pending")}\n\n${dr.optString("text")}"
+                    text = "To: ${dr.optString("to").ifBlank { "no email yet" }}\n$routeLine\nSubject: ${dr.optString("subject")}\nStatus: ${dr.optString("status", "pending")}\n\n${dr.optString("text")}"
                     textSize = 14f
                     setTextColor(palette.textOnCard)
                     setLineSpacing(dp(2).toFloat(), 1f)
@@ -416,12 +445,25 @@ class LrwActivity : AppCompatActivity() {
     /** Existing approval-style card: full recipient, subject and text, then Approve & send or Deny. */
     private fun confirmSend(dr: JSONObject, index: Int) {
         val to = dr.optString("to").trim()
+        val route = dr.optString("contactRoute").trim()
+        val routeType = dr.optString("contactType", "contact").trim()
         if (to.isBlank()) {
-            AlertDialog.Builder(this)
-                .setTitle("No email yet")
-                .setMessage("This lead has no email address yet, so Rook will not send. Copy the draft text and call or use the business contact form yourself.\n\nSubject: ${dr.optString("subject")}\n\n${dr.optString("text")}")
+            val routeText = if (route.isBlank()) "No real email, phone or contact form was found in the results. Rook will not guess one." else "Real contact route found: $routeType — $route"
+            val msg = "To: no email yet\n$routeText\nSubject: ${dr.optString("subject")}\n\n${dr.optString("text")}\n\nNothing has been sent or called. Corbin can use the real route himself or approve it later."
+            val b = AlertDialog.Builder(this)
+                .setTitle("Draft waits for your yes (no email yet)")
+                .setMessage(msg)
                 .setPositiveButton("Close", null)
-                .show()
+            if (route.startsWith("http://") || route.startsWith("https://")) {
+                b.setNeutralButton("Open contact form") { _, _ ->
+                    try {
+                        startActivity(Intent(Intent.ACTION_VIEW, android.net.Uri.parse(route)))
+                    } catch (e: Exception) {
+                        Toast.makeText(this, "Could not open the contact form URL.", Toast.LENGTH_SHORT).show()
+                    }
+                }
+            }
+            b.show()
             return
         }
         val subject = dr.optString("subject")

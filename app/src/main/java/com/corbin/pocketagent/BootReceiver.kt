@@ -6,6 +6,7 @@ import android.content.Intent
 import android.util.Log
 import androidx.work.WorkManager
 import kotlinx.coroutines.CoroutineScope
+import java.io.File
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.launch
 
@@ -39,6 +40,13 @@ class BootReceiver : BroadcastReceiver() {
                     } catch (e: Exception) {
                         Log.i("FixerJob", "BOOT reschedule failed id=${job.id}: ${e.message}")
                     }
+                }
+                try {
+                    val lrwDir = File(app.filesDir, "lrw")
+                    val lrwStore = LrwStore(lrwDir)
+                    LrwAlarmScheduler.schedule(app, lrwStore.load())
+                    Log.i("RookLrw", "BOOT rescheduled LRW alarm")
+                } catch (e: Exception) {
                 }
                 try {
                     TimerScheduler(db, TimerAlarmOps).rearmAll()

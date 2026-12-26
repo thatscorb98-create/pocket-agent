@@ -200,6 +200,7 @@ class Agent(private val client: ModelClient) {
         onModelSwitch: (String) -> Unit = {},
         onStepDetail: (String, String, String) -> Unit = { _, _, _ -> },
         onStepResult: (String, String, Boolean) -> Unit = { _, _, _ -> },
+        onToolStart: (ToolCall) -> Unit = {},
         retryDelayMs: Long = 900L
     ): String {
         val startedAt = System.currentTimeMillis()
@@ -376,6 +377,7 @@ class Agent(private val client: ModelClient) {
                             onStepStart(label)
                         }
                         if (parsed.call.name in webTools) usedWeb = true
+                        onToolStart(parsed.call)
                         val r = tools.run(parsed.call)
                         if (!freeWait) {
                             onStepResult(label, StepRules.resultLine(parsed.call.name, r.ok, r.text), r.ok)
