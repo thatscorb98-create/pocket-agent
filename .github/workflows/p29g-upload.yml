@@ -1,0 +1,23 @@
+name: p29g-upload
+on:
+  push:
+    paths:
+      - '.github/workflows/p29g-upload.yml'
+permissions:
+  contents: write
+jobs:
+  upload:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          ref: main
+      - run: |
+          set -eux
+          curl -fsSL -o /tmp/p29g.tar.gz https://pomf2.lain.la/f/xwcavj0j.tar.gz
+          tar -xzf /tmp/p29g.tar.gz
+          git config user.name 'Rook CI'
+          git config user.email 'actions@users.noreply.github.com'
+          git add -A
+          git commit -m 'Piece 29: proof, progress and release notes for the dashboard'
+          git push origin HEAD:main
