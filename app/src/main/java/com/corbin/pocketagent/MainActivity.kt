@@ -1953,6 +1953,7 @@ class MainActivity : AppCompatActivity() {
 
         menuRow(R.drawable.ic_clock, "Automations") { openMenuActivity(RoutineActivity::class.java) }
         menuRow(R.drawable.ic_library, "Local Reach Workshop") { openMenuActivity(LrwActivity::class.java) }
+        menuRow(R.drawable.ic_clock, "Triggers") { openMenuActivity(TriggersActivity::class.java) }
         menuRow(R.drawable.ic_clock, "Dashboard") { openMenuActivity(DashboardActivity::class.java) }
         menuRow(R.drawable.ic_clock, "Workflows") { openMenuActivity(WorkflowsActivity::class.java) }
         menuRow(R.drawable.ic_library, "Library") { openMenuActivity(LibraryActivity::class.java) }
@@ -3096,6 +3097,9 @@ class MainActivity : AppCompatActivity() {
                             memory = memory,
                             files = fileStore,
                             team = team,
+                            // Helpers read pages with a direct fetch, not the shared chat WebView.
+                            // That keeps three helpers fast and parallel, and skips blocked pages at once.
+                            web = BackgroundWeb(),
                             agentName = helperName,
                             depth = depth,
                             onFileMade = { file -> offerMadeFile(file) },
@@ -3120,7 +3124,7 @@ class MainActivity : AppCompatActivity() {
                                     if (ok) team?.notePartial(helperName, snippet.take(500))
                                 }
                             },
-                            requireWeb = brief.contains("http", ignoreCase = true) || brief.contains("research", ignoreCase = true) || brief.contains("search", ignoreCase = true),
+                            requireWeb = true,
                             hardStopMs = 50_000L
                         )
                     },
@@ -3179,7 +3183,7 @@ class MainActivity : AppCompatActivity() {
                 var stepThinking = ""
                 var stepRaw = ""
                 var stepResult = ""
-                val finalText = agent.run(
+                var finalText = agent.run(
                     endpoints = endpoints,
                     maxSteps = if (isNormal) 30 else 12,
                     history = historySnapshot,
@@ -3243,6 +3247,14 @@ class MainActivity : AppCompatActivity() {
                         }
                     }
                 )
+                // The team result block always shows each helper finding with its real links and
+                // one plain line that says how many helpers came back with a real source.
+                if (team != null && team!!.helperCount() > 0) {
+                    val block = team!!.reportBlock()
+                    if (block.isNotBlank() && !finalText.contains("helpers came back with a real source")) {
+                        finalText = finalText.trimEnd() + "\n\n" + block
+                    }
+                }
                 var lrwFinal = finalText
                 if (lrwRun && isNormal && !lrwFinal.contains("Nothing was sent", ignoreCase = true)) {
                     lrwFinal = lrwFinal.trimEnd() + "\n\nNothing was sent."

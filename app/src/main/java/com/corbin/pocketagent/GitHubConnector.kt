@@ -417,6 +417,16 @@ class GitHubClient(
         return out.toString().trim()
     }
 
+    /** Full names like owner/repo for the repository picker. Empty list when GitHub cannot be read. */
+    fun repoNames(limit: Int = 50): List<String> {
+        val r = httpCall("GET", "$base/user/repos?sort=updated&per_page=" + limit.coerceIn(1, 100), null)
+        if (r.code !in 200..299) return emptyList()
+        val arr = try { JSONArray(r.body) } catch (e: Exception) { return emptyList() }
+        val out = ArrayList<String>()
+        for (i in 0 until arr.length()) arr.optJSONObject(i)?.optString("full_name")?.takeIf { it.isNotBlank() }?.let { out.add(it) }
+        return out
+    }
+
     fun readFile(owner: String, repo: String, path: String, ref: String = ""): String {
         if (owner.isBlank() || repo.isBlank() || path.isBlank()) return "Error: github_read_file needs owner, repo and path."
         val url = "$base/repos/" + encPath(owner) + "/" + encPath(repo) + "/contents/" + encPath(path.trimStart('/')) + (if (ref.isNotBlank()) "?ref=" + URLEncoder.encode(ref, "UTF-8") else "")

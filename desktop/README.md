@@ -15,6 +15,15 @@ All desktop code is in this `desktop/` folder. One workflow, `.github/workflows/
 
 Windows may show "Windows protected your PC" because the installer is not code-signed. Click **More info** then **Run anyway**.
 
+## What is in 0.14.0
+
+- Triggers tab: start a run without typing.
+- GitHub trigger: pick a repository, then start a run when an issue opens, a pull request opens, or a commit lands on a branch. Uses the GitHub connection in Settings.
+- Webhook trigger: Rook shows a private link and token once, with Copy. Any service that calls the link starts the run and passes in the posted text. Turn it off or make a new link at any time.
+- Any trigger can start a saved instruction or any saved workflow.
+- Recent trigger events show real times, what fired and what it started.
+- Abliterated mode shows triggers off and reads or writes nothing.
+
 ## What is in 0.13.0
 
 - **Dashboard tab**: the same Local Reach Workshop dashboard as the phone, using the same saved workspace and shared calculation. Short summary row, Money, Funnel, Runs, Work, Money over time chart in a two-column desktop layout, Refresh button and tap-through detail card with real items and links. Abliterated shows it as off and reads nothing.

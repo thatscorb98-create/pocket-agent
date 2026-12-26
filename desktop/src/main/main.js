@@ -28,6 +28,7 @@ const Updates = require('../lib/updates');
 const WhatsNew = require('../lib/whats-new');
 const Fallback = require('../lib/fallback');
 const Timers = require('../lib/timers');
+const Triggers = require('../lib/triggers');
 const Lrw = require('../lib/lrw');
 const LrwTools = require('../lib/lrw-tools');
 const Dashboard = require('../lib/dashboard');
@@ -141,6 +142,61 @@ lrwWorkspace = new Lrw.LrwWorkspace({
   files,
   syncService,
   incognito: () => mode === ABLITERATED,
+});
+
+// Piece 30: GitHub and webhook triggers. Abliterated never reads or writes them.
+const GITHUB_API_BASE = process.env.ROOK_GITHUB_API_BASE || 'https://api.github.com';
+const triggerService = new Triggers.TriggerService({
+  filePath: path.join(appDataDir(), 'triggers.json'),
+  isAbliterated: () => mode === ABLITERATED,
+  workflows: () => Lrw.listWorkflows(lrwWorkspace.load()),
+  fetchGithubEvents: async (owner, repo) => {
+    const token = auth.token();
+    if (!token) return { ok: false, error: 'GitHub is not connected. Sign in with GitHub in Settings first.' };
+    try {
+      const res = await fetch(`${GITHUB_API_BASE}/repos/${encodeURIComponent(owner)}/${encodeURIComponent(repo)}/events?per_page=30`, {
+        headers: { Authorization: 'Bearer ' + token, Accept: 'application/vnd.github+json', 'User-Agent': 'Rook-Desktop/0.14.0' },
+        signal: AbortSignal.timeout(20000),
+      });
+      const body = await res.json().catch(() => null);
+      if (!res.ok) return { ok: false, error: `GitHub error ${res.status}: ${(body && body.message) || 'request failed'}` };
+      return { ok: true, events: Array.isArray(body) ? body : [] };
+    } catch (e) { return { ok: false, error: 'GitHub is unreachable: ' + (e && e.message ? e.message : 'network error') }; }
+  },
+  fetchWebhookMessages: async (token, since) => {
+    try {
+      const res = await fetch(`${Triggers.NTFY_BASE}/${encodeURIComponent(token)}/json?poll=1&since=${encodeURIComponent(String(since))}`, { signal: AbortSignal.timeout(20000) });
+      if (!res.ok) return { ok: false, error: 'Webhook relay returned HTTP ' + res.status };
+      const text = await res.text();
+      const messages = [];
+      for (const line of text.split(/\r?\n/)) {
+        if (!line.trim()) continue;
+        try { messages.push(JSON.parse(line)); } catch (e) { /* skip bad line */ }
+      }
+      return { ok: true, messages };
+    } catch (e) { return { ok: false, error: 'Webhook relay is unreachable: ' + (e && e.message ? e.message : 'network error') }; }
+  },
+  runInstruction: async (instruction, eventText) => {
+    if (mode !== NORMAL) return { ok: false, error: Triggers.ABL_REFUSAL };
+    if (busy || updating) return { ok: false, busy: true, error: 'Rook is busy with another task.' };
+    const prompt = `Trigger instruction:\n${instruction}\n\nEvent details:\n${eventText}`;
+    const r = await runTurn(prompt, [], false, {});
+    return { ok: !!(r && r.ok !== false), text: (r && (r.text || r.error)) || 'Finished.', error: r && r.error };
+  },
+  runWorkflow: async (workflowId, eventText) => {
+    if (mode !== NORMAL) return { ok: false, error: Triggers.ABL_REFUSAL };
+    if (busy || updating) return { ok: false, busy: true, error: 'Rook is busy with another task.' };
+    const ws = lrwWorkspace.load();
+    const wf = Lrw.listWorkflows(ws).find((x) => x.id === workflowId);
+    if (!wf) return { ok: false, error: 'That workflow no longer exists.' };
+    let r;
+    if (workflowId === 'money-loop') r = await runLrwTurn('trigger');
+    else r = await runCustomWorkflow(workflowId);
+    return { ok: !!(r && r.ok !== false), text: (r && (r.summary || r.text || r.error)) || 'Finished.', error: r && r.error };
+  },
+  onChange: (st) => {
+    if (mode === NORMAL) sendEvent({ type: 'triggersUpdated', triggers: st });
+  },
 });
 
 // Laptop control (v0.3.0). OFF by default; Abliterated blocks every step.
@@ -441,7 +497,7 @@ async function runDelegatedPiece(session, piece, depth, lineage, signal, parentI
 }
 
 async function runTurn(text, attachments, retry, opts = {}) {
-  if (busy) return { ok: false, error: 'Wait for the current task to finish first.' };
+  if (busy) return { ok: false, busy: true, error: 'Wait for the current task to finish first.' };
   const lrwMode = !!opts.lrwTrigger;
   const lrwStartedAt = Date.now();
   if (lrwMode && mode !== NORMAL) return { ok: false, error: 'Abliterated mode: Local Reach Workshop is off. Nothing is read or written.' };
@@ -571,13 +627,13 @@ async function runTurn(text, attachments, retry, opts = {}) {
       try { const low = String(finalText || '').toLowerCase(); const failedRun = low.includes('stopped early') || low.startsWith('run failed') || low.includes('could not run'); await lrwWorkspace.recordRun({ trigger: opts.lrwTrigger, summary: finalText, durationMs: Date.now() - lrwStartedAt, status: failedRun ? 'failed' : 'done' }); } catch (e) { /* workspace file is best effort here */ }
       if (isNormal) sendEvent({ type: 'lrwUpdated' });
     }
-    return { ok: true };
+    return { ok: true, text: finalText };
   } catch (e) {
     if (e && e.name === 'AbortError') {
       if (isNormal) memory.finishTask(taskId, Memory.TASK_STATUS.FAILED, 'Cancelled.');
       if (lrwMode && isNormal) { try { await lrwWorkspace.recordRun({ trigger: opts.lrwTrigger, summary: 'Stopped by Corbin.', durationMs: Date.now() - lrwStartedAt, status: 'failed' }); } catch (e2) {} }
       sendEvent({ type: 'error', text: 'Stopped.' });
-      return { ok: true };
+      return { ok: false, error: 'Stopped by Corbin.' };
     }
     const err = (e && Fallback.isPlainFinal(e))
       ? String(e.message)
@@ -590,7 +646,7 @@ async function runTurn(text, attachments, retry, opts = {}) {
       if (last && last.role === 'user' && last.content === String(text || '')) list.pop();
       sendEvent({ type: 'error', text: err });
     }
-    return { ok: true };
+    return { ok: false, error: err };
   } finally {
     if (delegationSession) { try { await delegationSession.shutdown(); } catch (e) { /* ignore */ } }
     busy = false;
@@ -1138,6 +1194,47 @@ function registerIpc() {
     }
   });
 
+  // Piece 30: trigger setup, private webhook link and event checks.
+  ipcMain.handle('rook:triggersList', () => {
+    if (mode === ABLITERATED) return { ok: true, ...triggerService.state() };
+    const ws = lrwWorkspace.load();
+    return { ...triggerService.state(), workflows: Lrw.listWorkflows(ws), githubSignedIn: auth.signedIn() };
+  });
+  ipcMain.handle('rook:triggersSave', (e, { trigger }) => {
+    if (mode === ABLITERATED) return { ok: false, error: Triggers.ABL_REFUSAL };
+    const ws = lrwWorkspace.load();
+    return triggerService.saveTrigger({ ...(trigger || {}), workflows: Lrw.listWorkflows(ws) });
+  });
+  ipcMain.handle('rook:triggersDelete', (e, { id }) => triggerService.deleteTrigger(String(id || '')));
+  ipcMain.handle('rook:triggersToggle', (e, { id, enabled }) => triggerService.setEnabled(String(id || ''), !!enabled));
+  ipcMain.handle('rook:triggersWebhookCreate', (e, payload) => {
+    if (mode === ABLITERATED) return { ok: false, error: Triggers.ABL_REFUSAL };
+    const ws = lrwWorkspace.load();
+    const p = payload && typeof payload === 'object' ? { ...payload, workflows: Lrw.listWorkflows(ws) } : payload;
+    return triggerService.createWebhook(p);
+  });
+  ipcMain.handle('rook:triggersWebhookRotate', () => triggerService.rotateWebhook());
+  ipcMain.handle('rook:triggersWebhookOff', () => triggerService.webhookOff());
+  ipcMain.handle('rook:triggersPollNow', async () => {
+    if (mode === ABLITERATED) return { ok: false, error: Triggers.ABL_REFUSAL, ...triggerService.state() };
+    return triggerService.poll();
+  });
+  ipcMain.handle('rook:triggersGithubRepos', async () => {
+    if (mode === ABLITERATED) return { ok: false, error: Triggers.ABL_REFUSAL, repos: [] };
+    const token = auth.token();
+    if (!token) return { ok: false, error: 'GitHub is not connected. Sign in with GitHub in Settings first.', repos: [] };
+    try {
+      const res = await fetch(`${GITHUB_API_BASE}/user/repos?sort=updated&per_page=50`, {
+        headers: { Authorization: 'Bearer ' + token, Accept: 'application/vnd.github+json', 'User-Agent': 'Rook-Desktop/0.14.0' },
+        signal: AbortSignal.timeout(20000),
+      });
+      const body = await res.json().catch(() => null);
+      if (!res.ok) return { ok: false, error: `GitHub error ${res.status}: ${(body && body.message) || 'request failed'}`, repos: [] };
+      const repos = (Array.isArray(body) ? body : []).map((r) => ({ fullName: String(r.full_name || ''), private: !!r.private, defaultBranch: String(r.default_branch || 'main') })).filter((r) => r.fullName);
+      return { ok: true, repos };
+    } catch (e) { return { ok: false, error: 'GitHub is unreachable: ' + (e && e.message ? e.message : 'network error'), repos: [] }; }
+  });
+
   ipcMain.handle('rookApproval:get', (e) => {
     const item = approvalWindows.get(e.sender.id);
     return item ? item.details : null;
@@ -1152,6 +1249,22 @@ function registerIpc() {
 let syncTimer = null;
 let controlTimer = null;
 let lrwTimer = null;
+let triggersTimer = null;
+let triggersStarting = false;
+function startTriggersTimer() {
+  if (triggersTimer) return;
+  const tick = () => {
+    if (mode !== NORMAL || triggersStarting) return;
+    triggersStarting = true;
+    triggerService.poll().catch(() => {}).finally(() => { triggersStarting = false; });
+  };
+  triggersTimer = setInterval(tick, Triggers.GITHUB_POLL_MS);
+  if (triggersTimer.unref) triggersTimer.unref();
+  setTimeout(tick, 2000);
+}
+function stopTriggersTimer() {
+  if (triggersTimer) { clearInterval(triggersTimer); triggersTimer = null; }
+}
 function startControlTimer() {
   if (controlTimer) return;
   // Control tick checks Abliterated and signed-in first, and does nothing when the switch is off.
@@ -1264,6 +1377,7 @@ if (!gotSingleLock) {
 app.on('before-quit', () => {
   isQuitting = true;
   if (lrwTimer) { clearInterval(lrwTimer); lrwTimer = null; }
+  stopTriggersTimer();
   syncService.stop();
   stopSyncTimer();
   stopControlTimer();
@@ -1284,6 +1398,7 @@ app.whenReady().then(() => {
   createTray();
   createWindow();
   startLrwTimer();
+  startTriggersTimer();
   // Re-arm saved timers on every app start so they survive restarts.
   timerService.start();
   // Check for updates on app ready (throttled, never during a turn or a download).

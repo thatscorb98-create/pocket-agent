@@ -46,7 +46,7 @@ class TeamTest {
                 assertEquals("researcher", name)
                 assertEquals(1, depth)
                 assertTrue(brief.contains("example.com"))
-                "Example Domain"
+                "Example Domain is a real page. Link: https://example.com/"
             },
             onStart = { n, _ -> started.add(n) },
             onDone = { n, ok, line -> done.add("$n:$ok:$line") }
@@ -56,7 +56,7 @@ class TeamTest {
         val inbox = team!!.readInbox("main", 3000)
         assertTrue(inbox.contains("From researcher: Helper 'researcher' finished: Example Domain"))
         assertEquals(listOf("researcher"), started)
-        assertEquals(listOf("researcher:true:Example Domain"), done)
+        assertTrue(done.single().startsWith("researcher:true:Example Domain"))
         assertTrue(backend.openTasks().isEmpty())
         assertTrue(backend.updates.any { it.second == TaskStatus.DONE })
     }
@@ -73,7 +73,7 @@ class TeamTest {
                 assertTrue(sent.startsWith("Message sent"))
                 val inbox = team!!.readInbox(name, 2500)
                 assertTrue(inbox.contains("From main: please add the date"))
-                "done with the extra hint"
+                "done with the extra hint. Link: https://example.com/extra"
             }
         )
         val t = team!!
@@ -93,7 +93,7 @@ class TeamTest {
             scope = this,
             memory = MemoryService(backend),
             isNormal = true,
-            runHelper = { _, _, _ -> "ok" }
+            runHelper = { _, _, _ -> "ok. Link: https://example.com/ok" }
         )
         val err = team.spawn("main", 2, "deep", "too deep")
         assertTrue(err.startsWith("Error: helper depth limit reached"))

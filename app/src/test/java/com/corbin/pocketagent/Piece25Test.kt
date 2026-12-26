@@ -317,12 +317,12 @@ class Piece25Test {
 
     @Test
     fun smallerBriefKeepsOneRealArticleAndDropsSearchPages() {
-        val withUrl = TeamRules.smallerBrief("Research how to make an Instagram account blow up. Start at https://www.instagram.com/ and read what you find.")
-        assertTrue(withUrl.contains("ONE real article"))
-        assertTrue(withUrl.contains("not a search results page"))
+        val withUrl = TeamRules.smallerBrief("Research how to make an Instagram account blow up. Start at https://www.instagram.com/ and read what you find.", listOf("https://www.instagram.com/"))
+        assertTrue(withUrl.contains("DIFFERENT search query"))
         assertTrue(withUrl.contains("https://www.instagram.com/"))
+        assertTrue(withUrl.contains("cookie wall"))
         val withSearch = TeamRules.smallerBrief("Research Instagram growth using https://www.google.com/search?q=instagram+growth and report")
-        assertTrue(withSearch.contains("ONE real article"))
+        assertTrue(withSearch.contains("DIFFERENT search query"))
         assertFalse(withSearch.contains("google.com/search"))
         assertTrue(TeamRules.isSearchUrl("https://www.google.com/search?q=x"))
         assertTrue(TeamRules.isSearchUrl("https://www.bing.com/search?q=x"))
@@ -359,18 +359,21 @@ class Piece25Test {
         val t = team!!
         t.spawn("main", 0, "research1", "Research Instagram growth with https://about.instagram.com/ and report")
         val inbox = t.readInbox("main", 4000)
-        assertTrue(inbox, inbox.contains("Helper 'research1' finished after a retry with a smaller brief"))
+        assertTrue(inbox, inbox.contains("Helper 'research1' finished after a retry with a different query"))
         assertTrue(inbox.contains("Sourced finding"))
         assertEquals(2, briefs.size)
-        assertTrue(briefs[1].contains("ONE real article"))
-        assertTrue(briefs[1].contains("Retry with one page only"))
+        assertTrue(briefs[1].contains("DIFFERENT search query"))
+        assertTrue(briefs[1].contains("Retry attempt 2"))
+        assertFalse(briefs[1].contains("about.instagram.com/blog/example"))
     }
 
     @Test
     fun helperPromptForbidsSearchPagesAsSources() {
         val p = AgentPrompt.helperPrompt("research1", "Research Instagram growth", 1)
-        assertTrue(p.contains("Never name a search results URL"))
-        assertTrue(p.contains("ONE real article page per helper"))
-        assertTrue(p.contains("about 60 seconds"))
+        assertTrue(p.contains("WORKING SEARCH ROUTE"))
+        assertTrue(p.contains("web_search FIRST"))
+        assertTrue(p.contains("skip it AT ONCE"))
+        assertTrue(p.contains("No URL, no accepted answer"))
+        assertTrue(p.contains("Return early"))
     }
 }

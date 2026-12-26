@@ -1,7 +1,7 @@
 {
   "name": "rook-desktop",
   "productName": "Rook",
-  "version": "0.13.0",
+  "version": "0.14.0",
   "description": "Rook for Windows. Same look, models and behaviour as the Android app.",
   "main": "src/main/main.js",
   "private": true,

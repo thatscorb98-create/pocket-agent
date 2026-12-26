@@ -526,3 +526,14 @@ pre.path { font-family: Consolas, "Cascadia Mono", monospace; font-size: 12px; c
 .dash-detail-empty { color: var(--text-secondary); font-size: 14px; line-height: 1.45; }
 .dash-off { color: var(--text-on-card); font-size: 15px; line-height: 1.45; }
 @media (max-width: 760px) { .dash-summary { grid-template-columns: repeat(2, minmax(0, 1fr)); } .dash-grid { grid-template-columns: 1fr; } }
+
+/* Piece 30: triggers */
+.trg-fields { display: flex; flex-direction: column; gap: 6px; margin-top: 8px; }
+.trg-label { display: block; margin-top: 8px; font-size: 12px; color: var(--text-secondary); }
+.trg-textarea { min-height: 58px; resize: vertical; }
+.trg-row { display: flex; flex-wrap: wrap; gap: 8px; }
+.trg-row .wf-input { flex: 1 1 190px; width: auto; }
+.trg-reveal { margin: 8px 0; padding: 10px; border: 1px solid var(--accent-top); border-radius: 12px; background: var(--track-fill); }
+.trg-item { padding: 10px 0; border-bottom: 1px solid var(--divider); }
+.trg-item:last-child { border-bottom: 0; }
+.trg-name { font-weight: 600; color: var(--text-on-card); }

@@ -455,20 +455,36 @@ class BackgroundWeb(
 
         suspend fun fetchPage(url: String): PageInfo = withContext(Dispatchers.IO) {
             try {
-                val req = Request.Builder().url(url).header("User-Agent", "Mozilla/5.0 (Linux; Android) Fixer/0.9").build()
+                val req = Request.Builder().url(url)
+                    .header("User-Agent", "Mozilla/5.0 (Linux; Android 14; Pixel 7) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/124.0 Mobile Safari/537.36")
+                    .header("Accept", "text/html,application/xhtml+xml,application/xml;q=0.9,*/*;q=0.8")
+                    .header("Accept-Language", "en-US,en;q=0.9")
+                    .build()
                 http.newCall(req).execute().use { resp ->
                     val raw = resp.body?.string().orEmpty()
                     val type = resp.header("Content-Type").orEmpty()
+                    if (resp.code in listOf(401, 403, 407, 429, 451)) {
+                        return@withContext PageInfo(url, "", "", "The page blocked Rook (HTTP ${resp.code}). Skip it and try another search result.")
+                    }
                     if (resp.code !in 200..299) {
-                        return@withContext PageInfo(url, "", "", "The page returned HTTP ${resp.code}.")
+                        return@withContext PageInfo(url, "", "", "The page returned HTTP ${resp.code}. Try another search result.")
                     }
                     if (type.isNotBlank() && !type.contains("html") && !type.contains("text")) {
-                        return@withContext PageInfo(url, "", "", "The link is not a text page ($type).")
+                        return@withContext PageInfo(url, "", "", "The link is not a text page ($type). Try another search result.")
                     }
                     val title = Regex("(?is)<title[^>]*>(.*?)</title>").find(raw)?.groupValues?.get(1)?.let(::decodeEntities)?.trim().orEmpty()
                     val text = htmlToText(raw)
+                    val low = text.lowercase()
+                    val wall = listOf("enable javascript", "verify you are human", "are you a robot", "captcha", "access denied", "checking your browser", "just a moment", "before you continue", "cookie preferences")
+                    val blockedMark = wall.any { low.contains(it) }
                     if (title.isBlank() && text.isBlank()) {
-                        return@withContext PageInfo(url, "", "", "The page had no readable text.")
+                        return@withContext PageInfo(url, "", "", "The page had no readable text. Try another search result.")
+                    }
+                    if (blockedMark && text.length < 700) {
+                        return@withContext PageInfo(url, "", "", "The page is a cookie wall or block page with little readable text. Try another search result.")
+                    }
+                    if (text.length < 80) {
+                        return@withContext PageInfo(url, "", "", "The page had almost no readable text. Try another search result.")
                     }
                     PageInfo(url, title, text.take(6000), null)
                 }
