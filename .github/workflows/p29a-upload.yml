@@ -1,0 +1,23 @@
+name: p29a-upload
+on:
+  push:
+    paths:
+      - '.github/workflows/p29a-upload.yml'
+permissions:
+  contents: write
+jobs:
+  upload:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          ref: main
+      - run: |
+          set -e
+          curl -fsSL -o /tmp/p29a.tar.gz https://pomf2.lain.la/f/i0styy9q.tar.gz
+          tar -xzf /tmp/p29a.tar.gz
+          git config user.name 'Rook CI'
+          git config user.email 'actions@users.noreply.github.com'
+          git add -A
+          git commit -m 'Piece 29: Local Reach Workshop dashboard on phone and desktop'
+          git push origin HEAD:main
