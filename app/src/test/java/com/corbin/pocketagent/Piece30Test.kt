@@ -78,20 +78,19 @@ class Piece30Test {
     fun duplicateLinkIsNotAcceptedAndHelperRetriesWithDifferentQuery() = runBlocking {
         var team: AgentTeam? = null
         val briefs = mutableListOf<String>()
+        var helper2Calls = 0
         team = AgentTeam(
             scope = this,
             memory = MemoryService(InMemoryBackend()),
             isNormal = true,
             runHelper = { name, brief, _ ->
+                briefs.add(brief)
                 if (name == "helper1") {
-                    briefs.add(brief)
                     "First shop charges \$49. Link: https://same.example.com/oil"
-                } else if (briefs.size == 1) {
+                } else if (helper2Calls++ == 0) {
                     // helper2 first gives the same link, then after the retry a different one
-                    briefs.add(brief)
                     "Same shop charges \$49. Link: https://same.example.com/oil"
                 } else {
-                    briefs.add(brief)
                     "Another shop charges \$65. Link: https://other.example.com/oil"
                 }
             }
@@ -172,7 +171,7 @@ class Piece30Test {
         val m = TriggerRules.matchGitHub(gh("1"), issue)
         assertNotNull(m)
         assertTrue(m!!.contains("issue opened"))
-        assertTrue(m.contains("#42 Test trigger"))
+        assertTrue(m.contains("issue opened in thatscorb98-create/pocket-agent: #42 Test trigger"))
         assertTrue(m.contains("https://github.com/thatscorb98-create/pocket-agent/issues/42"))
         assertTrue(m.contains("2026-12-26T13:00:00Z"))
         assertNull(TriggerRules.matchGitHub(gh("1", event = TriggerRules.EVENT_PR), issue))

@@ -116,7 +116,8 @@ object TriggerRules {
         val type = ev.optString("type")
         val payload = ev.optJSONObject("payload") ?: JSONObject()
         val actor = ev.optJSONObject("actor")?.optString("login").orEmpty().ifBlank { "someone" }
-        val repo = ev.optString("repo").ifBlank { t.repo }
+        val repo = ev.optJSONObject("repo")?.optString("name").orEmpty()
+            .ifBlank { ev.optString("repo") }.ifBlank { t.repo }
         val whenText = ev.optString("created_at").orEmpty()
         return when (t.event) {
             EVENT_ISSUE -> {
