@@ -2,6 +2,16 @@
 
 All versions of Rook (formerly Fixer) for Android (`com.corbin.pocketagent`). Newest first.
 
+## 1.31.0 / desktop 0.15.1 - 2026-12-26
+
+Piece 32: Share works from the phone with a real GitHub connection, and the desktop updater sees each desktop version.
+
+- **Phone Share, live**: Share publishes from the phone's own buttons with a stored GitHub token. If there is no connection, Rook still shows the plain failure message and saves a draft in Shared pages. Once a connection exists, one tap on Publish again publishes that saved draft. The published dialog and Shared pages show Copy link, Open link and Remove page. After Remove page, both the main dialog and Shared pages show a Page removed card with Open link. That Open link adds `?removed=1` so Chrome loads the 404 instead of a cached copy of the removed page. Share stays off in Abliterated mode.
+- **Debug-only test token seed**: a debug-only build reads one adb global setting, `rook_debug_github_token`, and seeds the existing GitHub store only when the store is blank. The token is never written in the repo and never logged. The release source set has an empty no-op, so release builds have no such path.
+- **Desktop releases**: the Windows workflow computes `desktop-v<package version>` from `package.json`, runs a release guard, and creates/uploads a matching per-version release. The guard fails when the tag, `package.json` version, installer version, artifact names or `latest.yml` disagree.
+- **Desktop updater**: the update check reads up to 100 releases and picks the newest published plain `desktop-vX.Y.Z` release by version that has a matching `Rook-Setup-X.Y.Z.exe`. Drafts, prereleases, stale or malformed tags and tags whose installer does not match the tag are ignored. The old `desktop-v0.14.0` tag with extra 0.15.0 assets no longer hides newer versions; installed 0.7.0, 0.14.0 and 0.15.0 all see 0.15.1.
+- **Version**: phone 1.31.0 (versionCode 50), desktop 0.15.1. Backup branch `backup-before-p32-share-live` at `c8ec5a771d17f17a48d47067ab038654d52d36d0`.
+
 ## 1.30.0 / desktop 0.15.0 - 2026-12-26
 
 Piece 31: shareable pages and location-aware answers.

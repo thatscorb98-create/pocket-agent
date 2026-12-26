@@ -13,6 +13,13 @@ Built and signed in the cloud by GitHub Actions. No desktop needed.
 
 The APK contains the built-in model keys, so keep the APK link to yourself.
 
+## What is in version 1.31.0
+
+- **Share works on the phone**: long-press a finished answer and tap Share. With a GitHub connection it publishes the page to GitHub Pages and shows the public link with Copy link, Open link and Remove page. The Shared pages screen lists saved pages and lets you publish a failed draft later with one tap on Publish again. Without a connection Rook still says plainly that GitHub is not connected and keeps the draft.
+- **Remove page and 404 check**: after Remove page, a Page removed card has an Open link button. It opens the old link with `?removed=1` so Chrome shows the GitHub Pages 404 instead of a cached copy. The plain link also returns 404.
+- **Desktop updates**: each desktop version gets its own `desktop-vX.Y.Z` tag and release, and a release guard stops a build when the tag, package version or installer version disagree. The Windows updater reads the real release list and picks the newest version by semver, ignoring stale tags and the old `desktop-v0.14.0` tag's extra 0.15.0 files. Installed 0.7.0, 0.14.0 and 0.15.0 are offered 0.15.1.
+- **Abliterated**: Share stays off and no page is made or published.
+
 ## What is in version 1.30.0
 
 - **Shareable pages**: long-press a finished answer and tap Share (phone), or tap Share on a reply (desktop). Rook makes a plain readable page with your name and Rook in a small header, the answer and the date, in the dark blue Normal theme. The page never includes keys, secrets, memory, internal step debug or exact coordinates.

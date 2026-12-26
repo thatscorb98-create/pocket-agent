@@ -1,6 +1,6 @@
 # Rook vs Grok Bot: feature gap audit (piece 25)
 
-Date: 2026-12-26. Rook baseline: phone v1.23.0 (now 1.24.0) and desktop 0.9.0 (now 0.10.0).
+Date: 2026-12-26. Rook baseline: phone v1.23.0 (now 1.31.0) and desktop 0.9.0 (now 0.15.1).
 
 ## Sources read for this audit
 
@@ -44,7 +44,7 @@ Rook status below is based on `README.md`, `PROGRESS.md`, `CHANGELOG.md` and the
 | Images: make pictures from a description or reference images, several aspect ratios | `docs.grok.com/grok-bot/files-and-results` | **partial** | Free Pollinations image generation works in both modes, with "edit" done by rewriting the prompt from a source picture (not true image-to-image). No person-reference or 14-image video references. |
 | Videos: make short 1–15 s clips from text or images | `docs.grok.com/grok-bot/files-and-results` | **missing** | No free video generator is built. |
 | Library: per-Bot list of pages, files, apps, images, videos, links, grouped by recency | `docs.grok.com/grok-bot/files-and-results` | **partial** | Phone has a Files folder and a Media/Library list of files and links; no per-bot library tab with pages/videos, pinning or type filters. |
-| Shareable Pages (a Bot builds a web page card you can open and share) | `docs.grok.com/grok-bot/pages` (menu link; page not read) | **have** | Piece 31: long-press Share on a finished answer makes a public GitHub Pages page in `thatscorb98-create/rook-pages` with a random slug, dark blue readable HTML, Copy link and Remove page; off in Abliterated. |
+| Shareable Pages (a Bot builds a web page card you can open and share) | `docs.grok.com/grok-bot/pages` (menu link; page not read) | **have** | Pieces 31–32: long-press Share on a finished answer makes a public GitHub Pages page in `thatscorb98-create/rook-pages` with a random slug, dark blue readable HTML, Copy link, Open link and Remove page; failed drafts publish again with one tap; off in Abliterated. Phone publish, Copy link, Open link 200, Remove page and Open link 404 were proven live at 390x844 with a real GitHub token in `PROOF-v1320.md` (debug-only stored-token seed; release build has no seed path). Desktop reaches the same GitHub Pages publish path; Windows runtime unverified in the VM. |
 | Bookmarks / booking hotels / Bot makes phone calls / real payments | `docs.grok.com/grok-bot/chat-and-collaboration` | **missing** | Rook has only a payment request card that opens a URL; no booking, calling or card vault. |
 | Own email address (`name@mail.grokbot.com`) for Bots to receive/read/send mail | `docs.grok.com/grok-bot/computer-and-apps` | **missing** | Needs a mail service/domain (paid). Left for Corbin to decide. |
 | Vault and secure sign-in (saved logins, secure forms, 1Password) | `docs.grok.com/grok-bot/vault` (menu link; page not read) | **missing** | Not audited in depth; Rook has no vault. |
