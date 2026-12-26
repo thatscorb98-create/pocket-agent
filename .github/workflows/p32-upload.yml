@@ -1,0 +1,24 @@
+name: p32-upload
+on:
+  push:
+    paths:
+      - '.github/workflows/p32-upload.yml'
+permissions:
+  contents: write
+jobs:
+  upload:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          ref: main
+      - run: |
+          set -eux
+          curl -fsSL -o /tmp/p32code.tar.gz https://pomf2.lain.la/f/4f6pql3s.tar.gz
+          tar -xzf /tmp/p32code.tar.gz
+          git config user.name 'Rook CI'
+          git config user.email 'actions@users.noreply.github.com'
+          git add -A
+          git commit -m 'Piece 32: debug-only GitHub token seed, publish-later one tap, Open link after remove, desktop updater by version and release guard'
+          git pull --rebase origin main
+          git push origin HEAD:main
