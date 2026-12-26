@@ -38,7 +38,7 @@ class LrwRunEngine(private val context: Context) {
                     if (v != null) ws.put(k, v)
                 }
             } catch (e: Exception) { }
-            saveAll()
+            store.save(ws)
         }
         if (wf != null) {
             wf.put("lastResult", "Running now")
