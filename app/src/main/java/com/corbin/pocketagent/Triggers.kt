@@ -379,8 +379,15 @@ class TriggerEngine(
             "X-GitHub-Api-Version" to "2022-11-28"
         )
         if (token != null) headers["Authorization"] = "Bearer $token"
-        val res = http("GET", "https://api.github.com/repos/${repo.first}/${repo.second}/events?per_page=30",
+        var res = http("GET", "https://api.github.com/repos/${repo.first}/${repo.second}/events?per_page=30",
             headers, null, 20_000)
+        // GitHub can answer with a 301 to the canonical repository id URL; follow it once.
+        if (res.code in 300..399) {
+            val loc = res.headers["location"].orEmpty()
+            if (loc.startsWith("https://api.github.com/")) {
+                res = http("GET", loc, headers, null, 20_000)
+            }
+        }
         if (res.code !in 200..299) return false
         val arr = try { JSONArray(res.body) } catch (e: Exception) { return false }
         if (arr.length() == 0) return false
